@@ -190,3 +190,35 @@ func TestNewRejectsRemoteHTTPBaseURL(t *testing.T) {
 		t.Errorf("remote http base URL → %v, want *ConfigError", err)
 	}
 }
+
+func TestReadBytesCappedRejectsOversized(t *testing.T) {
+	// A body larger than the cap is rejected as a DecodeError, not buffered whole.
+	r := strings.NewReader(strings.Repeat("x", 100))
+	if _, err := readBytesCapped(r, 10); !errors.As(err, new(*DecodeError)) {
+		t.Errorf("oversized body → %v, want *DecodeError", err)
+	}
+	// A body within the cap reads fine.
+	if b, err := readBytesCapped(strings.NewReader("hello"), 10); err != nil || string(b) != "hello" {
+		t.Errorf("under-cap read = %q, %v", b, err)
+	}
+}
+
+func TestUnknownEnumDecodeFailsClosed(t *testing.T) {
+	// A response enum outside the known set must error, not silently zero-value.
+	var m ModelType
+	if err := m.UnmarshalJSON([]byte(`"bogus_model"`)); err == nil {
+		t.Error("unknown ModelType must fail closed")
+	}
+	var d DocStatus
+	if err := d.UnmarshalJSON([]byte(`"bogus_status"`)); err == nil {
+		t.Error("unknown DocStatus must fail closed")
+	}
+	var f EntriesFormat
+	if err := f.UnmarshalJSON([]byte(`"xml"`)); err == nil {
+		t.Error("unknown EntriesFormat must fail closed")
+	}
+	// A known value still decodes.
+	if err := m.UnmarshalJSON([]byte(`"quality_optimized"`)); err != nil || m != ModelQualityOptimized {
+		t.Errorf("known ModelType failed: %v", err)
+	}
+}
