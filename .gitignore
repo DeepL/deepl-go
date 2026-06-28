@@ -1,0 +1,18 @@
+# Build / test artifacts
+/dist/
+*.test
+*.out
+coverage.txt
+
+# Local issue tracker (beads) and per-developer agent tooling — not shipped
+.beads/
+.dolt/
+*.db
+.beads-credential-key
+.agents/
+.codex/
+.claude/
+AGENTS.md
+# Go modules ship the whole tagged tree (no Cargo-style publish exclude), so
+# dev-only agent config must be gitignored to stay out of what consumers fetch.
+CLAUDE.md
