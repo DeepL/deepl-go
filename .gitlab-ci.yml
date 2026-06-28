@@ -1,0 +1,91 @@
+# Note: This GitLab CI configuration is used for internal testing; users of the
+# library can ignore it.
+#
+# Hermetic by design: the tests use in-process net/http/httptest stubs, so the
+# pipeline needs no DEEPL_API_KEY and no network.
+#
+# Self-contained: it runs standalone with no cross-project include dependency.
+# golangci-lint and govulncheck are installed at pinned versions via `go install`
+# (checksum-verified through the Go module proxy), never an unpinned `curl | sh`.
+default:
+  image: golang:1.26
+  tags:
+    - k8s
+  before_script:
+    - go version
+
+variables:
+  GOTOOLCHAIN: local
+  GOPATH: ${CI_PROJECT_DIR}/.go
+  GOCACHE: ${CI_PROJECT_DIR}/.gocache
+
+cache:
+  key:
+    files:
+      - go.mod
+  paths:
+    - .go/pkg/mod/
+    - .gocache/
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_TAG
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+stages:
+  - check
+  - build
+  - test
+
+# stage: check ----------------------
+
+fmt:
+  stage: check
+  script:
+    - test -z "$(gofmt -l .)" || { echo 'gofmt needs to run on:'; gofmt -l .; exit 1; }
+
+vet:
+  stage: check
+  script:
+    - go vet ./...
+
+clean-repo:
+  stage: check
+  script:
+    - bash ci/clean-repo-lint.sh
+
+lint:
+  stage: check
+  script:
+    - go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.11.4
+    - ${GOPATH}/bin/golangci-lint run ./...
+
+audit:
+  stage: check
+  script:
+    - go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+    - ${GOPATH}/bin/govulncheck ./...
+
+# MSRV: the minimum Go a consumer needs to build the library. Library-only and
+# GOTOOLCHAIN=local, so the declared floor (go.mod `go` directive) is what is
+# actually exercised.
+msrv:
+  stage: check
+  image: golang:1.23
+  script:
+    - go build .
+
+# stage: build ----------------------
+
+build:
+  stage: build
+  script:
+    - go build ./...
+
+# stage: test -----------------------
+
+test:
+  stage: test
+  script:
+    - go test -race ./...

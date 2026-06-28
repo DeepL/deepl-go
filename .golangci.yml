@@ -1,0 +1,12 @@
+# golangci-lint configuration (schema v2). The version is pinned in CI via the
+# golangci-lint-action input, so every run uses the same linter build.
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  # The standard set: errcheck, govet, ineffassign, staticcheck, unused.
+  default: standard
+  enable:
+    - misspell
