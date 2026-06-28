@@ -20,3 +20,8 @@ func (c *Client) DisableRetrySleepForTest() {
 func (c *Client) SetClockForTest(now time.Time) {
 	c.clock = func() time.Time { return now }
 }
+
+// PollDocumentForTest drives the internal poll loop directly.
+func (c *Client) PollDocumentForTest(ctx context.Context, h DocumentHandle) (DocumentStatus, error) {
+	return c.pollDocument(ctx, h)
+}

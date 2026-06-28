@@ -82,11 +82,17 @@ type DocumentError struct {
 	Handle DocumentHandle
 	// Message is the server-provided reason, when available.
 	Message string
+	// err is an optional underlying cause (e.g. a transport failure during
+	// polling or download), exposed via Unwrap.
+	err error
 }
 
 func (e *DocumentError) Error() string {
 	return "deepl: document translation failed: " + e.Message
 }
+
+// Unwrap exposes the underlying cause, when the failure wrapped one.
+func (e *DocumentError) Unwrap() error { return e.err }
 
 // ConfigError is invalid client configuration (e.g. a non-https base URL to a
 // remote host, or mutually exclusive request options). Match it with errors.As.

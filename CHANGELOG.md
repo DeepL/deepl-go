@@ -26,3 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Read endpoints: `GetSourceLanguages`, `GetTargetLanguages`, `GetUsage`
   (grouped usage subtypes with a derived `LimitReached`/`AnyLimitReached`), and
   `GetGlossaryLanguagePairs`.
+- Document translation: `UploadDocument` (streamed multipart, never retried,
+  size-capped, with multipart-filename validation), `GetDocumentStatus`,
+  `DownloadDocument` (streamed, retried) and `DownloadDocumentToFile` (temp file
+  + atomic rename), and the `TranslateDocumentFromFile` convenience that polls
+  with a sleep-budget and wall-clock deadline and surfaces a `DocumentError`
+  carrying the handle on a post-billing download failure.
