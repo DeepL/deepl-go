@@ -23,3 +23,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   formality, model type, sentence splitting, formatting, tag handling and
   version, single/multiple glossaries, style ID, translation memory, custom
   instructions, and billed-character reporting).
+- Read endpoints: `GetSourceLanguages`, `GetTargetLanguages`, `GetUsage`
+  (grouped usage subtypes with a derived `LimitReached`/`AnyLimitReached`), and
+  `GetGlossaryLanguagePairs`.
