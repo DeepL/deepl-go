@@ -1,0 +1,25 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Initial standalone Go module (`github.com/DeepLcom/deepl-go`) with the vendored
+  DeepL contract fixtures.
+- `Client` with functional options (`New`), Free/Pro endpoint auto-detection from
+  the `:fx` key suffix, a redacting opaque auth key, and a default `User-Agent`
+  of `deepl-go/<version> (<os>; <arch>)`.
+- Error taxonomy: `ErrAuth` (403), `ErrTooManyRequests` (429), `ErrQuota` (456),
+  and the `APIError`, `NetworkError`, `DecodeError`, `DocumentError`, and
+  `ConfigError` types.
+- Automatic retry on 429/5xx with full-jitter exponential backoff, honoring
+  `Retry-After` (delay-seconds or HTTP-date); non-idempotent calls are excluded.
+- `TranslateText` with the full option set (source/target language, context,
+  formality, model type, sentence splitting, formatting, tag handling and
+  version, single/multiple glossaries, style ID, translation memory, custom
+  instructions, and billed-character reporting).
