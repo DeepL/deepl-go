@@ -179,8 +179,11 @@ type glossaryEntriesResponse struct {
 }
 
 // glossaryPath returns the glossary's URL path, or an [*ArgumentError] for a nil
-// glossary or one without an id.
+// glossary (also a nil *MultilingualGlossaryInfo) or one without an id.
 func glossaryPath(glossary MultilingualGlossaryRef) (string, error) {
+	if p, isPtr := glossary.(*MultilingualGlossaryInfo); isPtr && p == nil {
+		glossary = nil
+	}
 	if glossary == nil || glossary.multilingualGlossaryID() == "" {
 		return "", newArgumentError("glossary must not be empty")
 	}

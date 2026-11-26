@@ -372,6 +372,7 @@ func TestMultilingualGlossaryArgumentErrors(t *testing.T) {
 		"Get: nil glossary":               get(nil),
 		"Get: empty id":                   get(deepl.GlossaryID("")),
 		"Get: object without id":          get(noID),
+		"Get: nil object pointer":         get((*deepl.MultilingualGlossaryInfo)(nil)),
 		"Update: empty id":                update(deepl.GlossaryID("")),
 		"Update: object without id":       update(noID),
 		"Update: invalid term":            update(id, bad),
