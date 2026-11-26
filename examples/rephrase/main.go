@@ -25,13 +25,11 @@ func main() {
 	}
 
 	improved, err := client.RephraseText(context.Background(),
-		[]string{"This is a sentence that could be written more clearly."},
-		deepl.WithWritingStyle(deepl.WritingStyleBusiness),
+		"This is a sentence that could be written more clearly.", "",
+		&deepl.RephraseTextOptions{WritingStyle: deepl.WritingStyleBusiness},
 	)
 	if err != nil {
 		log.Fatal(err)
 	}
-	for _, r := range improved {
-		fmt.Println(r.Text)
-	}
+	fmt.Println(improved.Text)
 }

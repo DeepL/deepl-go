@@ -8,7 +8,7 @@ A Go client for the [DeepL API](https://developers.deepl.com).
   context, model selection, and tag handling
 - **Document translation** — one call, or upload, status, wait and a streamed download
 - **Multilingual glossaries** (v3)
-- **Write / rephrase**, style rules, and translation-memory listing
+- **Write** (rephrase and correct), style rules, and translation-memory listing
 - **Languages and usage** lookup
 - **Free/Pro endpoint auto-detection**, automatic retries with exponential
   backoff, typed errors, and `context.Context` support throughout
@@ -177,15 +177,34 @@ for _, l := range langs {
 }
 ```
 
-### Improving text (write/rephrase)
+### Improving text (write)
+
+`RephraseText` rewrites a text, optionally in a writing style or tone;
+`CorrectText` only fixes spelling and grammar. Both take the target language as
+the second argument (`""` keeps the language of the input text) and options as a
+pointer (`nil` for none). `RephraseTexts` and `CorrectTexts` take a list and
+return one result per text, in order.
 
 ```go
-improved, err := client.RephraseText(ctx, []string{"How are you?"},
-	deepl.WithRephraseTargetLang("EN-US"),
-	deepl.WithWritingStyle(deepl.WritingStyleBusiness), // or deepl.WithTone(deepl.ToneConfident)
-)
-fmt.Println(improved[0].Text)
+improved, err := client.RephraseText(ctx, "How are you?", "en-US",
+	&deepl.RephraseTextOptions{WritingStyle: deepl.WritingStyleBusiness}) // or Tone: deepl.WritingToneConfident
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(improved.Text, improved.DetectedSourceLanguage, improved.TargetLanguage)
+
+corrected, err := client.CorrectTexts(ctx, []string{"this is a example", "an other one"}, "", nil)
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(corrected[0].Text, corrected[1].Text)
 ```
+
+`RephraseTextOptions` has `WritingStyle`, `Tone` and `ExtraBodyParameters`;
+`CorrectTextOptions` has `ExtraBodyParameters`. Whether a writing style and a
+tone can be combined is decided by the API. An empty text is an
+`*ArgumentError` (no request is sent), and a response with fewer results than
+texts sent is an `*Error`.
 
 ### Glossaries
 
