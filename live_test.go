@@ -101,38 +101,87 @@ func TestLiveErrors(t *testing.T) {
 	if _, err := bad.GetUsage(ctx); !errors.Is(err, deepl.ErrAuthorization) {
 		t.Errorf("invalid key → %v, want ErrAuthorization", err)
 	}
-	_, err = liveClient(t).GetGlossary(ctx, "00000000-0000-0000-0000-000000000000")
+	_, err = liveClient(t).GetMultilingualGlossary(ctx, deepl.GlossaryID("00000000-0000-0000-0000-000000000000"))
 	var de *deepl.Error
 	if !errors.Is(err, deepl.ErrNotFound) || !errors.As(err, &de) || de.HTTPStatusCode != 404 || de.Message == "" {
 		t.Errorf("unknown glossary → %#v, want ErrNotFound with status 404 and the API message", err)
 	}
 }
 
-func TestLiveGlossaryCRUD(t *testing.T) {
+// createLiveGlossary creates a glossary named after the run, deletes it when
+// the test ends, and waits until the API returns it.
+func createLiveGlossary(t *testing.T, c *deepl.Client, label string,
+	create func(name string) (deepl.MultilingualGlossaryInfo, error)) deepl.MultilingualGlossaryInfo {
+	t.Helper()
+	ctx := context.Background()
+	g, err := create(runID + "-" + label)
+	if err != nil {
+		t.Fatalf("create %s: %v", label, err)
+	}
+	t.Cleanup(func() {
+		if err := c.DeleteMultilingualGlossary(ctx, g); err != nil && !errors.Is(err, deepl.ErrNotFound) {
+			t.Errorf("cleanup %s: %v", label, err)
+		}
+	})
+	for i := 0; ; i++ {
+		_, err := c.GetMultilingualGlossary(ctx, g)
+		if err == nil {
+			return g
+		}
+		if !errors.Is(err, deepl.ErrNotFound) || i == 10 {
+			t.Fatalf("get %s: %v", label, err)
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+// TestLiveMultilingualGlossary runs one glossary flow: create, get, list, get
+// entries, replace a dictionary, delete. The other methods send the same
+// requests with other parameters and are covered offline.
+func TestLiveMultilingualGlossary(t *testing.T) {
 	c := liveClient(t)
 	ctx := context.Background()
-
-	created, err := c.CreateGlossary(ctx, runID+"-glossary", []deepl.GlossaryDictionary{{
-		SourceLang:    "en",
-		TargetLang:    "de",
-		Entries:       "Hello\tGuten Tag",
-		EntriesFormat: deepl.EntriesFormatTSV,
-	}})
-	if err != nil {
-		t.Fatalf("live glossary create: %v", err)
+	enDe := func(e deepl.GlossaryEntries) deepl.MultilingualGlossaryDictionaryEntries {
+		return deepl.MultilingualGlossaryDictionaryEntries{SourceLang: "en", TargetLang: "de", Entries: e}
 	}
-	defer func() {
-		if err := c.DeleteGlossary(ctx, created.GlossaryID); err != nil && !errors.Is(err, deepl.ErrNotFound) {
-			t.Errorf("live glossary cleanup: %v", err)
-		}
-	}()
 
-	fetched, err := c.GetGlossary(ctx, created.GlossaryID)
-	if err != nil {
-		t.Fatalf("live glossary get: %v", err)
+	g := createLiveGlossary(t, c, "glossary", func(name string) (deepl.MultilingualGlossaryInfo, error) {
+		return c.CreateMultilingualGlossary(ctx, name,
+			[]deepl.MultilingualGlossaryDictionaryEntries{enDe(deepl.GlossaryEntries{"Hello": "Guten Tag"})}, nil)
+	})
+	if g.CreationTime.IsZero() || len(g.Dictionaries) != 1 || g.Dictionaries[0].EntryCount != 1 {
+		t.Fatalf("create: got %+v", g)
 	}
-	if fetched.GlossaryID != created.GlossaryID {
-		t.Errorf("get returned %s, want %s", fetched.GlossaryID, created.GlossaryID)
+
+	fetched, err := c.GetMultilingualGlossary(ctx, g)
+	if err != nil || fetched.GlossaryID != g.GlossaryID || fetched.Name != g.Name {
+		t.Fatalf("get: %+v, %v", fetched, err)
+	}
+
+	all, err := c.ListMultilingualGlossaries(ctx)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	found := false
+	for _, x := range all {
+		found = found || x.GlossaryID == g.GlossaryID
+	}
+	if !found {
+		t.Errorf("list does not contain %s", g.GlossaryID)
+	}
+
+	d, err := c.GetMultilingualGlossaryDictionaryEntries(ctx, g, "en", "de")
+	if err != nil || d.SourceLang != "en" || d.TargetLang != "de" || len(d.Entries) != 1 || d.Entries["Hello"] != "Guten Tag" {
+		t.Fatalf("entries: %+v, %v", d, err)
+	}
+
+	info, err := c.ReplaceMultilingualGlossaryDictionary(ctx, g, enDe(deepl.GlossaryEntries{"one": "eins", "two": "zwei"}), nil)
+	if err != nil || info.EntryCount != 2 {
+		t.Fatalf("replace dictionary: %+v, %v", info, err)
+	}
+
+	if err := c.DeleteMultilingualGlossary(ctx, g); err != nil {
+		t.Fatalf("delete: %v", err)
 	}
 }
 

@@ -25,24 +25,36 @@ func main() {
 	}
 	ctx := context.Background()
 
-	glossary, err := client.CreateGlossary(ctx, "Example Glossary", []deepl.GlossaryDictionary{{
-		SourceLang:    "en",
-		TargetLang:    "de",
-		Entries:       "Hello\tGuten Tag",
-		EntriesFormat: deepl.EntriesFormatTSV,
-	}})
+	glossary, err := client.CreateMultilingualGlossary(ctx, "Example Glossary",
+		[]deepl.MultilingualGlossaryDictionaryEntries{{
+			SourceLang: "en",
+			TargetLang: "de",
+			Entries:    deepl.GlossaryEntries{"Hello": "Guten Tag"},
+		}}, nil)
 	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println("created glossary:", glossary.GlossaryID)
 
-	entries, err := client.GetGlossaryEntries(ctx, glossary.GlossaryID, "en", "de")
+	glossary, err = client.UpdateMultilingualGlossaryDictionary(ctx, glossary,
+		deepl.MultilingualGlossaryDictionaryEntries{
+			SourceLang: "en",
+			TargetLang: "de",
+			Entries:    deepl.GlossaryEntries{"Goodbye": "Tschüss"},
+		}, nil)
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println("entries:", entries.Entries)
 
-	if err := client.DeleteGlossary(ctx, glossary.GlossaryID); err != nil {
+	dict, err := client.GetMultilingualGlossaryDictionaryEntries(ctx, glossary, "en", "de")
+	if err != nil {
+		log.Fatal(err)
+	}
+	for source, target := range dict.Entries {
+		fmt.Printf("%s -> %s\n", source, target)
+	}
+
+	if err := client.DeleteMultilingualGlossary(ctx, glossary); err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println("deleted glossary")

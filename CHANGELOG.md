@@ -42,9 +42,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Read endpoints: `GetSourceLanguages`, `GetTargetLanguages`, `GetUsage`
   (grouped usage subtypes with a derived `LimitReached`/`AnyLimitReached`), and
   `GetGlossaryLanguagePairs`.
-- Multilingual (v3) glossary management: `CreateGlossary`, `ListGlossaries`,
-  `GetGlossary`, `RenameGlossary`, `DeleteGlossary`, `GetGlossaryEntries`,
-  `ReplaceGlossaryDictionary`, and `DeleteGlossaryDictionary`.
+- Multilingual (v3) glossary management: `CreateMultilingualGlossary`,
+  `ListMultilingualGlossaries`, `GetMultilingualGlossary`,
+  `UpdateMultilingualGlossaryName`, `DeleteMultilingualGlossary`,
+  `GetMultilingualGlossaryDictionaryEntries`,
+  `ReplaceMultilingualGlossaryDictionary` and
+  `DeleteMultilingualGlossaryDictionary`.
+- `UpdateMultilingualGlossary` (name and dictionaries in one PATCH, with
+  `UpdateMultilingualGlossaryOptions`), `UpdateMultilingualGlossaryDictionary`
+  (merges entries into a dictionary), and the CSV variants
+  `CreateMultilingualGlossaryFromCSV`,
+  `UpdateMultilingualGlossaryDictionaryFromCSV` and
+  `ReplaceMultilingualGlossaryDictionaryFromCSV`.
+- `GlossaryEntries` (source to target term map) with `ToTSV` and
+  `GlossaryEntriesFromTSV`. Terms are trimmed and checked before any request:
+  empty or containing a control character is an `*ArgumentError`.
+- Glossary options `CreateMultilingualGlossaryOptions`,
+  `ReplaceMultilingualGlossaryDictionaryOptions` and `BaseRequestOptions`, each
+  with `ExtraBodyParameters`.
+- The multilingual glossary methods return an `*ArgumentError` without sending
+  a request for a nil glossary or one without an id, an empty language or an
+  invalid term; for an empty name (create and `UpdateMultilingualGlossaryName`),
+  no dictionaries (`CreateMultilingualGlossary`), a dictionary without entries
+  (`CreateMultilingualGlossary`, `UpdateMultilingualGlossaryDictionary`,
+  `ReplaceMultilingualGlossaryDictionary`) and empty CSV content (update and
+  replace from CSV).
 - `RephraseText` (write/rephrase) with `WithRephraseTargetLang`,
   `WithWritingStyle`, and `WithTone`; writing style and tone are mutually
   exclusive (an `ArgumentError` when both are set).
@@ -61,7 +83,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Resource references: `MultilingualGlossaryRef`, `StyleRuleRef`,
   `StyleProfileRef` and `TranslationMemoryRef`, satisfied by the id types
   `GlossaryID`, `StyleRuleID`, `StyleProfileID` and `TranslationMemoryID` and by
-  `Glossary`, `StyleRule` and `TranslationMemory`.
+  `MultilingualGlossaryInfo`, `StyleRule` and `TranslationMemory`.
 - `TranslateText` and `TranslateTexts` return an `*ArgumentError` without
   sending a request for an empty text or target language, `Glossary` together
   with `GlossaryIDs`, more than five `GlossaryIDs`, or a
@@ -112,9 +134,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`TagHandlingModeHTML`, `TagHandlingModeXML`), and `SplitSentences` is renamed
   `SentenceSplittingMode` (`SentenceSplittingModeAll`,
   `SentenceSplittingModeOff`, `SentenceSplittingModeNoNewlines`).
+- **Breaking:** multilingual glossary methods are renamed to the
+  `*MultilingualGlossary*` names (`CreateGlossary` →
+  `CreateMultilingualGlossary`, `ListGlossaries` → `ListMultilingualGlossaries`,
+  `GetGlossary` → `GetMultilingualGlossary`, `RenameGlossary` →
+  `UpdateMultilingualGlossaryName`, `DeleteGlossary` →
+  `DeleteMultilingualGlossary`, `GetGlossaryEntries` →
+  `GetMultilingualGlossaryDictionaryEntries`, `ReplaceGlossaryDictionary` →
+  `ReplaceMultilingualGlossaryDictionary`, `DeleteGlossaryDictionary` →
+  `DeleteMultilingualGlossaryDictionary`), take the glossary as a
+  `MultilingualGlossaryRef` (id or object) and a trailing options pointer.
+- **Breaking:** `Glossary` is renamed `MultilingualGlossaryInfo` and
+  `GlossaryDictionaryInfo` `MultilingualGlossaryDictionaryInfo`;
+  `CreationTime` is a `time.Time` (was a string) and `EntryCount` an `int`
+  (was `uint64`).
+- **Breaking:** dictionary entries are a `GlossaryEntries` map in
+  `MultilingualGlossaryDictionaryEntries`, sent as TSV, instead of a raw string
+  with an `EntriesFormat` in `GlossaryDictionary`.
+- **Breaking:** an entries response without the requested dictionary is an
+  `*Error` matching `ErrNotFound` (was an `*Error` without a kind).
 
-- Response enums are open: `ModelType`, `TagHandlingVersion`, `EntriesFormat`
-  and `DocumentStatusCode` (renamed from `DocStatus`) keep unknown API values
+- Response enums are open: `ModelType`, `TagHandlingVersion` and
+  `DocumentStatusCode` (renamed from `DocStatus`) keep unknown API values
   instead of failing the call. Constants follow the type name
   (`ModelTypeQualityOptimized`, `TagHandlingVersionV2`,
   `DocumentStatusCodeDone`).
@@ -129,6 +170,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ConfigError`, replaced by `*Error`, its sentinels and `*ArgumentError`.
 - Honouring `Retry-After`, and the stderr warning of `WithInsecureSkipVerify`.
 - The vendored contract fixture suite.
+- `GlossaryDictionary` and `EntriesFormat`, replaced by
+  `MultilingualGlossaryDictionaryEntries` and `GlossaryEntries`; use the
+  `*FromCSV` methods for CSV entries.
 - `TranslateOption` and its `With*` functions (`WithSourceLang`,
   `WithGlossaryID`, `WithStyleID`, `WithTranslationMemoryID`,
   `WithShowBilledCharacters`, …); use `TranslateTextOptions`.

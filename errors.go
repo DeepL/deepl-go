@@ -17,7 +17,8 @@ var (
 	// ErrAuthorization matches HTTP 401 and 403: the auth key is invalid or not
 	// authorized for the request.
 	ErrAuthorization = errors.New("deepl: authorization failed")
-	// ErrNotFound matches HTTP 404.
+	// ErrNotFound matches HTTP 404, and a glossary entries response without
+	// the requested dictionary.
 	ErrNotFound = errors.New("deepl: not found")
 	// ErrTooManyRequests matches HTTP 429 after all retries.
 	ErrTooManyRequests = errors.New("deepl: too many requests")

@@ -74,7 +74,7 @@ results, err := client.TranslateTexts(ctx, []string{"Hello", "World"}, "EN", "DE
 	&deepl.TranslateTextOptions{
 		Formality:          deepl.FormalityMore,
 		PreserveFormatting: deepl.Ptr(true),
-		Glossary:           deepl.GlossaryID(glossaryID), // or a deepl.Glossary
+		Glossary:           deepl.GlossaryID(glossaryID), // or a deepl.MultilingualGlossaryInfo
 	})
 ```
 
@@ -85,7 +85,8 @@ return them).
 `TranslateTextOptions` fields (empty strings, `nil` slices and `nil` pointers
 are not sent):
 
-- `Glossary`: a glossary, as `deepl.GlossaryID("…")` or a `deepl.Glossary`.
+- `Glossary`: a glossary, as `deepl.GlossaryID("…")` or a
+  `deepl.MultilingualGlossaryInfo`.
 - `GlossaryIDs`: up to five glossaries, by id or object. Not together with
   `Glossary`.
 - `StyleRule`: a style rule list, as `deepl.StyleRuleID("…")` or a
@@ -144,21 +145,75 @@ fmt.Println(improved[0].Text)
 ### Glossaries
 
 Glossaries are multilingual (v3): one glossary holds a dictionary per language
-direction, each supplied as TSV or CSV.
+pair. Every method that takes a glossary accepts `deepl.GlossaryID("…")` or a
+`deepl.MultilingualGlossaryInfo`.
 
 ```go
-glossary, err := client.CreateGlossary(ctx, "My Glossary", []deepl.GlossaryDictionary{{
-	SourceLang:    "en",
-	TargetLang:    "de",
-	Entries:       "Hello\tGuten Tag",
-	EntriesFormat: deepl.EntriesFormatTSV,
-}})
+glossary, err := client.CreateMultilingualGlossary(ctx, "My Glossary",
+	[]deepl.MultilingualGlossaryDictionaryEntries{{
+		SourceLang: "en",
+		TargetLang: "de",
+		Entries:    deepl.GlossaryEntries{"Hello": "Guten Tag"},
+	}}, nil)
 
-entries, err := client.GetGlossaryEntries(ctx, glossary.GlossaryID, "en", "de")
-fmt.Println(entries.Entries)
+dict, err := client.GetMultilingualGlossaryDictionaryEntries(ctx, glossary, "en", "de")
+fmt.Println(dict.Entries["Hello"]) // "Guten Tag"
 
-err = client.DeleteGlossary(ctx, glossary.GlossaryID)
+err = client.DeleteMultilingualGlossary(ctx, glossary)
 ```
+
+`GlossaryEntries` is a `map[string]string` from source to target term. Entries
+are sent as TSV: `ToTSV()` trims each term and returns an `*ArgumentError` for a
+term that is empty after trimming or contains a control character (C0, C1,
+U+2028, U+2029); `GlossaryEntriesFromTSV` parses TSV (one `source<TAB>target`
+pair per line). Every method checks the entries before sending a request.
+
+Methods:
+
+- `CreateMultilingualGlossary(ctx, name, dictionaries, opts)` and
+  `CreateMultilingualGlossaryFromCSV(ctx, name, sourceLang, targetLang, csv,
+  opts)`. Like every create, they are retried only on 429 and on failures
+  before the request was sent.
+- `ListMultilingualGlossaries(ctx)` and `GetMultilingualGlossary(ctx,
+  glossary)`: metadata (`GlossaryID`, `Name`, `Dictionaries` with
+  `EntryCount`, `CreationTime` as a `time.Time`), without entries.
+- `UpdateMultilingualGlossary(ctx, glossary, opts)`: changes the name and merges
+  `UpdateMultilingualGlossaryOptions.Dictionaries` into the glossary; only the
+  fields set are sent.
+- `UpdateMultilingualGlossaryName(ctx, glossary, name, opts)`.
+- `UpdateMultilingualGlossaryDictionary(ctx, glossary, dictionary, opts)` and
+  `UpdateMultilingualGlossaryDictionaryFromCSV(ctx, glossary, sourceLang,
+  targetLang, csv, opts)`: merge entries into one dictionary, creating it if
+  missing.
+- `ReplaceMultilingualGlossaryDictionary(ctx, glossary, dictionary, opts)` and
+  `ReplaceMultilingualGlossaryDictionaryFromCSV(ctx, glossary, sourceLang,
+  targetLang, csv, opts)`: replace one dictionary's entries.
+- `GetMultilingualGlossaryDictionaryEntries(ctx, glossary, sourceLang,
+  targetLang)`: one dictionary's entries; `ErrNotFound` if it does not exist.
+- `DeleteMultilingualGlossaryDictionary(ctx, glossary, sourceLang, targetLang)`
+  and `DeleteMultilingualGlossary(ctx, glossary)`.
+
+The options (`CreateMultilingualGlossaryOptions`,
+`UpdateMultilingualGlossaryOptions`, `ReplaceMultilingualGlossaryDictionaryOptions`,
+`BaseRequestOptions`; `nil` for none) carry `ExtraBodyParameters`, added to the
+request body last.
+
+These return an `*ArgumentError` without sending a request:
+
+- every method that takes a glossary: a `nil` glossary or one without an id;
+- every method that takes a language pair, directly or in a dictionary: an
+  empty source or target language;
+- every method that sends `GlossaryEntries`: an invalid term;
+- `CreateMultilingualGlossary`, `CreateMultilingualGlossaryFromCSV` and
+  `UpdateMultilingualGlossaryName`: an empty name;
+- `CreateMultilingualGlossary`: no dictionaries;
+- `CreateMultilingualGlossary`, `UpdateMultilingualGlossaryDictionary` and
+  `ReplaceMultilingualGlossaryDictionary`: a dictionary without entries;
+- `UpdateMultilingualGlossaryDictionaryFromCSV` and
+  `ReplaceMultilingualGlossaryDictionaryFromCSV`: empty CSV content.
+
+`UpdateMultilingualGlossary` sends a dictionary without entries as given, and
+treats an empty `Name` as unset.
 
 ### Document translation
 
@@ -233,7 +288,7 @@ Match its kind with `errors.Is`:
 | Sentinel | Meaning |
 |---|---|
 | `deepl.ErrAuthorization` | 401 or 403: the auth key is invalid or not authorized |
-| `deepl.ErrNotFound` | 404 |
+| `deepl.ErrNotFound` | 404, or no dictionary in a glossary entries response |
 | `deepl.ErrTooManyRequests` | 429 after all retries |
 | `deepl.ErrQuotaExceeded` | 456: quota exceeded |
 | `deepl.ErrConnection` | no HTTP response: DNS, connect, timeout, reset, TLS, proxy error |
