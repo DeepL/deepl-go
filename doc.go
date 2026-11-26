@@ -35,7 +35,8 @@
 //
 // In scope: text translation, languages, usage, glossary language pairs,
 // document translation, glossaries v3, write (rephrase and correct), style
-// rules v3 (with custom instructions), and translation-memory listing.
+// rules v3 (with custom instructions), style profiles, spoken terms, and
+// translation-memory listing.
 //
 // [DeepL API]: https://developers.deepl.com
 package deepl

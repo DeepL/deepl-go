@@ -9,7 +9,7 @@ A Go client for the [DeepL API](https://developers.deepl.com).
 - **Document translation** — one call, or upload, status, wait and a streamed download
 - **Multilingual glossaries** (v3)
 - **Write** (rephrase and correct), style rules with custom instructions, style
-  profiles, and translation-memory listing
+  profiles, spoken terms, and translation-memory listing
 - **Languages and usage** lookup
 - **Free/Pro endpoint auto-detection**, automatic retries with exponential
   backoff, typed errors, and `context.Context` support throughout
@@ -410,6 +410,56 @@ empty one unlinks all of them.
 `GetStyleProfile`, `UpdateStyleProfile` and `DeleteStyleProfile` return an
 `*ArgumentError` without sending a request for a `nil` style profile or one
 without an id.
+
+### Spoken terms
+
+A spoken terms collection holds terms, one list per language, that speech
+recognition should recognize. Every method that takes a collection accepts
+`deepl.SpokenTermsID("…")` or a `deepl.SpokenTerms`.
+
+```go
+terms, err := client.CreateSpokenTerms(ctx, "Technical Terms",
+	[]deepl.SpokenTermsEntries{{Lang: "en", Entries: []string{"DeepL", "webhook"}}}, nil)
+
+terms, err = client.UpdateSpokenTerms(ctx, terms, &deepl.UpdateSpokenTermsOptions{
+	TermLists: []deepl.SpokenTermsEntries{{Lang: "en", Entries: []string{"endpoint"}}},
+}) // merges "endpoint" into the English list
+
+entries, err := client.GetSpokenTermsEntries(ctx, terms, "en")
+fmt.Println(entries.Entries) // [DeepL endpoint webhook]
+
+err = client.DeleteSpokenTerms(ctx, terms)
+```
+
+Methods:
+
+- `CreateSpokenTerms(ctx, name, termLists, opts)`: one `SpokenTermsEntries` per
+  language. Like every create, it is retried only on 429 and on failures before
+  the request was sent.
+- `ListSpokenTerms(ctx)`: every collection of the account, without the terms.
+- `GetSpokenTerms(ctx, spokenTerms)`: one collection, without the terms.
+- `UpdateSpokenTerms(ctx, spokenTerms, opts)`: sends only the fields set; with
+  `nil` options the body is `{}`. `UpdateSpokenTermsOptions` has `Name` (`""`
+  leaves it unchanged) and `TermLists`, whose terms are merged into the list of
+  the same language (created if missing); `nil` is not sent.
+- `DeleteSpokenTerms(ctx, spokenTerms)`.
+- `GetSpokenTermsEntries(ctx, spokenTerms, lang)`: the terms of one language.
+- `ReplaceSpokenTermsList(ctx, spokenTerms, entries, opts)`: replaces the list of
+  `entries.Lang`, or adds it; returns its `SpokenTermsList`.
+- `DeleteSpokenTermsList(ctx, spokenTerms, lang)`.
+
+`CreateSpokenTermsOptions`, `UpdateSpokenTermsOptions` and
+`ReplaceSpokenTermsListOptions` have `ExtraBodyParameters`.
+
+`SpokenTerms` has `SpokenTermsID`, `Name`, `CreationTime` (`time.Time`) and
+`TermLists` (`[]SpokenTermsList`, each with `Lang` and `EntryCount`).
+`SpokenTermsEntries` has `Lang` and `Entries` (`[]string`).
+
+Each term is trimmed of surrounding white space and sent trimmed, one per line.
+The methods return an `*ArgumentError` without sending a request for a `nil`
+collection or one without an id, an empty language, or a term that is empty
+after trimming or contains a C0 or C1 control character (a tab or newline
+included), U+2028 or U+2029.
 
 ### Document translation
 

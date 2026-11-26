@@ -107,6 +107,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GetStyleProfile`, `UpdateStyleProfile` and `DeleteStyleProfile` return an
   `*ArgumentError` without sending a request for a nil style profile or one
   without an id.
+- Spoken terms (v3): `CreateSpokenTerms` (with `CreateSpokenTermsOptions`),
+  `ListSpokenTerms`, `GetSpokenTerms`, `UpdateSpokenTerms` (with
+  `UpdateSpokenTermsOptions`: `Name`, `TermLists`), `DeleteSpokenTerms`,
+  `GetSpokenTermsEntries`, `ReplaceSpokenTermsList` (with
+  `ReplaceSpokenTermsListOptions`) and `DeleteSpokenTermsList`, returning
+  `SpokenTerms`, `SpokenTermsList` and `SpokenTermsEntries`. Collections are
+  passed as `SpokenTermsRef`, satisfied by `SpokenTermsID` and `SpokenTerms`.
+  Terms are trimmed and sent newline-separated; the methods return an
+  `*ArgumentError` without sending a request for a nil collection or one
+  without an id, an empty language, or a term that is empty after trimming or
+  contains a control character, U+2028 or U+2029.
 - `ListTranslationMemories`.
 - `TranslateTexts` translates a list of texts; `TranslateText` now takes and
   returns a single text.

@@ -181,6 +181,17 @@ type TranslationMemoryID string
 func (id TranslationMemoryID) translationMemoryID() string { return string(id) }
 func (m TranslationMemory) translationMemoryID() string    { return m.TranslationMemoryID }
 
+// SpokenTermsRef addresses a spoken terms collection by id ([SpokenTermsID])
+// or as a [SpokenTerms].
+type SpokenTermsRef interface{ spokenTermsID() string }
+
+// SpokenTermsID is a spoken terms collection id, usable wherever a
+// [SpokenTermsRef] is accepted.
+type SpokenTermsID string
+
+func (id SpokenTermsID) spokenTermsID() string { return string(id) }
+func (s SpokenTerms) spokenTermsID() string    { return s.SpokenTermsID }
+
 // Language is a language usable for text translation, as returned by
 // [Client.GetSourceLanguages] and [Client.GetTargetLanguages].
 type Language struct {
