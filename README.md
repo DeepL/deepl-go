@@ -121,14 +121,48 @@ sending a request. `billed_characters` is always requested.
 ### Languages and usage
 
 ```go
-targets, err := client.GetTargetLanguages(ctx)
+targets, err := client.GetTargetLanguages(ctx) // also GetSourceLanguages
 for _, lang := range targets {
-	fmt.Printf("%s (%s) formality=%v\n", lang.Code, lang.Name, lang.SupportsFormality)
+	// SupportsFormality is set on target languages, nil on source languages.
+	fmt.Printf("%s (%s) formality=%v\n", lang.Code, lang.Name, *lang.SupportsFormality)
 }
+
+pairs, err := client.GetGlossaryLanguages(ctx) // source/target pairs usable in glossaries
 
 usage, err := client.GetUsage(ctx)
 if usage.AnyLimitReached() {
 	log.Println("a usage limit has been reached this billing period")
+}
+```
+
+`GetSourceLanguages` and `GetTargetLanguages` return upper-case codes (`EN`,
+`PT-BR`), like `TextResult.DetectedSourceLang`; `GetGlossaryLanguages` returns
+codes as the API sends them (`en`, `de`).
+
+`GetLanguageResources` lists the API resources (`translate_text`, `glossary`,
+`write`, …) and their features, keyed by feature name, each with whether it
+needs support from the source and/or target language.
+`GetLanguagesForResource` returns the languages of one resource, with codes as
+the API sends them, their status, whether each is usable as source and target,
+and their features. `GetLanguagesForResourceOptions.Include` adds beta
+languages and features (`deepl.LanguageIncludeBeta`) or ones relying on
+external providers (`deepl.LanguageIncludeExternal`). Both resource names and
+include values accept any string. An empty resource returns an
+`*ArgumentError` without sending a request.
+
+```go
+resources, err := client.GetLanguageResources(ctx)
+for _, r := range resources {
+	if f, ok := r.Features["formality"]; ok && f.NeedsTargetSupport {
+		fmt.Println(r.Name, "needs a target language that supports formality")
+	}
+}
+
+langs, err := client.GetLanguagesForResource(ctx, deepl.LanguageResourceNameWrite,
+	&deepl.GetLanguagesForResourceOptions{Include: []deepl.LanguageInclude{deepl.LanguageIncludeBeta}})
+for _, l := range langs {
+	_, tone := l.Features["tone"]
+	fmt.Println(l.Code, l.Name, l.Status, l.UsableAsSource, l.UsableAsTarget, tone)
 }
 ```
 

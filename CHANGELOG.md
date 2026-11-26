@@ -41,7 +41,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instructions, and billed-character reporting).
 - Read endpoints: `GetSourceLanguages`, `GetTargetLanguages`, `GetUsage`
   (grouped usage subtypes with a derived `LimitReached`/`AnyLimitReached`), and
-  `GetGlossaryLanguagePairs`.
+  `GetGlossaryLanguages`.
+- `GetLanguageResources` (resources with their features, keyed by feature name)
+  and `GetLanguagesForResource` (languages of any resource, with
+  `GetLanguagesForResourceOptions.Include` for beta and external ones), with the
+  open enums `LanguageResourceName` and `LanguageInclude`. An empty resource
+  returns an `*ArgumentError` without sending a request.
 - Multilingual (v3) glossary management: `CreateMultilingualGlossary`,
   `ListMultilingualGlossaries`, `GetMultilingualGlossary`,
   `UpdateMultilingualGlossaryName`, `DeleteMultilingualGlossary`,
@@ -134,6 +139,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`TagHandlingModeHTML`, `TagHandlingModeXML`), and `SplitSentences` is renamed
   `SentenceSplittingMode` (`SentenceSplittingModeAll`,
   `SentenceSplittingModeOff`, `SentenceSplittingModeNoNewlines`).
+- **Breaking:** `GetSourceLanguages`, `GetTargetLanguages` and
+  `GetGlossaryLanguages` (renamed from `GetGlossaryLanguagePairs`) read
+  `/v3/languages` instead of `/v2/languages` and
+  `/v2/glossary-language-pairs`. Source and target codes stay upper case;
+  glossary pairs are every glossary source with every other glossary target, in
+  the API's casing.
+- **Breaking:** `Language.SupportsFormality` is a `*bool`: set on target
+  languages, `nil` on source languages (was `false`).
 - **Breaking:** multilingual glossary methods are renamed to the
   `*MultilingualGlossary*` names (`CreateGlossary` →
   `CreateMultilingualGlossary`, `ListGlossaries` → `ListMultilingualGlossaries`,
