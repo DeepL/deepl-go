@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	deepl "github.com/DeepLcom/deepl-go"
 )
@@ -263,5 +264,74 @@ func TestDocumentHandleRedaction(t *testing.T) {
 		if !strings.Contains(s, "doc-visible") {
 			t.Errorf("document id should stay visible: %q", s)
 		}
+	}
+}
+
+// cancellingDocumentServer runs the document lifecycle; the handler for
+// cancelPath cancels the caller's context before answering.
+func cancellingDocumentServer(t *testing.T, cancelPath string, cancel context.CancelFunc) *httptest.Server {
+	t.Helper()
+	mux := http.NewServeMux()
+	maybeCancel := func(r *http.Request) {
+		if r.URL.Path == cancelPath {
+			cancel()
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	mux.HandleFunc("/v2/document", func(w http.ResponseWriter, r *http.Request) {
+		maybeCancel(r)
+		_, _ = io.WriteString(w, `{"document_id":"doc-1","document_key":"key-1"}`)
+	})
+	mux.HandleFunc("/v2/document/doc-1", func(w http.ResponseWriter, r *http.Request) {
+		maybeCancel(r)
+		_, _ = io.WriteString(w, `{"document_id":"doc-1","status":"done"}`)
+	})
+	mux.HandleFunc("/v2/document/doc-1/result", func(w http.ResponseWriter, r *http.Request) {
+		maybeCancel(r)
+		_, _ = io.WriteString(w, "Hallo")
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	return server
+}
+
+func TestTranslateDocumentFromFileReturnsCallerCancellation(t *testing.T) {
+	for _, path := range []string{"/v2/document/doc-1", "/v2/document/doc-1/result"} {
+		t.Run(path, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			c := clientFor(t, cancellingDocumentServer(t, path, cancel))
+			dir := t.TempDir()
+			in := filepath.Join(dir, "in.txt")
+			if err := os.WriteFile(in, []byte("Hello"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := c.TranslateDocumentFromFile(ctx, in, filepath.Join(dir, "out.txt"), "DE")
+			if err != context.Canceled { //nolint:errorlint // the error must be ctx.Err() itself
+				t.Fatalf("got %#v, want context.Canceled unwrapped", err)
+			}
+		})
+	}
+}
+
+func TestPollTimeLimitIsNotDeadlineExceeded(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(200 * time.Millisecond):
+		case <-r.Context().Done():
+			return
+		}
+		_, _ = io.WriteString(w, `{"document_id":"doc-1","status":"translating"}`)
+	}))
+	defer server.Close()
+	c := clientFor(t, server)
+	c.SetPollTimeLimitForTest(20 * time.Millisecond)
+	_, err := c.PollDocumentForTest(context.Background(), docHandle)
+	var de *deepl.DocumentError
+	if !errors.As(err, &de) || de.Handle != docHandle {
+		t.Fatalf("got %#v, want *DocumentError with the handle", err)
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("the internal poll limit must not surface as context.DeadlineExceeded: %v", err)
 	}
 }

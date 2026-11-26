@@ -195,6 +195,9 @@ func (c *Client) TranslateDocumentFromFile(ctx context.Context, inputPath, outpu
 	// The translation is billed now; if the download fails, carry the handle so
 	// the caller can re-download without re-uploading.
 	if err := c.DownloadDocumentToFile(ctx, handle, outputPath); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return DocumentStatus{}, ctxErr
+		}
 		return DocumentStatus{}, &DocumentError{
 			Handle:  handle,
 			Message: "translation completed but result download failed: " + err.Error(),
@@ -208,18 +211,25 @@ func (c *Client) TranslateDocumentFromFile(ctx context.Context, inputPath, outpu
 // ways: an accumulated inter-poll sleep budget and a real wall-clock deadline
 // over the whole loop. Failures carry the handle for recovery.
 func (c *Client) pollDocument(ctx context.Context, handle DocumentHandle) (DocumentStatus, error) {
-	pollCtx, cancel := context.WithTimeout(ctx, pollWallClock)
+	pollCtx, cancel := context.WithTimeout(ctx, c.pollTimeLimit)
 	defer cancel()
+	// fail returns the caller's ctx error unwrapped, and the internal time limit
+	// as its own error rather than as context.DeadlineExceeded.
+	fail := func(msg string, err error) error {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		if pollCtx.Err() != nil {
+			return &DocumentError{Handle: handle, Message: "document translation did not finish within the poll time limit"}
+		}
+		return &DocumentError{Handle: handle, Message: msg + err.Error(), err: err}
+	}
 
 	var waited time.Duration
 	for {
 		st, err := c.GetDocumentStatus(pollCtx, handle)
 		if err != nil {
-			return DocumentStatus{}, &DocumentError{
-				Handle:  handle,
-				Message: "polling document status failed: " + err.Error(),
-				err:     err,
-			}
+			return DocumentStatus{}, fail("polling document status failed: ", err)
 		}
 		switch st.Status {
 		case DocumentStatusCodeDone:
@@ -248,11 +258,7 @@ func (c *Client) pollDocument(ctx context.Context, handle DocumentHandle) (Docum
 				}
 			}
 			if err := c.sleep(pollCtx, wait); err != nil {
-				return DocumentStatus{}, &DocumentError{
-					Handle:  handle,
-					Message: "polling interrupted: " + err.Error(),
-					err:     err,
-				}
+				return DocumentStatus{}, fail("polling interrupted: ", err)
 			}
 			waited += wait
 		}

@@ -31,6 +31,11 @@ func (c *Client) RecordSleepsForTest(r float64) *[]time.Duration {
 	return &sleeps
 }
 
+// SetPollTimeLimitForTest shortens the internal document poll time limit.
+func (c *Client) SetPollTimeLimitForTest(d time.Duration) {
+	c.pollTimeLimit = d
+}
+
 // PollDocumentForTest drives the internal poll loop directly.
 func (c *Client) PollDocumentForTest(ctx context.Context, h DocumentHandle) (DocumentStatus, error) {
 	return c.pollDocument(ctx, h)
