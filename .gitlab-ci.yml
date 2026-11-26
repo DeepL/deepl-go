@@ -31,6 +31,7 @@ cache:
     paths:
         - .go/pkg/mod/
         - .gocache/
+        - .golangci-cache/
 
 # publish has no job of its own here; the shared release job runs in it.
 stages:
@@ -47,6 +48,8 @@ variables:
     GOTOOLCHAIN: local
     GOPATH: ${CI_PROJECT_DIR}/.go
     GOCACHE: ${CI_PROJECT_DIR}/.gocache
+    # The runner's HOME (/) is not writable; golangci-lint caches under it otherwise.
+    GOLANGCI_LINT_CACHE: ${CI_PROJECT_DIR}/.golangci-cache
 
 # stage: check ----------------------
 
