@@ -59,8 +59,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   custom-instruction CRUD (`AddCustomInstruction`, `GetCustomInstruction`,
   `ReplaceCustomInstruction`, `DeleteCustomInstruction`).
 - `ListTranslationMemories`.
+- `TranslateTexts` translates a list of texts; `TranslateText` now takes and
+  returns a single text.
+- `TranslateTextOptions` fields `StyleProfile` (a style profile, sent as
+  `style_profile_id`) and `ExtraBodyParameters` (added to the request body
+  last).
+- Resource references: `MultilingualGlossaryRef`, `StyleRuleRef`,
+  `StyleProfileRef` and `TranslationMemoryRef`, satisfied by the id types
+  `GlossaryID`, `StyleRuleID`, `StyleProfileID` and `TranslationMemoryID` and by
+  `Glossary`, `StyleRule` and `TranslationMemory`.
+- `TranslateText` and `TranslateTexts` return an `*ArgumentError` without
+  sending a request for an empty text or target language, `Glossary` together
+  with `GlossaryIDs`, more than five `GlossaryIDs`, or a
+  `TranslationMemoryThreshold` without `TranslationMemory` or outside 0..100.
 
 ### Changed
+
+- **Breaking:** `TranslateText(ctx, text, sourceLang, targetLang, opts)` and
+  `TranslateTexts(ctx, texts, sourceLang, targetLang, opts)` take the source
+  language as a positional argument (`""` to auto-detect) and options as a
+  `*TranslateTextOptions` struct (`nil` for none) instead of functional options.
+- **Breaking:** the glossary, style rule and translation memory options are
+  `Glossary`, `GlossaryIDs`, `StyleRule` and `TranslationMemory`, and accept an
+  id or the resource object. `TranslationMemoryThreshold` is an `*int`.
+- **Breaking:** `show_billed_characters` is always sent, and
+  `TextResult.BilledCharacters` is an `int64` (was `*uint64`).
+- **Breaking:** `TagHandling` is renamed `TagHandlingMode`
+  (`TagHandlingModeHTML`, `TagHandlingModeXML`), and `SplitSentences` is renamed
+  `SentenceSplittingMode` (`SentenceSplittingModeAll`,
+  `SentenceSplittingModeOff`, `SentenceSplittingModeNoNewlines`).
 
 - Response enums are open: `ModelType`, `TagHandlingVersion`, `EntriesFormat`
   and `DocumentStatusCode` (renamed from `DocStatus`) keep unknown API values
@@ -78,3 +105,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ConfigError`, replaced by `*Error`, its sentinels and `*ArgumentError`.
 - Honouring `Retry-After`, and the stderr warning of `WithInsecureSkipVerify`.
 - The vendored contract fixture suite.
+- `TranslateOption` and its `With*` functions (`WithSourceLang`,
+  `WithGlossaryID`, `WithStyleID`, `WithTranslationMemoryID`,
+  `WithShowBilledCharacters`, …); use `TranslateTextOptions`.

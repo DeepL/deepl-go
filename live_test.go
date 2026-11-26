@@ -57,11 +57,11 @@ func liveClient(t *testing.T, opts ...deepl.Option) *deepl.Client {
 }
 
 func TestLiveTranslateText(t *testing.T) {
-	out, err := liveClient(t).TranslateText(context.Background(), []string{"Hello, world!"}, "DE")
+	out, err := liveClient(t).TranslateText(context.Background(), "Hello, world!", "", "DE", nil)
 	if err != nil {
 		t.Fatalf("live translation: %v", err)
 	}
-	if len(out) != 1 || out[0].Text == "" || out[0].DetectedSourceLang == "" {
+	if out.Text == "" || out.DetectedSourceLang == "" || out.BilledCharacters <= 0 {
 		t.Fatalf("got %+v", out)
 	}
 }

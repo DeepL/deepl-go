@@ -9,7 +9,8 @@ import (
 func Ptr[T any](v T) *T { return &v }
 
 // Formality is the target-language formality preference (the `formality`
-// option). Only honored by target languages that support it.
+// option). Only honored by target languages that support it. Open enum: any
+// string is sent as given.
 type Formality string
 
 const (
@@ -20,26 +21,26 @@ const (
 	FormalityPreferLess Formality = "prefer_less"
 )
 
-// SplitSentences controls how the engine splits input into sentences (the
-// `split_sentences` option).
-type SplitSentences string
+// SentenceSplittingMode controls how the engine splits input into sentences
+// (the `split_sentences` option). Open enum: any string is sent as given.
+type SentenceSplittingMode string
 
 const (
-	// SplitSentencesNone treats the whole input as one sentence ("0").
-	SplitSentencesNone SplitSentences = "0"
-	// SplitSentencesAll splits on punctuation and newlines — the default ("1").
-	SplitSentencesAll SplitSentences = "1"
-	// SplitSentencesNoNewlines splits on punctuation only, ignoring newlines.
-	SplitSentencesNoNewlines SplitSentences = "nonewlines"
+	// SentenceSplittingModeAll splits on punctuation and newlines — the default ("1").
+	SentenceSplittingModeAll SentenceSplittingMode = "1"
+	// SentenceSplittingModeOff treats the whole input as one sentence ("0").
+	SentenceSplittingModeOff SentenceSplittingMode = "0"
+	// SentenceSplittingModeNoNewlines splits on punctuation only, ignoring newlines.
+	SentenceSplittingModeNoNewlines SentenceSplittingMode = "nonewlines"
 )
 
-// TagHandling selects which markup the engine handles (the `tag_handling`
-// option).
-type TagHandling string
+// TagHandlingMode selects which markup the engine handles (the `tag_handling`
+// option). Open enum: any string is sent as given.
+type TagHandlingMode string
 
 const (
-	TagHandlingXML  TagHandling = "xml"
-	TagHandlingHTML TagHandling = "html"
+	TagHandlingModeHTML TagHandlingMode = "html"
+	TagHandlingModeXML  TagHandlingMode = "xml"
 )
 
 // ModelType selects the translation model (`model_type`), and — in
@@ -121,8 +122,8 @@ type TextResult struct {
 	Text string `json:"text"`
 	// DetectedSourceLang is the source language DeepL detected.
 	DetectedSourceLang string `json:"detected_source_language"`
-	// BilledCharacters is set only when the request set ShowBilledCharacters.
-	BilledCharacters *uint64 `json:"billed_characters,omitempty"`
+	// BilledCharacters is the number of characters billed for this text.
+	BilledCharacters int64 `json:"billed_characters"`
 	// ModelTypeUsed is set only when the request set a model type.
 	ModelTypeUsed *ModelType `json:"model_type_used,omitempty"`
 	// TagHandlingVersion is set only when the request set tag handling.
@@ -132,6 +133,48 @@ type TextResult struct {
 type translateResponse struct {
 	Translations []TextResult `json:"translations"`
 }
+
+// MultilingualGlossaryRef addresses a glossary by id ([GlossaryID]) or as a
+// [Glossary].
+type MultilingualGlossaryRef interface{ multilingualGlossaryID() string }
+
+// GlossaryID is a glossary id, usable wherever a [MultilingualGlossaryRef] is
+// accepted.
+type GlossaryID string
+
+func (id GlossaryID) multilingualGlossaryID() string { return string(id) }
+func (g Glossary) multilingualGlossaryID() string    { return g.GlossaryID }
+
+// StyleRuleRef addresses a style rule list by id ([StyleRuleID]) or as a
+// [StyleRule].
+type StyleRuleRef interface{ styleRuleID() string }
+
+// StyleRuleID is a style rule list id (the API's `style_id`), usable wherever a
+// [StyleRuleRef] is accepted.
+type StyleRuleID string
+
+func (id StyleRuleID) styleRuleID() string { return string(id) }
+func (r StyleRule) styleRuleID() string    { return r.StyleID }
+
+// StyleProfileRef addresses a style profile by id ([StyleProfileID]).
+type StyleProfileRef interface{ styleProfileID() string }
+
+// StyleProfileID is a style profile id, usable wherever a [StyleProfileRef] is
+// accepted.
+type StyleProfileID string
+
+func (id StyleProfileID) styleProfileID() string { return string(id) }
+
+// TranslationMemoryRef addresses a translation memory by id
+// ([TranslationMemoryID]) or as a [TranslationMemory].
+type TranslationMemoryRef interface{ translationMemoryID() string }
+
+// TranslationMemoryID is a translation memory id, usable wherever a
+// [TranslationMemoryRef] is accepted.
+type TranslationMemoryID string
+
+func (id TranslationMemoryID) translationMemoryID() string { return string(id) }
+func (m TranslationMemory) translationMemoryID() string    { return m.TranslationMemoryID }
 
 // Language is a language supported by the API, from GET /v2/languages.
 // SupportsFormality is only meaningful for target languages.

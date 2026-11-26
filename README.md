@@ -53,24 +53,69 @@ func main() {
 		log.Fatal(err)
 	}
 
-	results, err := client.TranslateText(context.Background(), []string{"Hello, world!"}, "DE")
+	// "" as the source language lets DeepL detect it; nil means no options.
+	result, err := client.TranslateText(context.Background(), "Hello, world!", "", "DE", nil)
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(results[0].Text)               // "Hallo, Welt!"
-	fmt.Println(results[0].DetectedSourceLang) // "EN"
+	fmt.Println(result.Text)               // "Hallo, Welt!"
+	fmt.Println(result.DetectedSourceLang) // "EN"
+	fmt.Println(result.BilledCharacters)   // 13
 }
 ```
 
-Optional translate parameters are functional options:
+`TranslateText` translates one text and returns one `TextResult`;
+`TranslateTexts` takes a `[]string` and returns a `[]TextResult` in the same
+order. Both take the source language (`""` to auto-detect), the target language
+and an optional `*deepl.TranslateTextOptions` (`nil` for none):
 
 ```go
-results, err := client.TranslateText(ctx, []string{"Hello"}, "DE",
-	deepl.WithSourceLang("EN"),
-	deepl.WithFormality(deepl.FormalityMore),
-	deepl.WithGlossaryID(glossaryID),
-)
+results, err := client.TranslateTexts(ctx, []string{"Hello", "World"}, "EN", "DE",
+	&deepl.TranslateTextOptions{
+		Formality:          deepl.FormalityMore,
+		PreserveFormatting: deepl.Ptr(true),
+		Glossary:           deepl.GlossaryID(glossaryID), // or a deepl.Glossary
+	})
 ```
+
+Each `TextResult` has `Text`, `DetectedSourceLang`, `BilledCharacters` (always
+set), and `ModelTypeUsed` and `TagHandlingVersion` (`nil` when the API does not
+return them).
+
+`TranslateTextOptions` fields (empty strings, `nil` slices and `nil` pointers
+are not sent):
+
+- `Glossary`: a glossary, as `deepl.GlossaryID("…")` or a `deepl.Glossary`.
+- `GlossaryIDs`: up to five glossaries, by id or object. Not together with
+  `Glossary`.
+- `StyleRule`: a style rule list, as `deepl.StyleRuleID("…")` or a
+  `deepl.StyleRule`.
+- `StyleProfile`: a style profile, as `deepl.StyleProfileID("…")`.
+- `TranslationMemory`: a translation memory, as `deepl.TranslationMemoryID("…")`
+  or a `deepl.TranslationMemory`.
+- `TranslationMemoryThreshold`: minimum match percentage, 0 to 100
+  (`deepl.Ptr(80)`). Requires `TranslationMemory`.
+- `Formality`: `deepl.FormalityLess`, `FormalityMore`, `FormalityPreferLess`,
+  `FormalityPreferMore` or `FormalityDefault`.
+- `SplitSentences`: `deepl.SentenceSplittingModeAll`, `SentenceSplittingModeOff`
+  or `SentenceSplittingModeNoNewlines`.
+- `PreserveFormatting`, `OutlineDetection`: `*bool`.
+- `Context`: text that influences the translation but is not translated.
+- `TagHandling`: `deepl.TagHandlingModeHTML` or `TagHandlingModeXML`.
+- `TagHandlingVersion`: `deepl.TagHandlingVersionV1` or `TagHandlingVersionV2`.
+- `SplittingTags`, `NonSplittingTags`, `IgnoreTags`: XML tag names.
+- `ModelType`: `deepl.ModelTypeQualityOptimized`,
+  `ModelTypePreferQualityOptimized` or `ModelTypeLatencyOptimized`.
+- `CustomInstructions`: instructions that customize the translation.
+- `ExtraBodyParameters`: extra request body fields, added last; they replace a
+  field with the same key, and a `nil` value is sent as JSON `null`.
+
+Enum fields also accept any string, e.g. `deepl.Formality("new_value")`.
+
+An empty text or target language, `Glossary` together with `GlossaryIDs`, more
+than five `GlossaryIDs`, or a `TranslationMemoryThreshold` without
+`TranslationMemory` or outside 0..100 returns a `*deepl.ArgumentError` without
+sending a request. `billed_characters` is always requested.
 
 ### Languages and usage
 
@@ -151,7 +196,7 @@ the call returns `ctx.Err()` unwrapped. `*deepl.DocumentError` reports a failed
 document translation and keeps the `Handle` for recovery.
 
 ```go
-results, err := client.TranslateText(ctx, []string{"Hello"}, "DE")
+_, err := client.TranslateText(ctx, "Hello", "", "DE", nil)
 var deeplErr *deepl.Error
 switch {
 case errors.Is(err, deepl.ErrQuotaExceeded):
