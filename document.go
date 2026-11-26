@@ -34,7 +34,8 @@ type TranslateDocumentOptions struct {
 	GlossaryIDs []MultilingualGlossaryRef
 	// StyleRule is a style rule list, by id ([StyleRuleID]) or as a [StyleRuleInfo].
 	StyleRule StyleRuleRef
-	// StyleProfile is a style profile, by id ([StyleProfileID]).
+	// StyleProfile is a style profile, by id ([StyleProfileID]) or as a
+	// [StyleProfile].
 	StyleProfile StyleProfileRef
 	// TranslationMemory is a translation memory, by id ([TranslationMemoryID])
 	// or as a [TranslationMemory].

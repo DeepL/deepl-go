@@ -159,7 +159,8 @@ type CustomInstructionID string
 func (id CustomInstructionID) customInstructionID() string { return string(id) }
 func (i CustomInstruction) customInstructionID() string    { return i.ID }
 
-// StyleProfileRef addresses a style profile by id ([StyleProfileID]).
+// StyleProfileRef addresses a style profile by id ([StyleProfileID]) or as a
+// [StyleProfile].
 type StyleProfileRef interface{ styleProfileID() string }
 
 // StyleProfileID is a style profile id, usable wherever a [StyleProfileRef] is
@@ -167,6 +168,7 @@ type StyleProfileRef interface{ styleProfileID() string }
 type StyleProfileID string
 
 func (id StyleProfileID) styleProfileID() string { return string(id) }
+func (p StyleProfile) styleProfileID() string    { return p.StyleProfileID }
 
 // TranslationMemoryRef addresses a translation memory by id
 // ([TranslationMemoryID]) or as a [TranslationMemory].

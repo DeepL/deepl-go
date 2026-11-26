@@ -76,6 +76,8 @@ func TestTranslateTextOptions(t *testing.T) {
 			`{` + base + `,"style_id":"` + sid + `"}`},
 		{"style_profile", deepl.TranslateTextOptions{StyleProfile: deepl.StyleProfileID(spid)},
 			`{` + base + `,"style_profile_id":"` + spid + `"}`},
+		{"style_profile_object", deepl.TranslateTextOptions{StyleProfile: &deepl.StyleProfile{StyleProfileID: spid, Name: "p"}},
+			`{` + base + `,"style_profile_id":"` + spid + `"}`},
 		{"model_type", deepl.TranslateTextOptions{ModelType: deepl.ModelTypePreferQualityOptimized},
 			`{` + base + `,"model_type":"prefer_quality_optimized"}`},
 		{"tag_handling_xml", deepl.TranslateTextOptions{TagHandling: deepl.TagHandlingModeXML, OutlineDetection: deepl.Ptr(false),

@@ -28,8 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Retries on 429, 5xx and network failures (5 retries by default), with backoff
   starting at 1 s, ×1.6 per retry up to 120 s, ±23 % jitter. TLS errors and a
   proxy's error answer to `CONNECT` are not retried. Calls that create a
-  resource (document upload, glossary, style rule and custom instruction
-  creation) retry only on 429 and on failures before the request was sent.
+  resource (document upload, glossary, style rule, custom instruction and style
+  profile creation) retry only on 429 and on failures before the request was sent.
 - Per-attempt timeout of 10 s by default, never shorter than the time until the
   next retry and not covering a streamed download's body.
 - Resource ids are escaped in URL paths, and query strings encode a space as
@@ -98,6 +98,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for a nil style rule or custom instruction or one without an id, an empty
   name or language (`CreateStyleRule`), an empty name (`UpdateStyleRuleName`),
   and an empty label or prompt (custom instruction create and update).
+- Style profiles (v3): `ListStyleProfiles` (with `ListStyleProfilesOptions`:
+  `Page`, `PageSize`), `CreateStyleProfile` (with `CreateStyleProfileOptions`),
+  `GetStyleProfile`, `UpdateStyleProfile` (with `UpdateStyleProfileOptions`) and
+  `DeleteStyleProfile`, returning `StyleProfile`. The options link glossaries,
+  style rule lists and translation memories by id or object; `""` and empty
+  lists are sent, so an update can clear a description or unlink components.
+  `GetStyleProfile`, `UpdateStyleProfile` and `DeleteStyleProfile` return an
+  `*ArgumentError` without sending a request for a nil style profile or one
+  without an id.
 - `ListTranslationMemories`.
 - `TranslateTexts` translates a list of texts; `TranslateText` now takes and
   returns a single text.
@@ -107,7 +116,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Resource references: `MultilingualGlossaryRef`, `StyleRuleRef`,
   `StyleProfileRef` and `TranslationMemoryRef`, satisfied by the id types
   `GlossaryID`, `StyleRuleID`, `StyleProfileID` and `TranslationMemoryID` and by
-  `MultilingualGlossaryInfo`, `StyleRuleInfo` and `TranslationMemory`.
+  `MultilingualGlossaryInfo`, `StyleRuleInfo`, `StyleProfile` and
+  `TranslationMemory`.
 - `TranslateText` and `TranslateTexts` return an `*ArgumentError` without
   sending a request for an empty text or target language, `Glossary` together
   with `GlossaryIDs`, more than five `GlossaryIDs`, or a

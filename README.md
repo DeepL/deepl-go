@@ -8,8 +8,8 @@ A Go client for the [DeepL API](https://developers.deepl.com).
   context, model selection, and tag handling
 - **Document translation** — one call, or upload, status, wait and a streamed download
 - **Multilingual glossaries** (v3)
-- **Write** (rephrase and correct), style rules with custom instructions, and
-  translation-memory listing
+- **Write** (rephrase and correct), style rules with custom instructions, style
+  profiles, and translation-memory listing
 - **Languages and usage** lookup
 - **Free/Pro endpoint auto-detection**, automatic retries with exponential
   backoff, typed errors, and `context.Context` support throughout
@@ -92,7 +92,8 @@ are not sent):
   `Glossary`.
 - `StyleRule`: a style rule list, as `deepl.StyleRuleID("…")` or a
   `deepl.StyleRuleInfo`.
-- `StyleProfile`: a style profile, as `deepl.StyleProfileID("…")`.
+- `StyleProfile`: a style profile, as `deepl.StyleProfileID("…")` or a
+  `deepl.StyleProfile`.
 - `TranslationMemory`: a translation memory, as `deepl.TranslationMemoryID("…")`
   or a `deepl.TranslationMemory`.
 - `TranslationMemoryThreshold`: minimum match percentage, 0 to 100
@@ -351,6 +352,65 @@ These return an `*ArgumentError` without sending a request:
 - `CreateStyleRuleCustomInstruction` and `UpdateStyleRuleCustomInstruction`: an
   empty label or prompt.
 
+### Style profiles
+
+A style profile links glossaries, style rule lists and translation memories
+under one id and is applied with the `StyleProfile` option of
+`TranslateTextOptions` and `TranslateDocumentOptions`. Every method that takes a
+style profile accepts `deepl.StyleProfileID("…")` or a `deepl.StyleProfile`.
+
+```go
+profile, err := client.CreateStyleProfile(ctx, "Legal, German",
+	&deepl.CreateStyleProfileOptions{
+		Industry:     deepl.Ptr("Legal"),
+		GlossaryIDs:  []deepl.MultilingualGlossaryRef{glossary},
+		StyleRuleIDs: []deepl.StyleRuleRef{rule},
+	})
+
+res, err := client.TranslateText(ctx, "The parties agree as follows.", "EN", "DE",
+	&deepl.TranslateTextOptions{StyleProfile: profile})
+
+profile, err = client.UpdateStyleProfile(ctx, profile,
+	&deepl.UpdateStyleProfileOptions{Description: deepl.Ptr("")}) // clears it
+
+err = client.DeleteStyleProfile(ctx, profile)
+```
+
+Methods:
+
+- `ListStyleProfiles(ctx, opts)`: one page of the style profiles available to
+  the account, newest first, shared ones included. `ListStyleProfilesOptions`
+  has `Page` (0-based, API default 0) and `PageSize` (API default 10, at most
+  100); both are pointers, `nil` is not sent.
+- `CreateStyleProfile(ctx, name, opts)`: only `name` is required. If a linked id
+  cannot be used, the API rejects the request and creates nothing. Like every
+  create, it is retried only on 429 and on failures before the request was sent.
+- `GetStyleProfile(ctx, styleProfile)`.
+- `UpdateStyleProfile(ctx, styleProfile, opts)`: sends only the fields set; with
+  `nil` options the body is `{}`.
+- `DeleteStyleProfile(ctx, styleProfile)`: the linked components are not
+  deleted.
+
+`CreateStyleProfileOptions` has `Description` and `Industry` (`*string`),
+`GlossaryIDs` (`[]MultilingualGlossaryRef`, highest priority first),
+`StyleRuleIDs` (`[]StyleRuleRef`), `TranslationMemoryIDs`
+(`[]TranslationMemoryRef`), `GlossaryPriorityOrderEnabled` (`*bool`) and
+`ExtraBodyParameters`. `nil` fields are not sent; `""` and an empty non-nil slice
+are sent as given. List elements are sent as given (a `nil` element as `""`) and
+validated by the API. `UpdateStyleProfileOptions` has the same fields plus
+`Name` (`""` leaves it unchanged); there `Description` or `Industry` `""` clears
+it, and a non-nil slice replaces the linked components of that kind in full, an
+empty one unlinks all of them.
+
+`StyleProfile` has `StyleProfileID`, `Name`, `Description` and `Industry`
+(`*string`, `nil` when absent), `GlossaryIDs`, `StyleRuleIDs`,
+`TranslationMemoryIDs` (`[]string`), `GlossaryPriorityOrderEnabled`, and
+`CreationTime` and `UpdatedTime` (`time.Time`).
+
+`GetStyleProfile`, `UpdateStyleProfile` and `DeleteStyleProfile` return an
+`*ArgumentError` without sending a request for a `nil` style profile or one
+without an id.
+
 ### Document translation
 
 `TranslateDocument` uploads a file, waits until it is translated and downloads
@@ -473,8 +533,8 @@ client, err := deepl.New("your-key:fx",
 - **`WithMaxRetries`**: retries after the first attempt, default 5. Retried: 429,
   5xx and network failures except TLS errors and a proxy's error answer. Waits
   start at 1 s and grow ×1.6 up to 120 s, with ±23 % jitter. Calls that create
-  a resource (document upload, glossary, style rule and custom instruction
-  creation) retry only on 429 and on failures before the request was sent.
+  a resource (document upload, glossary, style rule, custom instruction and
+  style profile creation) retry only on 429 and on failures before the request was sent.
 - **`WithTimeout`**: per attempt, default 10 s; at least the time until the next
   retry would start. For a document download it covers the time until the
   response starts, not the body copy; while a request body is being sent, it
