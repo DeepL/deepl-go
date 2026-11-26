@@ -98,6 +98,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A document download whose body is cut off is requested again within the
   retry budget; `TranslateDocumentDownloadToWriter` only while nothing has been
   written to the writer.
+- Upload file names may contain `"` and `\`; only CR, LF and NUL are rejected.
 - **Breaking:** `TranslateText(ctx, text, sourceLang, targetLang, opts)` and
   `TranslateTexts(ctx, texts, sourceLang, targetLang, opts)` take the source
   language as a positional argument (`""` to auto-detect) and options as a

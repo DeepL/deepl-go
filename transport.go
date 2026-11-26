@@ -452,13 +452,13 @@ func encodeMultipart(fields []formField, file multipartFile) ([]byte, string, er
 }
 
 // validateMultipartFilename rejects characters that could break out of the
-// Content-Disposition header (CR/LF/NUL/double-quote).
+// Content-Disposition header (CR, LF, NUL); quotes and backslashes are escaped.
 func validateMultipartFilename(name string) error {
 	if name == "" {
 		return newArgumentError("filename must not be empty")
 	}
-	if strings.ContainsAny(name, "\r\n\x00\"") {
-		return newArgumentError("filename contains an illegal character (CR, LF, NUL, or double-quote)")
+	if strings.ContainsAny(name, "\r\n\x00") {
+		return newArgumentError("filename contains an illegal character (CR, LF or NUL)")
 	}
 	return nil
 }

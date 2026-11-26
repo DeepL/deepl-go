@@ -791,3 +791,21 @@ func TestTranslateDocumentDownloadToWriterCutBody(t *testing.T) {
 		}
 	})
 }
+
+func TestTranslateDocumentUploadFilenameWithQuotes(t *testing.T) {
+	s := newStub(t, ok(handleJSON))
+	_, err := s.client().TranslateDocumentUploadFromReader(context.Background(), strings.NewReader("hi"), "", "DE",
+		&deepl.TranslateDocumentOptions{Filename: `my "report".txt`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if up := parseUpload(t, s.only()); up.filename != `my "report".txt` {
+		t.Errorf("filename = %q", up.filename)
+	}
+	_, err = s.client().TranslateDocumentUploadFromReader(context.Background(), strings.NewReader("hi"), "", "DE",
+		&deepl.TranslateDocumentOptions{Filename: "a\r\nb.txt"})
+	var ae *deepl.ArgumentError
+	if !errors.As(err, &ae) {
+		t.Errorf("got %v, want *ArgumentError for CR/LF", err)
+	}
+}

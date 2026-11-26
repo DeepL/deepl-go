@@ -143,12 +143,12 @@ func TestDefaultServerURL(t *testing.T) {
 }
 
 func TestValidateMultipartFilename(t *testing.T) {
-	for _, name := range []string{"doc.txt", "résumé.docx", "a b.pdf"} {
+	for _, name := range []string{"doc.txt", "résumé.docx", "a b.pdf", `my "report".txt`, `a\b.txt`} {
 		if err := validateMultipartFilename(name); err != nil {
 			t.Errorf("validateMultipartFilename(%q) = %v, want nil", name, err)
 		}
 	}
-	for _, name := range []string{"", "a\r.txt", "a\n.txt", "a\x00.txt", `a".txt`} {
+	for _, name := range []string{"", "a\r.txt", "a\n.txt", "a\x00.txt"} {
 		if err := validateMultipartFilename(name); err == nil {
 			t.Errorf("validateMultipartFilename(%q) = nil, want error", name)
 		}
