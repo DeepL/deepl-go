@@ -53,11 +53,11 @@ func (e GlossaryEntries) ToTSV() (string, error) {
 	sort.Strings(sources)
 	var b strings.Builder
 	for i, s := range sources {
-		src, err := validGlossaryTerm(s)
+		src, err := validTerm("glossary", s)
 		if err != nil {
 			return "", err
 		}
-		tgt, err := validGlossaryTerm(e[s])
+		tgt, err := validTerm("glossary", e[s])
 		if err != nil {
 			return "", err
 		}
@@ -71,16 +71,16 @@ func (e GlossaryEntries) ToTSV() (string, error) {
 	return b.String(), nil
 }
 
-// validGlossaryTerm returns the trimmed term, or an [*ArgumentError] if it is
-// empty or contains a control character.
-func validGlossaryTerm(term string) (string, error) {
+// validTerm returns the trimmed glossary or spoken term, or an [*ArgumentError]
+// if it is empty or contains a control character; kind names it in the message.
+func validTerm(kind, term string) (string, error) {
 	t := strings.TrimSpace(term)
 	if t == "" {
-		return "", newArgumentError(strconv.Quote(term) + " is not a valid glossary term: empty after trimming")
+		return "", newArgumentError(strconv.Quote(term) + " is not a valid " + kind + " term: empty after trimming")
 	}
 	for _, r := range t {
 		if r <= 0x1f || (r >= 0x80 && r <= 0x9f) || r == 0x2028 || r == 0x2029 {
-			return "", newArgumentError("glossary term " + strconv.Quote(t) + " contains an invalid character " + strconv.QuoteRune(r))
+			return "", newArgumentError(kind + " term " + strconv.Quote(t) + " contains an invalid character " + strconv.QuoteRune(r))
 		}
 	}
 	return t, nil
