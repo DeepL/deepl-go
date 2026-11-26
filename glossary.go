@@ -448,7 +448,7 @@ func (c *Client) GetMultilingualGlossaryDictionaryEntries(ctx context.Context, g
 	}
 	if len(w.Dictionaries) == 0 {
 		return MultilingualGlossaryDictionaryEntries{}, &Error{
-			Message: "glossary dictionary not found", HTTPStatusCode: http.StatusOK, kind: ErrNotFound,
+			Message: "glossary dictionary not found", kind: ErrNotFound,
 		}
 	}
 	d := w.Dictionaries[0]

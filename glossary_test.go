@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -252,8 +253,11 @@ func TestGetMultilingualGlossaryDictionaryEntriesNoDictionary(t *testing.T) {
 	s := newStub(t, ok(`{"dictionaries":[]}`))
 	_, err := s.client().GetMultilingualGlossaryDictionaryEntries(context.Background(), deepl.GlossaryID(glossaryID), "en", "de")
 	var de *deepl.Error
-	if !errors.Is(err, deepl.ErrNotFound) || !errors.As(err, &de) || de.ShouldRetry {
-		t.Fatalf("got %#v, want ErrNotFound", err)
+	if !errors.Is(err, deepl.ErrNotFound) || !errors.As(err, &de) || de.ShouldRetry || de.HTTPStatusCode != 0 {
+		t.Fatalf("got %#v, want ErrNotFound without a status", err)
+	}
+	if strings.Contains(err.Error(), "HTTP") {
+		t.Errorf("message %q names an HTTP status", err)
 	}
 }
 
