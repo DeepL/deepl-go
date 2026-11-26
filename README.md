@@ -10,7 +10,7 @@ A Go client for the [DeepL API](https://developers.deepl.com).
 - **Multilingual glossaries** (v3)
 - **Write** (rephrase and correct), style rules with custom instructions, style
   profiles, spoken terms, and translation memories (management, segments,
-  import and export jobs)
+  import and export of TMX files)
 - **Languages and usage** lookup
 - **Free/Pro endpoint auto-detection**, automatic retries with exponential
   backoff, typed errors, and `context.Context` support throughout
@@ -493,12 +493,23 @@ for {
 	opts.PageCursor = *page.NextPageCursor
 }
 
-// Export: create the job, then poll it for the download URL.
-export, err := client.CreateTranslationMemoryExport(ctx, tm)
-job, err := client.GetTranslationMemoryJob(ctx, deepl.TranslationMemoryJobID(export.JobID))
-if job.Done() {
-	fmt.Println(*job.Result.DownloadURL)
+// Import a TMX file: create the job, upload the file, wait for the job.
+wait := &deepl.WaitOptions{Timeout: deepl.Ptr(5 * time.Minute)}
+job, err := client.ImportTranslationMemoryFromFilepath(ctx, "legal.tmx",
+	&deepl.ImportTranslationMemoryOptions{DisplayName: "Legal", Timeout: wait.Timeout})
+var jobErr *deepl.TranslationMemoryJobError
+if errors.As(err, &jobErr) && jobErr.JobID != "" {
+	// The job exists: resume with WaitUntilTranslationMemoryJobDone.
 }
+imported := deepl.TranslationMemoryID(*job.Result.TranslationMemoryID)
+
+// Export to a TMX file: create the job, wait for it, download the file.
+job, err = client.ExportTranslationMemoryToFilepath(ctx, imported, "legal-export.tmx", wait)
+
+// The same export step by step.
+export, err := client.CreateTranslationMemoryExport(ctx, tm)
+job, err = client.WaitUntilTranslationMemoryJobDone(ctx, deepl.TranslationMemoryJobID(export.JobID), wait)
+err = client.DownloadTranslationMemoryExport(ctx, job, "export.tmx")
 
 err = client.DeleteTranslationMemory(ctx, tm)
 ```
@@ -533,6 +544,48 @@ Methods:
   still available, the API returns that job and `ReusedExisting` is `true`.
   Retried like a create.
 - `GetTranslationMemoryJob(ctx, job)`: the state of an import or export job.
+- `UploadTranslationMemoryFile(ctx, translationMemoryImport, content,
+  contentType)`: `PUT`s the file to the import's pre-signed upload URL, given
+  as the `TranslationMemoryImport` or as `deepl.TranslationMemoryUploadURL("…")`.
+  `contentType` `""` means `application/xml` and must match the one declared on
+  the job. The API notices the upload asynchronously, so the job keeps
+  reporting `awaiting_input` for a while.
+- `WaitUntilTranslationMemoryJobDone(ctx, job, opts)`: polls the job every 5 s
+  and returns it once `completed`. A `failed` or `expired` job (with the job's
+  error message) and an expired `WaitOptions.Timeout` are an `*Error`; without
+  a timeout it waits without limit, and the last sleep is cut so it never runs
+  past the timeout. Unknown statuses keep polling. An import whose file is
+  never uploaded does not finish on its own, so set a timeout.
+- `DownloadTranslationMemoryExport(ctx, job, outputPath)`: downloads a
+  completed export's TMX file to `outputPath`, which must not exist (checked
+  before any request; the `*fs.PathError` from `os`). The file is removed on
+  failure. A job without a download URL is an `*Error`. The download URL works
+  only once, also when `CreateTranslationMemoryExport` reuses the job.
+  `DownloadTranslationMemoryExportToWriter(ctx, job, w)` streams it to an
+  `io.Writer` instead.
+- `ImportTranslationMemoryFromFilepath(ctx, inputPath, opts)`: creates the
+  import job (with the file's base name), uploads the file and waits until the
+  job is completed; `Result.TranslationMemoryID` is the new translation memory.
+  `ImportTranslationMemoryOptions` has `DisplayName`, `ContentType` (`""` means
+  `application/xml`), `Timeout` and `ExtraBodyParameters`.
+- `ExportTranslationMemoryToFilepath(ctx, translationMemory, outputPath,
+  opts)`: creates the export job, waits until it is completed and downloads the
+  file to `outputPath`, which must not exist. `opts` is a `*WaitOptions`.
+
+The upload and download URLs are storage outside the DeepL API: those requests
+carry neither the auth key nor the `WithHeaders` headers, only the User-Agent
+(a `User-Agent` set with `WithHeaders` included). A non-2xx answer from them is
+an `*Error` without a kind (a 403 does not match `ErrAuthorization`) with
+`HTTPStatusCode` set; 429 and 5xx are retried and have `ShouldRetry` set.
+
+The file helpers return an `*ArgumentError` only for a missing input file.
+Every other failure is a `*deepl.TranslationMemoryJobError`: an input file that
+is empty or cannot be read, or an output path that exists or cannot be created
+(all before any request), and any failure of the job creation, upload, wait or
+download. Its `JobID` is set once the job was created and `Job` holds the last
+status fetched, so you can resume without starting over; `HTTPStatusCode` and
+`ShouldRetry` are copied from an `*Error` cause, which `errors.Is` and
+`errors.As` reach. A cancelled `ctx` is returned as `ctx.Err()`.
 
 `TranslationMemoryInfo` has `TranslationMemoryID`, `Name`, `SourceLanguage`,
 `TargetLanguages`, `SegmentCount`, and `CreationTime` and `UpdatedTime`
@@ -553,8 +606,8 @@ open enum: `TranslationMemoryJobStatusAwaitingInput`, `…Processing`,
 `…Completed`, `…Failed`, `…Expired`, or any other value the API returns.
 
 The methods return an `*ArgumentError` without sending a request for a `nil`
-translation memory or job or one without an id, an empty `fileName`, or a
-`contentLength` that is not positive.
+translation memory or job or one without an id, an empty `fileName`, a
+`contentLength` that is not positive, or an empty upload URL.
 
 ### Document translation
 
@@ -639,7 +692,9 @@ Any other status (400, 5xx) and an unparseable response are a `*deepl.Error`
 without a kind. Invalid arguments and client options are a `*deepl.ArgumentError`,
 returned before any request. When the `ctx` you pass is cancelled or expires,
 the call returns `ctx.Err()` unwrapped. `TranslateDocument` wraps its failures
-in a `*deepl.DocumentTranslationError` that keeps the document `Handle`.
+in a `*deepl.DocumentTranslationError` that keeps the document `Handle`; the
+translation memory file helpers wrap theirs in a
+`*deepl.TranslationMemoryJobError` that keeps the `JobID` and last `Job`.
 
 ```go
 _, err := client.TranslateText(ctx, "Hello", "", "DE", nil)
@@ -672,7 +727,8 @@ client, err := deepl.New("your-key:fx",
 - **`WithServerURL`**: defaults to `https://api-free.deepl.com` for a Free key
   (`deepl.IsFreeAccountAuthKey`, a `:fx` suffix) and `https://api.deepl.com`
   otherwise. Any absolute `http` or `https` URL with a host; a path prefix is kept.
-- **`WithHeaders`**: sent with every request. They win over the SDK's headers,
+- **`WithHeaders`**: sent with every DeepL API request (not to the translation
+  memory upload and download URLs, which get only a `User-Agent`). They win over the SDK's headers,
   `Authorization` and `User-Agent` included; `Content-Type`, `Content-Length`,
   `Transfer-Encoding` and `Host` keep the SDK's value.
 - **`WithMaxRetries`**: retries after the first attempt, default 5. Retried: 429,

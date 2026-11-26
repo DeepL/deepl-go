@@ -137,6 +137,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sent. The methods return an `*ArgumentError` without sending a request for a
   nil translation memory or job or one without an id, an empty file name or a
   content length that is not positive.
+- Translation memory files: `UploadTranslationMemoryFile` (to an import's
+  pre-signed upload URL, given as `TranslationMemoryImport` or
+  `TranslationMemoryUploadURL`), `WaitUntilTranslationMemoryJobDone` (polls
+  every 5 s, with `WaitOptions`), `DownloadTranslationMemoryExport` and
+  `DownloadTranslationMemoryExportToWriter`, and the file helpers
+  `ImportTranslationMemoryFromFilepath` (with `ImportTranslationMemoryOptions`:
+  `DisplayName`, `ContentType`, `Timeout`, `ExtraBodyParameters`) and
+  `ExportTranslationMemoryToFilepath`. Storage requests carry neither the auth
+  key nor the `WithHeaders` headers; their non-2xx answers are an `*Error`
+  without a kind. The helpers wrap every failure but a missing input file in
+  `*TranslationMemoryJobError` (with `JobID`, `Job`, `HTTPStatusCode`,
+  `ShouldRetry`).
 - `TranslateTexts` translates a list of texts; `TranslateText` now takes and
   returns a single text.
 - `TranslateTextOptions` fields `StyleProfile` (a style profile, sent as

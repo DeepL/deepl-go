@@ -3,8 +3,13 @@ package deepl
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 )
@@ -465,4 +470,281 @@ func (c *Client) GetTranslationMemoryJob(ctx context.Context, job TranslationMem
 		return TranslationMemoryJob{}, err
 	}
 	return j, nil
+}
+
+// TranslationMemoryImportRef is the target of
+// [Client.UploadTranslationMemoryFile]: a [TranslationMemoryImport] or its
+// upload URL as a [TranslationMemoryUploadURL].
+type TranslationMemoryImportRef interface{ translationMemoryUploadURL() string }
+
+// TranslationMemoryUploadURL is the pre-signed upload URL of a
+// [TranslationMemoryImport], usable wherever a [TranslationMemoryImportRef] is
+// accepted.
+type TranslationMemoryUploadURL string
+
+func (u TranslationMemoryUploadURL) translationMemoryUploadURL() string { return string(u) }
+func (i TranslationMemoryImport) translationMemoryUploadURL() string    { return i.UploadURL }
+
+// defaultTMContentType is the content type of a TMX file unless the caller
+// sets another.
+const defaultTMContentType = "application/xml"
+
+// ImportTranslationMemoryOptions are the optional parameters of
+// [Client.ImportTranslationMemoryFromFilepath]. Unset fields are not sent.
+type ImportTranslationMemoryOptions struct {
+	// Timeout limits the wait for the job to finish; nil waits without limit.
+	// Zero or negative makes one status request, then fails if the job is not
+	// completed. It is not sent.
+	Timeout *time.Duration
+	// DisplayName is the name of the new translation memory.
+	DisplayName string
+	// ContentType is the file's content type, declared on the job and sent
+	// with the upload; "" means application/xml.
+	ContentType string
+	// ExtraBodyParameters are added to the job creation's request body last and
+	// replace fields the SDK sets with the same key; a nil value is sent as
+	// null.
+	ExtraBodyParameters map[string]any
+}
+
+// UploadTranslationMemoryFile PUTs content to the pre-signed upload URL of an
+// import job created by [Client.CreateTranslationMemoryImport]. contentType ""
+// means application/xml; it must match the one declared on the job. The URL
+// is storage outside the DeepL API: the request carries no auth key and none
+// of the [WithHeaders] headers, only the User-Agent (the one set with
+// WithHeaders, if any). The API notices the upload asynchronously, so the job
+// keeps reporting awaiting_input for a while.
+//
+// A non-2xx answer is an [*Error] without a kind (a 403 does not match
+// [ErrAuthorization]) with HTTPStatusCode set; ShouldRetry is true for 429 and
+// 5xx, which are retried like any other request. It returns an
+// [*ArgumentError] without sending a request for an empty upload URL.
+func (c *Client) UploadTranslationMemoryFile(ctx context.Context, translationMemoryImport TranslationMemoryImportRef, content []byte, contentType string) error {
+	if p, isPtr := translationMemoryImport.(*TranslationMemoryImport); isPtr && p == nil {
+		translationMemoryImport = nil
+	}
+	if translationMemoryImport == nil || translationMemoryImport.translationMemoryUploadURL() == "" {
+		return newArgumentError("the upload URL must not be empty")
+	}
+	if contentType == "" {
+		contentType = defaultTMContentType
+	}
+	_, err := c.execute(ctx, apiRequest{
+		method:      http.MethodPut,
+		storageURL:  translationMemoryImport.translationMemoryUploadURL(),
+		body:        content,
+		contentType: contentType,
+	}, false)
+	return err
+}
+
+// WaitUntilTranslationMemoryJobDone polls the job every 5 seconds until it is
+// completed and returns it. opts may be nil (no time limit). An import job
+// whose file is never uploaded does not finish on its own, so set a timeout
+// when that can happen.
+//
+// An [*Error] is returned when the job fails or expires (with the job's error
+// message) or the timeout expires; the last sleep is cut so the wait never runs
+// past the timeout. Unknown statuses keep polling. A cancelled ctx is returned
+// as ctx.Err(). It returns an [*ArgumentError] without sending a request for a
+// nil job or one without an id.
+func (c *Client) WaitUntilTranslationMemoryJobDone(ctx context.Context, job TranslationMemoryJobRef, opts *WaitOptions) (TranslationMemoryJob, error) {
+	return c.waitForTranslationMemoryJob(ctx, job, opts, nil)
+}
+
+// waitForTranslationMemoryJob implements WaitUntilTranslationMemoryJobDone;
+// onStatus receives every status fetched.
+func (c *Client) waitForTranslationMemoryJob(ctx context.Context, job TranslationMemoryJobRef, opts *WaitOptions, onStatus func(TranslationMemoryJob)) (TranslationMemoryJob, error) {
+	var deadline time.Time
+	var timeout time.Duration
+	limited := opts != nil && opts.Timeout != nil
+	if limited {
+		timeout = *opts.Timeout
+		deadline = c.now().Add(timeout)
+	}
+	for {
+		current, err := c.GetTranslationMemoryJob(ctx, job)
+		if err != nil {
+			return TranslationMemoryJob{}, err
+		}
+		if onStatus != nil {
+			onStatus(current)
+		}
+		if !current.OK() {
+			msg := "job " + string(*current.Status)
+			if current.Result.ErrorMessage != nil && *current.Result.ErrorMessage != "" {
+				msg = *current.Result.ErrorMessage
+			}
+			return TranslationMemoryJob{}, &Error{Message: "status error: " + msg}
+		}
+		if current.Done() {
+			return current, nil
+		}
+		wait := pollInterval
+		if limited {
+			remaining := deadline.Sub(c.now())
+			if remaining <= 0 {
+				return TranslationMemoryJob{}, &Error{Message: "translation memory job did not finish within " + timeout.String()}
+			}
+			wait = min(wait, remaining)
+		}
+		if err := c.sleep(ctx, wait); err != nil {
+			return TranslationMemoryJob{}, err
+		}
+		job = TranslationMemoryJobID(current.JobID)
+	}
+}
+
+// DownloadTranslationMemoryExport downloads the TMX file of a completed export
+// job to outputPath, which must not exist. The file is created before any
+// request; an existing or uncreatable path is the [*fs.PathError] from os. On
+// failure the file is removed. A body cut off mid-download is retried from the
+// start, within the retry budget.
+//
+// The download URL is storage outside the DeepL API; requests and errors are
+// as for [Client.UploadTranslationMemoryFile]. A job without a download URL
+// (not completed, or not an export) is an [*Error], returned before the file is
+// created.
+func (c *Client) DownloadTranslationMemoryExport(ctx context.Context, job TranslationMemoryJob, outputPath string) error {
+	req, err := tmDownloadRequest(job)
+	if err != nil {
+		return err
+	}
+	f, err := createOutputFile(outputPath)
+	if err != nil {
+		return err
+	}
+	err = c.downloadToFile(ctx, req, f)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		_ = os.Remove(outputPath)
+	}
+	return err
+}
+
+// DownloadTranslationMemoryExportToWriter works like
+// [Client.DownloadTranslationMemoryExport] but streams the file to w. A body
+// cut off before anything was written to w is retried within the retry budget;
+// once bytes reached w, the cut is returned as an [*Error] matching
+// [ErrConnection].
+func (c *Client) DownloadTranslationMemoryExportToWriter(ctx context.Context, job TranslationMemoryJob, w io.Writer) error {
+	req, err := tmDownloadRequest(job)
+	if err != nil {
+		return err
+	}
+	return c.download(ctx, req, w, nil)
+}
+
+func tmDownloadRequest(job TranslationMemoryJob) (apiRequest, error) {
+	if len(job.Results) == 0 || job.Results[0].DownloadURL == nil || *job.Results[0].DownloadURL == "" {
+		return apiRequest{}, &Error{Message: "translation memory export job has no download URL; it may not have completed yet"}
+	}
+	return apiRequest{method: http.MethodGet, storageURL: *job.Results[0].DownloadURL}, nil
+}
+
+// ImportTranslationMemoryFromFilepath imports the TMX file at inputPath as a
+// new translation memory: it creates the import job (named after the file),
+// uploads the file and waits until the job is completed, which it returns; its
+// Result carries the new translation memory's id. See
+// [ImportTranslationMemoryOptions]; opts may be nil.
+//
+// A missing input file is an [*ArgumentError]. Every other failure is a
+// [*TranslationMemoryJobError]: an input file that is empty or cannot be read
+// (before any request), and any failure of the job creation (its argument
+// errors included), the upload or the wait. Its JobID is set once the job was
+// created and Job after the first status request. A cancelled ctx is returned
+// as ctx.Err(). Like every create, the job creation is retried only on 429 and
+// on failures before the request was sent.
+func (c *Client) ImportTranslationMemoryFromFilepath(ctx context.Context, inputPath string, opts *ImportTranslationMemoryOptions) (TranslationMemoryJob, error) {
+	content, err := os.ReadFile(inputPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return TranslationMemoryJob{}, newArgumentError("input file does not exist: " + inputPath)
+	}
+	if err == nil && len(content) == 0 {
+		err = errors.New("input file is empty: " + inputPath)
+	}
+	if err != nil {
+		return TranslationMemoryJob{}, newTranslationMemoryJobError("", nil, err)
+	}
+	var o ImportTranslationMemoryOptions
+	if opts != nil {
+		o = *opts
+	}
+	var jobID string
+	var last *TranslationMemoryJob
+	fail := func(err error) (TranslationMemoryJob, error) {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return TranslationMemoryJob{}, ctxErr
+		}
+		return TranslationMemoryJob{}, newTranslationMemoryJobError(jobID, last, err)
+	}
+
+	imp, err := c.CreateTranslationMemoryImport(ctx, filepath.Base(inputPath), int64(len(content)),
+		&CreateTranslationMemoryImportOptions{ContentType: o.ContentType, DisplayName: o.DisplayName, ExtraBodyParameters: o.ExtraBodyParameters})
+	if err != nil {
+		return fail(err)
+	}
+	jobID = imp.JobID
+	if err := c.UploadTranslationMemoryFile(ctx, imp, content, o.ContentType); err != nil {
+		return fail(err)
+	}
+	job, err := c.waitForTranslationMemoryJob(ctx, TranslationMemoryJobID(imp.JobID), &WaitOptions{Timeout: o.Timeout},
+		func(j TranslationMemoryJob) { last = &j })
+	if err != nil {
+		return fail(err)
+	}
+	return job, nil
+}
+
+// ExportTranslationMemoryToFilepath exports a translation memory to a TMX file
+// at outputPath, which must not exist: it creates the export job, waits until
+// it is completed and downloads the file. It returns the completed job. opts
+// may be nil (no time limit).
+//
+// Every failure is a [*TranslationMemoryJobError]: an existing or uncreatable
+// outputPath (before any request, wrapping the [*fs.PathError] from os), and
+// any failure of the job creation (its argument errors included), the wait,
+// the download or writing the file. Its JobID is set once the job was created
+// and Job after the first status request. On failure the output file is
+// removed. A cancelled ctx is returned as ctx.Err().
+func (c *Client) ExportTranslationMemoryToFilepath(ctx context.Context, translationMemory TranslationMemoryRef, outputPath string, opts *WaitOptions) (TranslationMemoryJob, error) {
+	out, err := createOutputFile(outputPath)
+	if err != nil {
+		return TranslationMemoryJob{}, newTranslationMemoryJobError("", nil, err)
+	}
+	var jobID string
+	var last *TranslationMemoryJob
+	fail := func(err error) (TranslationMemoryJob, error) {
+		_ = out.Close()
+		_ = os.Remove(outputPath)
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return TranslationMemoryJob{}, ctxErr
+		}
+		return TranslationMemoryJob{}, newTranslationMemoryJobError(jobID, last, err)
+	}
+
+	exp, err := c.CreateTranslationMemoryExport(ctx, translationMemory)
+	if err != nil {
+		return fail(err)
+	}
+	jobID = exp.JobID
+	job, err := c.waitForTranslationMemoryJob(ctx, TranslationMemoryJobID(exp.JobID), opts,
+		func(j TranslationMemoryJob) { last = &j })
+	if err != nil {
+		return fail(err)
+	}
+	req, err := tmDownloadRequest(job)
+	if err != nil {
+		return fail(err)
+	}
+	if err := c.downloadToFile(ctx, req, out); err != nil {
+		return fail(err)
+	}
+	if err := out.Close(); err != nil {
+		_ = os.Remove(outputPath)
+		return TranslationMemoryJob{}, newTranslationMemoryJobError(jobID, last, err)
+	}
+	return job, nil
 }
