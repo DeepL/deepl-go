@@ -36,7 +36,7 @@ type Client struct {
 	sleep          func(context.Context, time.Duration) error
 	backoffInitial time.Duration
 	jitter         func() float64 // nil: math/rand
-	pollTimeLimit  time.Duration
+	now            func() time.Time
 }
 
 // Option configures a [Client]. Pass options to [New].
@@ -203,7 +203,7 @@ func New(rawAuthKey string, opts ...Option) (*Client, error) {
 		timeout:        cfg.timeout,
 		sleep:          realSleep,
 		backoffInitial: backoffInitial,
-		pollTimeLimit:  pollWallClock,
+		now:            time.Now,
 	}, nil
 }
 

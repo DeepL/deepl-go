@@ -31,12 +31,16 @@ func (c *Client) RecordSleepsForTest(r float64) *[]time.Duration {
 	return &sleeps
 }
 
-// SetPollTimeLimitForTest shortens the internal document poll time limit.
-func (c *Client) SetPollTimeLimitForTest(d time.Duration) {
-	c.pollTimeLimit = d
-}
-
-// PollDocumentForTest drives the internal poll loop directly.
-func (c *Client) PollDocumentForTest(ctx context.Context, h DocumentHandle) (DocumentStatus, error) {
-	return c.pollDocument(ctx, h)
+// FakeClockForTest makes sleeps advance a fake clock instead of waiting, and
+// records each requested duration.
+func (c *Client) FakeClockForTest() *[]time.Duration {
+	var sleeps []time.Duration
+	now := time.Unix(0, 0)
+	c.now = func() time.Time { return now }
+	c.sleep = func(ctx context.Context, d time.Duration) error {
+		sleeps = append(sleeps, d)
+		now = now.Add(d)
+		return ctx.Err()
+	}
+	return &sleeps
 }

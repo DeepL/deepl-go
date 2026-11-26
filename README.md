@@ -6,7 +6,7 @@ A Go client for the [DeepL API](https://developers.deepl.com).
 
 - **Text translation** with the full option set — formality, glossaries,
   context, model selection, and tag handling
-- **Document translation** — upload (buffered, up to 30 MiB), poll, and a streamed download
+- **Document translation** — one call, or upload, status, wait and a streamed download
 - **Multilingual glossaries** (v3)
 - **Write / rephrase**, style rules, and translation-memory listing
 - **Languages and usage** lookup
@@ -162,18 +162,63 @@ err = client.DeleteGlossary(ctx, glossary.GlossaryID)
 
 ### Document translation
 
+`TranslateDocument` uploads a file, waits until it is translated and downloads
+the result to a path that must not exist yet. `sourceLang` `""` auto-detects:
+
 ```go
-status, err := client.TranslateDocumentFromFile(ctx, "input.docx", "output.docx", "DE")
+status, err := client.TranslateDocument(ctx, "input.docx", "output.docx", "", "DE",
+	&deepl.TranslateDocumentOptions{Formality: deepl.FormalityMore, Timeout: deepl.Ptr(10 * time.Minute)})
 if err != nil {
-	var docErr *deepl.DocumentError
-	if errors.As(err, &docErr) {
-		// docErr.Handle is retained so the (already-billed) result can be
-		// re-downloaded without re-uploading.
+	var docErr *deepl.DocumentTranslationError
+	if errors.As(err, &docErr) && docErr.Handle != nil {
+		// The document was uploaded (and billed): resume with
+		// TranslateDocumentWaitUntilDone and TranslateDocumentDownload.
 	}
 	log.Fatal(err)
 }
-fmt.Println(status.Status) // deepl.DocumentStatusCodeDone
+fmt.Println(status.Done(), *status.BilledCharacters)
 ```
+
+Or run the steps yourself:
+
+```go
+handle, err := client.TranslateDocumentUpload(ctx, "input.docx", "EN", "DE", nil)
+status, err := client.TranslateDocumentGetStatus(ctx, handle)
+status, err = client.TranslateDocumentWaitUntilDone(ctx, handle, &deepl.WaitOptions{Timeout: deepl.Ptr(5 * time.Minute)})
+err = client.TranslateDocumentDownload(ctx, handle, "output.docx")
+```
+
+- **`TranslateDocument`**: a missing input file is an `*ArgumentError`; every
+  other failure, including an existing output path (checked before any request),
+  is a `*deepl.DocumentTranslationError`. Its `Handle` is set once the upload
+  succeeded; `HTTPStatusCode` and `ShouldRetry` are copied from the cause, which
+  `errors.Is`/`errors.As` reach. The output file is removed on failure.
+- **`TranslateDocumentUpload`**: the file name sent defaults to the path's base
+  name. `TranslateDocumentUploadFromReader` reads from an `io.Reader` and needs
+  `Filename`. The upload is retried only on 429 and on failures before it was
+  sent, so it is never billed twice.
+- **`TranslateDocumentGetStatus`**: a `DocumentStatus` with `DocumentID`,
+  `Status`, `SecondsRemaining`, `BilledCharacters` and `ErrorMessage`; `OK()` is
+  false once the translation failed, `Done()` true once it succeeded.
+- **`TranslateDocumentWaitUntilDone`**: polls every 5 s. `WaitOptions.Timeout`
+  limits the wait (nil: no limit; zero or negative: one status request). A
+  failed translation or an expired timeout is a `*deepl.Error`.
+- **`TranslateDocumentDownload`**: writes to a path that must not exist (an
+  `*fs.PathError` otherwise, before any request).
+  `TranslateDocumentDownloadToWriter` streams to an `io.Writer`. A translation
+  that is not done yet is a `*deepl.Error` matching `deepl.ErrDocumentNotReady`.
+
+`TranslateDocumentOptions`:
+
+- `Formality`, `OutputFormat` (file extension, e.g. `"pdf"`),
+  `EnableWatermark` (`*bool`), `Filename`.
+- `Glossary` or up to five `GlossaryIDs` (both need a source language),
+  `StyleRule`, `StyleProfile`, `TranslationMemory` and
+  `TranslationMemoryThreshold` (0..100, needs `TranslationMemory`), as in
+  `TranslateTextOptions`.
+- `Timeout`: used by `TranslateDocument` only, see `WaitOptions.Timeout`.
+- `ExtraBodyParameters`: added to the upload form last; a `nil` value removes a
+  field.
 
 ### Errors
 
@@ -188,12 +233,13 @@ Match its kind with `errors.Is`:
 | `deepl.ErrTooManyRequests` | 429 after all retries |
 | `deepl.ErrQuotaExceeded` | 456: quota exceeded |
 | `deepl.ErrConnection` | no HTTP response: DNS, connect, timeout, reset, TLS, proxy error |
+| `deepl.ErrDocumentNotReady` | 503 on a document download: the translation is not done |
 
 Any other status (400, 5xx) and an unparseable response are a `*deepl.Error`
 without a kind. Invalid arguments and client options are a `*deepl.ArgumentError`,
 returned before any request. When the `ctx` you pass is cancelled or expires,
-the call returns `ctx.Err()` unwrapped. `*deepl.DocumentError` reports a failed
-document translation and keeps the `Handle` for recovery.
+the call returns `ctx.Err()` unwrapped. `TranslateDocument` wraps its failures
+in a `*deepl.DocumentTranslationError` that keeps the document `Handle`.
 
 ```go
 _, err := client.TranslateText(ctx, "Hello", "", "DE", nil)
@@ -236,7 +282,8 @@ client, err := deepl.New("your-key:fx",
   creation) retry only on 429 and on failures before the request was sent.
 - **`WithTimeout`**: per attempt, default 10 s; at least the time until the next
   retry would start. For a document download it covers the time until the
-  response starts, not the body copy.
+  response starts, not the body copy; while a request body is being sent, it
+  restarts with every chunk, so a slow upload is not cut.
 - **`WithProxy`**: an `http` or `https` proxy URL. Without it, the standard
   `HTTPS_PROXY`/`NO_PROXY` environment variables apply.
 - **`WithSendPlatformInfo`**, **`WithAppInfo`**: the User-Agent is

@@ -19,9 +19,11 @@
 // API and connection failures are an [*Error] carrying the API's message, the
 // HTTP status and whether a retry could succeed. Match its kind with [errors.Is]
 // against [ErrAuthorization], [ErrNotFound], [ErrTooManyRequests],
-// [ErrQuotaExceeded] and [ErrConnection]. Invalid arguments are an
-// [*ArgumentError], returned before any request. A cancelled or expired ctx is
-// returned as ctx.Err(), unwrapped.
+// [ErrQuotaExceeded], [ErrConnection] and [ErrDocumentNotReady]. Invalid
+// arguments are an [*ArgumentError], returned before any request. A cancelled
+// or expired ctx is returned as ctx.Err(), unwrapped. [Client.TranslateDocument]
+// wraps every other failure in a [*DocumentTranslationError] that keeps the
+// document handle.
 //
 // # Retries and timeouts
 //

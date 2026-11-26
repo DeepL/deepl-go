@@ -298,16 +298,25 @@ func (h DocumentHandle) String() string {
 
 func (h DocumentHandle) GoString() string { return h.String() }
 
-// DocumentStatus is a document-status response from POST /v2/document/{id}.
+// DocumentStatus is the status of a document translation.
 type DocumentStatus struct {
-	Status DocumentStatusCode `json:"status"`
+	// DocumentID identifies the document.
+	DocumentID string             `json:"document_id"`
+	Status     DocumentStatusCode `json:"status"`
 	// SecondsRemaining is the estimated time to completion, when translating.
-	SecondsRemaining *uint64 `json:"seconds_remaining,omitempty"`
+	SecondsRemaining *int `json:"seconds_remaining,omitempty"`
 	// BilledCharacters is present once done.
-	BilledCharacters *uint64 `json:"billed_characters,omitempty"`
+	BilledCharacters *int64 `json:"billed_characters,omitempty"`
 	// ErrorMessage is present when Status is DocumentStatusCodeError.
 	ErrorMessage *string `json:"error_message,omitempty"`
 }
+
+// OK reports whether the translation has not failed (Status is not error); it
+// is also true while queued or translating.
+func (s DocumentStatus) OK() bool { return s.Status != DocumentStatusCodeError }
+
+// Done reports whether the translation succeeded (Status is done).
+func (s DocumentStatus) Done() bool { return s.Status == DocumentStatusCodeDone }
 
 // UsageDetail is consumption against a single limit (characters or documents).
 type UsageDetail struct {

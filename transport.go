@@ -40,6 +40,8 @@ type apiRequest struct {
 	// create marks the methods tagged as creates (B4): retried only on 429 and on
 	// failures before the first request byte was written.
 	create bool
+	// documentDownload maps a final 503 to ErrDocumentNotReady.
+	documentDownload bool
 }
 
 // response is a successful (2xx) answer. For buffered calls body holds the
@@ -101,28 +103,52 @@ func (c *Client) attempt(ctx context.Context, r apiRequest, fullURL string, time
 		timedOut.Store(true)
 		cancel()
 	})
-	release := func() {
+	// restart re-arms the timer until the response headers stop it for good.
+	var timerMu sync.Mutex
+	timerStopped := false
+	restart := func() {
+		timerMu.Lock()
+		defer timerMu.Unlock()
+		if !timerStopped {
+			timer.Reset(timeout)
+		}
+	}
+	stopTimer := func() {
+		timerMu.Lock()
+		defer timerMu.Unlock()
+		timerStopped = true
 		timer.Stop()
+	}
+	release := func() {
+		stopTimer()
 		cancel()
 	}
 
 	var wrote, handshakeFailed atomic.Bool
 	trace := &httptrace.ClientTrace{
 		WroteHeaders: func() { wrote.Store(true) },
+		// The full timeout applies to waiting for the response after the body.
+		WroteRequest: func(httptrace.WroteRequestInfo) { restart() },
 		TLSHandshakeDone: func(_ tls.ConnectionState, err error) {
 			if err != nil {
 				handshakeFailed.Store(true)
 			}
 		},
 	}
-	var body io.Reader
-	if r.body != nil {
-		body = bytes.NewReader(r.body) // also sets req.GetBody for transport-level re-sends
-	}
-	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(actx, trace), r.method, fullURL, body)
+	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(actx, trace), r.method, fullURL, nil)
 	if err != nil {
 		release()
 		return nil, newArgumentError("cannot build request: " + err.Error())
+	}
+	if len(r.body) > 0 {
+		// Each chunk the transport takes restarts the timer, so the timeout never
+		// cuts a large upload that is still being sent.
+		newBody := func() io.ReadCloser {
+			return io.NopCloser(&progressReader{r: bytes.NewReader(r.body), onRead: restart})
+		}
+		req.Body = newBody()
+		req.ContentLength = int64(len(r.body))
+		req.GetBody = func() (io.ReadCloser, error) { return newBody(), nil } // for transport-level re-sends
 	}
 	c.setHeaders(req, r.contentType)
 
@@ -140,11 +166,15 @@ func (c *Client) attempt(ctx context.Context, r apiRequest, fullURL string, time
 		if r.create {
 			retry = resp.StatusCode == http.StatusTooManyRequests
 		}
-		return nil, &attemptError{err: statusError(resp.StatusCode, b, retry), retry: retry}
+		e := statusError(resp.StatusCode, b, retry)
+		if r.documentDownload && resp.StatusCode == http.StatusServiceUnavailable {
+			e.kind = ErrDocumentNotReady
+		}
+		return nil, &attemptError{err: e, retry: retry}
 	}
 
 	if stream {
-		timer.Stop()
+		stopTimer()
 		return &response{status: resp.StatusCode, stream: &cancelOnClose{ReadCloser: resp.Body, cancel: cancel}}, nil
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxJSONBody+1))
@@ -230,6 +260,20 @@ func stripURL(err error) error {
 		return ue.Err
 	}
 	return err
+}
+
+// progressReader calls onRead after every read that returned data.
+type progressReader struct {
+	r      io.Reader
+	onRead func()
+}
+
+func (p *progressReader) Read(b []byte) (int, error) {
+	n, err := p.r.Read(b)
+	if n > 0 {
+		p.onRead()
+	}
+	return n, err
 }
 
 // cancelOnClose ends the attempt's context when the caller closes the stream.
