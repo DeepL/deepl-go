@@ -32,7 +32,7 @@ type TranslateDocumentOptions struct {
 	// GlossaryIDs are up to five glossaries, by id or object. Mutually
 	// exclusive with Glossary; requires a source language.
 	GlossaryIDs []MultilingualGlossaryRef
-	// StyleRule is a style rule list, by id ([StyleRuleID]) or as a [StyleRule].
+	// StyleRule is a style rule list, by id ([StyleRuleID]) or as a [StyleRuleInfo].
 	StyleRule StyleRuleRef
 	// StyleProfile is a style profile, by id ([StyleProfileID]).
 	StyleProfile StyleProfileRef

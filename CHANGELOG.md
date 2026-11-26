@@ -82,10 +82,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The write methods return an `*ArgumentError` without sending a request for an
   empty text, and an `*Error` when the response has fewer results than texts
   sent.
-- Style rule lists (v3): `CreateStyleRule`, `ListStyleRules`, `GetStyleRule`,
-  `RenameStyleRule`, `DeleteStyleRule`, `ReplaceConfiguredRules`, and
-  custom-instruction CRUD (`AddCustomInstruction`, `GetCustomInstruction`,
-  `ReplaceCustomInstruction`, `DeleteCustomInstruction`).
+- Style rule lists (v3): `CreateStyleRule`, `GetAllStyleRules`, `GetStyleRule`,
+  `UpdateStyleRuleName`, `UpdateStyleRuleConfiguredRules`, `DeleteStyleRule`,
+  and custom-instruction CRUD (`CreateStyleRuleCustomInstruction`,
+  `GetStyleRuleCustomInstruction`, `UpdateStyleRuleCustomInstruction`,
+  `DeleteStyleRuleCustomInstruction`).
+- `GetAllStyleRulesOptions` (`Page`, `PageSize`, `Detailed`) and the style rule
+  options `CreateStyleRuleOptions`, `UpdateStyleRuleNameOptions`,
+  `UpdateStyleRuleConfiguredRulesOptions`,
+  `CreateStyleRuleCustomInstructionOptions` and
+  `UpdateStyleRuleCustomInstructionOptions`, each with `ExtraBodyParameters`.
+- `CustomInstructionRef`, satisfied by `CustomInstructionID` and
+  `CustomInstruction`.
+- The style rule methods return an `*ArgumentError` without sending a request
+  for a nil style rule or custom instruction or one without an id, an empty
+  name or language (`CreateStyleRule`), an empty name (`UpdateStyleRuleName`),
+  and an empty label or prompt (custom instruction create and update).
 - `ListTranslationMemories`.
 - `TranslateTexts` translates a list of texts; `TranslateText` now takes and
   returns a single text.
@@ -95,7 +107,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Resource references: `MultilingualGlossaryRef`, `StyleRuleRef`,
   `StyleProfileRef` and `TranslationMemoryRef`, satisfied by the id types
   `GlossaryID`, `StyleRuleID`, `StyleProfileID` and `TranslationMemoryID` and by
-  `MultilingualGlossaryInfo`, `StyleRule` and `TranslationMemory`.
+  `MultilingualGlossaryInfo`, `StyleRuleInfo` and `TranslationMemory`.
 - `TranslateText` and `TranslateTexts` return an `*ArgumentError` without
   sending a request for an empty text or target language, `Glossary` together
   with `GlossaryIDs`, more than five `GlossaryIDs`, or a
@@ -186,6 +198,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `Tone` is renamed `WritingTone` (constants `WritingToneDefault`,
   `WritingToneConfident`, …) and `WriteResult.DetectedSourceLang`
   `DetectedSourceLanguage`.
+- **Breaking:** style rule methods are renamed to the spec names
+  (`ListStyleRules` → `GetAllStyleRules`, `RenameStyleRule` →
+  `UpdateStyleRuleName`, `ReplaceConfiguredRules` →
+  `UpdateStyleRuleConfiguredRules`, `AddCustomInstruction` →
+  `CreateStyleRuleCustomInstruction`, `GetCustomInstruction` →
+  `GetStyleRuleCustomInstruction`, `ReplaceCustomInstruction` →
+  `UpdateStyleRuleCustomInstruction`, `DeleteCustomInstruction` →
+  `DeleteStyleRuleCustomInstruction`), take the style rule as a `StyleRuleRef`
+  and the custom instruction as a `CustomInstructionRef` (id or object), and
+  take a trailing options pointer. `GetAllStyleRules` takes
+  `*GetAllStyleRulesOptions` instead of a `detailed` bool.
+- **Breaking:** `CreateStyleRule(ctx, name, language, configuredRules,
+  customInstructions, opts)` takes the configured rules and custom
+  instructions as arguments instead of functional options; custom instructions
+  are `CustomInstructionInput` values. The custom instruction create and
+  update methods take label, prompt and source language as arguments.
+- **Breaking:** `StyleRule` is renamed `StyleRuleInfo`; `Version` is an `int`
+  (was `uint64`), `CreationTime` and `UpdatedTime` are `time.Time` (were
+  strings), and `ConfiguredRules` is a `ConfiguredRules` map (was
+  `json.RawMessage`).
+- **Breaking:** `CreateStyleRuleCustomInstruction` returns the created
+  `CustomInstruction` (`AddCustomInstruction` returned a `StyleRule`).
+- `UpdateStyleRuleConfiguredRules` sends the configured-rules map itself as the
+  request body; `ReplaceConfiguredRules` wrapped it in a `configured_rules` key.
 
 - Response enums are open: `ModelType`, `TagHandlingVersion` and
   `DocumentStatusCode` (renamed from `DocStatus`) keep unknown API values
@@ -218,3 +254,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `DocumentError`, replaced by `*DocumentTranslationError` and `*Error`.
 - `Usage.Document` and `Usage.TeamDocument`: the API returns these counts for
   no current account.
+- `StyleRuleOption`, `WithConfiguredRules`, `WithStyleCustomInstructions` and
+  `NewCustomInstruction`; use the `CreateStyleRule` arguments,
+  `CustomInstructionInput` and the custom instruction method arguments.

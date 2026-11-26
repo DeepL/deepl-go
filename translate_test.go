@@ -72,7 +72,7 @@ func TestTranslateTextOptions(t *testing.T) {
 			`{` + base + `,"glossary_ids":["` + gid + `","a1b2"]}`},
 		{"style_rule_id", deepl.TranslateTextOptions{StyleRule: deepl.StyleRuleID(sid)},
 			`{` + base + `,"style_id":"` + sid + `"}`},
-		{"style_rule_object", deepl.TranslateTextOptions{StyleRule: deepl.StyleRule{StyleID: sid}},
+		{"style_rule_object", deepl.TranslateTextOptions{StyleRule: deepl.StyleRuleInfo{StyleID: sid}},
 			`{` + base + `,"style_id":"` + sid + `"}`},
 		{"style_profile", deepl.TranslateTextOptions{StyleProfile: deepl.StyleProfileID(spid)},
 			`{` + base + `,"style_profile_id":"` + spid + `"}`},

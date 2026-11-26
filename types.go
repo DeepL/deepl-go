@@ -138,15 +138,26 @@ func (id GlossaryID) multilingualGlossaryID() string              { return strin
 func (g MultilingualGlossaryInfo) multilingualGlossaryID() string { return g.GlossaryID }
 
 // StyleRuleRef addresses a style rule list by id ([StyleRuleID]) or as a
-// [StyleRule].
+// [StyleRuleInfo].
 type StyleRuleRef interface{ styleRuleID() string }
 
 // StyleRuleID is a style rule list id (the API's `style_id`), usable wherever a
 // [StyleRuleRef] is accepted.
 type StyleRuleID string
 
-func (id StyleRuleID) styleRuleID() string { return string(id) }
-func (r StyleRule) styleRuleID() string    { return r.StyleID }
+func (id StyleRuleID) styleRuleID() string  { return string(id) }
+func (r StyleRuleInfo) styleRuleID() string { return r.StyleID }
+
+// CustomInstructionRef addresses a custom instruction of a style rule list by
+// id ([CustomInstructionID]) or as a [CustomInstruction].
+type CustomInstructionRef interface{ customInstructionID() string }
+
+// CustomInstructionID is a custom instruction id, usable wherever a
+// [CustomInstructionRef] is accepted.
+type CustomInstructionID string
+
+func (id CustomInstructionID) customInstructionID() string { return string(id) }
+func (i CustomInstruction) customInstructionID() string    { return i.ID }
 
 // StyleProfileRef addresses a style profile by id ([StyleProfileID]).
 type StyleProfileRef interface{ styleProfileID() string }
@@ -251,32 +262,6 @@ type WriteResult struct {
 
 type writeResponse struct {
 	Improvements []WriteResult `json:"improvements"`
-}
-
-// CustomInstruction is a free-text directive within a style rule list.
-type CustomInstruction struct {
-	ID             string  `json:"id"`
-	Label          string  `json:"label"`
-	Prompt         string  `json:"prompt"`
-	SourceLanguage *string `json:"source_language,omitempty"`
-}
-
-// StyleRule is a style rule list (/v3/style_rules): named per-language
-// formatting/spelling conventions plus optional custom instructions.
-// ConfiguredRules is an open, server-defined vocabulary kept as opaque JSON.
-type StyleRule struct {
-	StyleID            string              `json:"style_id"`
-	Name               string              `json:"name"`
-	Language           string              `json:"language"`
-	Version            uint64              `json:"version"`
-	CreationTime       string              `json:"creation_time"`
-	UpdatedTime        string              `json:"updated_time"`
-	ConfiguredRules    json.RawMessage     `json:"configured_rules,omitempty"`
-	CustomInstructions []CustomInstruction `json:"custom_instructions,omitempty"`
-}
-
-type styleRuleList struct {
-	StyleRules []StyleRule `json:"style_rules"`
 }
 
 // TranslationMemory is a translation memory from GET /v3/translation_memories.

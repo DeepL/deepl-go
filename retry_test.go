@@ -100,15 +100,15 @@ func createCalls() map[string]func(*deepl.Client) error {
 			return err
 		},
 		"CreateStyleRule": func(c *deepl.Client) error {
-			_, err := c.CreateStyleRule(ctx, "s", "en")
+			_, err := c.CreateStyleRule(ctx, "s", "en", nil, nil, nil)
 			return err
 		},
 		"TranslateDocumentUpload": func(c *deepl.Client) error {
 			_, err := c.TranslateDocumentUploadFromReader(ctx, strings.NewReader("hi"), "", "DE", &deepl.TranslateDocumentOptions{Filename: "a.txt"})
 			return err
 		},
-		"AddCustomInstruction": func(c *deepl.Client) error {
-			_, err := c.AddCustomInstruction(ctx, "id", deepl.NewCustomInstruction{Label: "l", Prompt: "p"})
+		"CreateStyleRuleCustomInstruction": func(c *deepl.Client) error {
+			_, err := c.CreateStyleRuleCustomInstruction(ctx, deepl.StyleRuleID("id"), "l", "p", "", nil)
 			return err
 		},
 	}

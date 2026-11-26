@@ -8,7 +8,8 @@ A Go client for the [DeepL API](https://developers.deepl.com).
   context, model selection, and tag handling
 - **Document translation** — one call, or upload, status, wait and a streamed download
 - **Multilingual glossaries** (v3)
-- **Write** (rephrase and correct), style rules, and translation-memory listing
+- **Write** (rephrase and correct), style rules with custom instructions, and
+  translation-memory listing
 - **Languages and usage** lookup
 - **Free/Pro endpoint auto-detection**, automatic retries with exponential
   backoff, typed errors, and `context.Context` support throughout
@@ -90,7 +91,7 @@ are not sent):
 - `GlossaryIDs`: up to five glossaries, by id or object. Not together with
   `Glossary`.
 - `StyleRule`: a style rule list, as `deepl.StyleRuleID("…")` or a
-  `deepl.StyleRule`.
+  `deepl.StyleRuleInfo`.
 - `StyleProfile`: a style profile, as `deepl.StyleProfileID("…")`.
 - `TranslationMemory`: a translation memory, as `deepl.TranslationMemoryID("…")`
   or a `deepl.TranslationMemory`.
@@ -278,6 +279,77 @@ These return an `*ArgumentError` without sending a request:
 
 `UpdateMultilingualGlossary` sends a dictionary without entries as given, and
 treats an empty `Name` as unset.
+
+### Style rules
+
+A style rule list holds configured rules and custom instructions for one
+language and is applied with the `StyleRule` option of `TranslateTextOptions`
+and `TranslateDocumentOptions`. Every method that takes a style rule accepts
+`deepl.StyleRuleID("…")` or a `deepl.StyleRuleInfo`; every method that takes a
+custom instruction accepts `deepl.CustomInstructionID("…")` or a
+`deepl.CustomInstruction`.
+
+```go
+rule, err := client.CreateStyleRule(ctx, "My Style", "de",
+	deepl.ConfiguredRules{"punctuation": {"apostrophe": "use_curly_apostrophes"}},
+	[]deepl.CustomInstructionInput{{Label: "Tone", Prompt: "Use a warm tone."}}, nil)
+
+instruction, err := client.CreateStyleRuleCustomInstruction(ctx, rule,
+	"Currency", "Put currency symbols before the amount.", "en", nil)
+
+res, err := client.TranslateText(ctx, "It costs 100 dollars.", "EN", "DE",
+	&deepl.TranslateTextOptions{StyleRule: rule})
+
+err = client.DeleteStyleRule(ctx, rule)
+```
+
+`ConfiguredRules` is a `map[string]map[string]string` (category to rule to
+value, in the API's snake_case), sent and returned as given.
+
+Methods:
+
+- `CreateStyleRule(ctx, name, language, configuredRules, customInstructions,
+  opts)`: `nil` configured rules or custom instructions are not sent. Like every
+  create, it is retried only on 429 and on failures before the request was sent.
+- `GetAllStyleRules(ctx, opts)`: one page of style rule lists.
+  `GetAllStyleRulesOptions` has `Page` (0-based, API default 0), `PageSize` (API
+  default 10) and `Detailed` (include configured rules and custom
+  instructions); all are pointers, `nil` is not sent.
+- `GetStyleRule(ctx, styleRule)`: one list with its rules and instructions.
+- `UpdateStyleRuleName(ctx, styleRule, name, opts)`.
+- `UpdateStyleRuleConfiguredRules(ctx, styleRule, configuredRules, opts)`:
+  replaces all configured rules; the request body is the map itself.
+- `DeleteStyleRule(ctx, styleRule)`.
+- `CreateStyleRuleCustomInstruction(ctx, styleRule, label, prompt,
+  sourceLanguage, opts)`: returns the new `CustomInstruction`; retried like a
+  create. `sourceLanguage` `""` is not sent.
+- `GetStyleRuleCustomInstruction(ctx, styleRule, instruction)`.
+- `UpdateStyleRuleCustomInstruction(ctx, styleRule, instruction, label, prompt,
+  sourceLanguage, opts)`: `sourceLanguage` `""` is not sent.
+- `DeleteStyleRuleCustomInstruction(ctx, styleRule, instruction)`.
+
+`StyleRuleInfo` has `StyleID`, `Name`, `CreationTime` and `UpdatedTime`
+(`time.Time`), `Language`, `Version`, and `ConfiguredRules` and
+`CustomInstructions` (`nil` when the response leaves them out).
+`CustomInstruction.SourceLanguage` is a `*string`, `nil` when absent.
+
+The options (`CreateStyleRuleOptions`, `UpdateStyleRuleNameOptions`,
+`UpdateStyleRuleConfiguredRulesOptions`,
+`CreateStyleRuleCustomInstructionOptions`,
+`UpdateStyleRuleCustomInstructionOptions`; `nil` for none) carry
+`ExtraBodyParameters`, added to the request body last. For
+`UpdateStyleRuleConfiguredRules` they become further keys of the
+configured-rules map.
+
+These return an `*ArgumentError` without sending a request:
+
+- every method that takes a style rule: a `nil` style rule or one without an id;
+- every method that takes a custom instruction: a `nil` instruction or one
+  without an id;
+- `CreateStyleRule`: an empty name or language;
+- `UpdateStyleRuleName`: an empty name;
+- `CreateStyleRuleCustomInstruction` and `UpdateStyleRuleCustomInstruction`: an
+  empty label or prompt.
 
 ### Document translation
 
