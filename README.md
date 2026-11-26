@@ -142,7 +142,8 @@ if c := usage.Character; c != nil {
 `Limit`, `LimitReached()`): `Character` (account-wide), `APIKeyCharacter` (this
 API key), `SpeechToTextMinutes` and `SpeechToSpeechMinutes`. It also returns the
 per-product usage (`Products`) and the billing period (`StartTime`, `EndTime`).
-Every field is nil when the account does not have it.
+Every field is nil when the account does not have it; a start or end time
+that is not an RFC 3339 time is nil too.
 `AnyCharacterLimitReached` considers only `Character` and `APIKeyCharacter`.
 
 `GetSourceLanguages` and `GetTargetLanguages` return upper-case codes (`EN`,

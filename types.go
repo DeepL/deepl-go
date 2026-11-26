@@ -369,9 +369,11 @@ type Usage struct {
 	SpeechToSpeechMinutes *UsageDetail
 	// Products is the per-product usage; nil when absent.
 	Products []UsageProduct
-	// StartTime is the start of the current billing period.
+	// StartTime is the start of the current billing period; nil when absent
+	// or not an RFC 3339 time.
 	StartTime *time.Time
-	// EndTime is the end of the current billing period.
+	// EndTime is the end of the current billing period; nil when absent or
+	// not an RFC 3339 time.
 	EndTime *time.Time
 }
 
@@ -384,17 +386,17 @@ func (u Usage) AnyCharacterLimitReached() bool {
 
 // usageWire is the flat wire shape of GET /v2/usage.
 type usageWire struct {
-	CharacterCount             *int64         `json:"character_count"`
-	CharacterLimit             *int64         `json:"character_limit"`
-	APIKeyCharacterCount       *int64         `json:"api_key_character_count"`
-	APIKeyCharacterLimit       *int64         `json:"api_key_character_limit"`
-	SpeechToTextMinutesCount   *int64         `json:"speech_to_text_minutes_count"`
-	SpeechToTextMinutesLimit   *int64         `json:"speech_to_text_minutes_limit"`
-	SpeechToSpeechMinutesCount *int64         `json:"speech_to_speech_minutes_count"`
-	SpeechToSpeechMinutesLimit *int64         `json:"speech_to_speech_minutes_limit"`
-	Products                   []UsageProduct `json:"products"`
-	StartTime                  *time.Time     `json:"start_time"`
-	EndTime                    *time.Time     `json:"end_time"`
+	CharacterCount             *int64          `json:"character_count"`
+	CharacterLimit             *int64          `json:"character_limit"`
+	APIKeyCharacterCount       *int64          `json:"api_key_character_count"`
+	APIKeyCharacterLimit       *int64          `json:"api_key_character_limit"`
+	SpeechToTextMinutesCount   *int64          `json:"speech_to_text_minutes_count"`
+	SpeechToTextMinutesLimit   *int64          `json:"speech_to_text_minutes_limit"`
+	SpeechToSpeechMinutesCount *int64          `json:"speech_to_speech_minutes_count"`
+	SpeechToSpeechMinutesLimit *int64          `json:"speech_to_speech_minutes_limit"`
+	Products                   []UsageProduct  `json:"products"`
+	StartTime                  json.RawMessage `json:"start_time"`
+	EndTime                    json.RawMessage `json:"end_time"`
 }
 
 func (u *Usage) UnmarshalJSON(b []byte) error {
@@ -408,8 +410,8 @@ func (u *Usage) UnmarshalJSON(b []byte) error {
 		SpeechToTextMinutes:   usageDetail(w.SpeechToTextMinutesCount, w.SpeechToTextMinutesLimit),
 		SpeechToSpeechMinutes: usageDetail(w.SpeechToSpeechMinutesCount, w.SpeechToSpeechMinutesLimit),
 		Products:              w.Products,
-		StartTime:             w.StartTime,
-		EndTime:               w.EndTime,
+		StartTime:             optionalTime(w.StartTime),
+		EndTime:               optionalTime(w.EndTime),
 	}
 	return nil
 }
@@ -419,4 +421,18 @@ func usageDetail(count, limit *int64) *UsageDetail {
 		return nil
 	}
 	return &UsageDetail{Count: *count, Limit: *limit}
+}
+
+// optionalTime parses an RFC 3339 time tolerantly: a missing, null,
+// non-string or unparseable value reads as nil.
+func optionalTime(raw json.RawMessage) *time.Time {
+	var str string
+	if len(raw) == 0 || json.Unmarshal(raw, &str) != nil {
+		return nil
+	}
+	t, err := time.Parse(time.RFC3339Nano, str)
+	if err != nil {
+		return nil
+	}
+	return &t
 }

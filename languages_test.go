@@ -59,6 +59,22 @@ func TestGetUsageAbsentFields(t *testing.T) {
 	}
 }
 
+func TestGetUsageUnparseableTime(t *testing.T) {
+	// An unparseable start_time and a missing end_time read as nil; the rest
+	// of the usage is still returned.
+	for _, start := range []string{`"November 2026"`, `12345`} {
+		s := newStub(t, ok(`{"character_count":10,"character_limit":100,"start_time":`+start+`}`))
+		u, err := s.client().GetUsage(context.Background())
+		if err != nil {
+			t.Fatalf("start_time %s: %v", start, err)
+		}
+		want := deepl.Usage{Character: &deepl.UsageDetail{Count: 10, Limit: 100}}
+		if !reflect.DeepEqual(u, want) {
+			t.Errorf("start_time %s: got %#v\nwant %#v", start, u, want)
+		}
+	}
+}
+
 func TestUsageAnyCharacterLimitReached(t *testing.T) {
 	tests := []struct {
 		name string

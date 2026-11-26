@@ -43,7 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GetGlossaryLanguages`.
 - `Usage.APIKeyCharacter`, `SpeechToTextMinutes` and `SpeechToSpeechMinutes`
   (`*UsageDetail`), `Products` (`[]UsageProduct`), and `StartTime` and
-  `EndTime` (`*time.Time`); each is nil when absent.
+  `EndTime` (`*time.Time`); each is nil when absent. A start or end time
+  that is not an RFC 3339 time reads as nil instead of failing the call.
 - `GetLanguageResources` (resources with their features, keyed by feature name)
   and `GetLanguagesForResource` (languages of any resource, with
   `GetLanguagesForResourceOptions.Include` for beta and external ones), with the
