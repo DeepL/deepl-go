@@ -9,7 +9,8 @@ A Go client for the [DeepL API](https://developers.deepl.com).
 - **Document translation** — one call, or upload, status, wait and a streamed download
 - **Multilingual glossaries** (v3)
 - **Write** (rephrase and correct), style rules with custom instructions, style
-  profiles, spoken terms, and translation-memory listing
+  profiles, spoken terms, and translation memories (management, segments,
+  import and export jobs)
 - **Languages and usage** lookup
 - **Free/Pro endpoint auto-detection**, automatic retries with exponential
   backoff, typed errors, and `context.Context` support throughout
@@ -95,7 +96,7 @@ are not sent):
 - `StyleProfile`: a style profile, as `deepl.StyleProfileID("…")` or a
   `deepl.StyleProfile`.
 - `TranslationMemory`: a translation memory, as `deepl.TranslationMemoryID("…")`
-  or a `deepl.TranslationMemory`.
+  or a `deepl.TranslationMemoryInfo`.
 - `TranslationMemoryThreshold`: minimum match percentage, 0 to 100
   (`deepl.Ptr(80)`). Requires `TranslationMemory`.
 - `Formality`: `deepl.FormalityLess`, `FormalityMore`, `FormalityPreferLess`,
@@ -461,6 +462,100 @@ collection or one without an id, an empty language, or a term that is empty
 after trimming or contains a C0 or C1 control character (a tab or newline
 included), U+2028 or U+2029.
 
+### Translation memories
+
+A translation memory holds source segments with their translations and is
+applied with the `TranslationMemory` option of `TranslateTextOptions` and
+`TranslateDocumentOptions`. Every method that takes a translation memory accepts
+`deepl.TranslationMemoryID("…")` or a `deepl.TranslationMemoryInfo`; every
+method that takes a job accepts `deepl.TranslationMemoryJobID("…")` or a
+`deepl.TranslationMemoryJob`.
+
+```go
+tms, err := client.ListTranslationMemories(ctx,
+	&deepl.ListTranslationMemoriesOptions{Page: deepl.Ptr(0), PageSize: deepl.Ptr(25)})
+
+tm, err := client.GetTranslationMemory(ctx, deepl.TranslationMemoryID("a74d88fb-…"))
+
+// Page through the segments.
+opts := &deepl.TranslationMemorySegmentsOptions{PageSize: deepl.Ptr(100)}
+for {
+	page, err := client.ListTranslationMemorySegments(ctx, tm, opts)
+	if err != nil {
+		return err
+	}
+	for _, seg := range page.Segments {
+		fmt.Println(seg.SourceText, len(seg.Targets))
+	}
+	if page.NextPageCursor == nil {
+		break
+	}
+	opts.PageCursor = *page.NextPageCursor
+}
+
+// Export: create the job, then poll it for the download URL.
+export, err := client.CreateTranslationMemoryExport(ctx, tm)
+job, err := client.GetTranslationMemoryJob(ctx, deepl.TranslationMemoryJobID(export.JobID))
+if job.Done() {
+	fmt.Println(*job.Result.DownloadURL)
+}
+
+err = client.DeleteTranslationMemory(ctx, tm)
+```
+
+Methods:
+
+- `ListTranslationMemories(ctx, opts)`: one page of the account's translation
+  memories. `ListTranslationMemoriesOptions` has `Page` (0-based, API default 0)
+  and `PageSize` (API default 10, at most 100); both are pointers, `nil` is not
+  sent. The total count is not returned.
+- `GetTranslationMemory(ctx, translationMemory)`.
+- `DeleteTranslationMemory(ctx, translationMemory)`: deletes it with all its
+  segments.
+- `ListTranslationMemorySegments(ctx, translationMemory, opts)`: one page of
+  segments, each a source segment with its `Targets`. Pages are cursor-based:
+  pass the page's `NextPageCursor` as `PageCursor`; it is `nil` on the last
+  page. `TranslationMemorySegmentsOptions` has `PageSize` (`*int`, 1..100, API
+  default 50), `PageCursor`, `FilterText` (segments whose source or a
+  translation contains it, at least 2 characters) and `FilterCaseSensitive`
+  (`*bool`, API default `false`); unset fields are not sent. `SegmentCount` is
+  the translation memory's total and is not reduced by `FilterText`.
+- `CreateTranslationMemoryImport(ctx, fileName, contentLength, opts)`: creates
+  an import job for a TMX file of `contentLength` bytes and returns its `JobID`,
+  the pre-signed `UploadURL` to `PUT` the file to (without the DeepL auth
+  header), and `ExpiresAt`. `CreateTranslationMemoryImportOptions` has
+  `ContentType` (`""` is not sent; the API uses `application/xml`),
+  `DisplayName` (the new translation memory's name) and `ExtraBodyParameters`.
+  Like every create, it is retried only on 429 and on failures before the
+  request was sent.
+- `CreateTranslationMemoryExport(ctx, translationMemory)`: creates an export
+  job and returns its `JobID` and `TranslationMemoryID`. If a recent export is
+  still available, the API returns that job and `ReusedExisting` is `true`.
+  Retried like a create.
+- `GetTranslationMemoryJob(ctx, job)`: the state of an import or export job.
+
+`TranslationMemoryInfo` has `TranslationMemoryID`, `Name`, `SourceLanguage`,
+`TargetLanguages`, `SegmentCount`, and `CreationTime` and `UpdatedTime`
+(`*time.Time`, `nil` when absent). Segment times (`CreationTime`,
+`UpdatedTime`, `LastUsedTime`) are also `*time.Time`.
+
+`TranslationMemoryJob` flattens the API's nested objects: `JobID`, `Operation`
+(`"import"` or `"export"`), `Product`, `Results`, `CreationTime`,
+`UpdatedTime`, and, `nil` when absent, `TranslationMemoryID` (export),
+`DisplayName`, `SourceContentType` and `SourceContentLength` (import). `Result`
+is the first entry of `Results` (the API returns one) and `Status` its status.
+Each `TranslationMemoryJobResult` has `Status` and, `nil` when absent,
+`RequiredAction`, `DownloadURL`, `ExpiresAt`, `ErrorMessage`,
+`TranslationMemoryID` (the one an import created) and `SkippedSegmentCount`.
+`Done()` reports `completed`; `OK()` reports that the status is neither `failed`
+nor `expired` (also `true` while pending). `TranslationMemoryJobStatus` is an
+open enum: `TranslationMemoryJobStatusAwaitingInput`, `…Processing`,
+`…Completed`, `…Failed`, `…Expired`, or any other value the API returns.
+
+The methods return an `*ArgumentError` without sending a request for a `nil`
+translation memory or job or one without an id, an empty `fileName`, or a
+`contentLength` that is not positive.
+
 ### Document translation
 
 `TranslateDocument` uploads a file, waits until it is translated and downloads
@@ -583,8 +678,9 @@ client, err := deepl.New("your-key:fx",
 - **`WithMaxRetries`**: retries after the first attempt, default 5. Retried: 429,
   5xx and network failures except TLS errors and a proxy's error answer. Waits
   start at 1 s and grow ×1.6 up to 120 s, with ±23 % jitter. Calls that create
-  a resource (document upload, glossary, style rule, custom instruction and
-  style profile creation) retry only on 429 and on failures before the request was sent.
+  a resource (document upload, glossary, style rule, custom instruction, style
+  profile and translation memory import/export creation) retry only on 429 and
+  on failures before the request was sent.
 - **`WithTimeout`**: per attempt, default 10 s; at least the time until the next
   retry would start. For a document download it covers the time until the
   response starts, not the body copy; while a request body is being sent, it

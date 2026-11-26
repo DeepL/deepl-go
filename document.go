@@ -38,7 +38,7 @@ type TranslateDocumentOptions struct {
 	// [StyleProfile].
 	StyleProfile StyleProfileRef
 	// TranslationMemory is a translation memory, by id ([TranslationMemoryID])
-	// or as a [TranslationMemory].
+	// or as a [TranslationMemoryInfo].
 	TranslationMemory TranslationMemoryRef
 	// TranslationMemoryThreshold is the minimum match percentage (0..100) for a
 	// translation-memory segment to apply. Requires TranslationMemory.

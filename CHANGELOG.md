@@ -28,8 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Retries on 429, 5xx and network failures (5 retries by default), with backoff
   starting at 1 s, ×1.6 per retry up to 120 s, ±23 % jitter. TLS errors and a
   proxy's error answer to `CONNECT` are not retried. Calls that create a
-  resource (document upload, glossary, style rule, custom instruction and style
-  profile creation) retry only on 429 and on failures before the request was sent.
+  resource (document upload, glossary, style rule, custom instruction, style
+  profile and translation memory import/export creation) retry only on 429 and
+  on failures before the request was sent.
 - Per-attempt timeout of 10 s by default, never shorter than the time until the
   next retry and not covering a streamed download's body.
 - Resource ids are escaped in URL paths, and query strings encode a space as
@@ -118,7 +119,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `*ArgumentError` without sending a request for a nil collection or one
   without an id, an empty language, or a term that is empty after trimming or
   contains a control character, U+2028 or U+2029.
-- `ListTranslationMemories`.
+- Translation memories (v3): `ListTranslationMemories` (with
+  `ListTranslationMemoriesOptions`: `Page`, `PageSize`), `GetTranslationMemory`,
+  `DeleteTranslationMemory`, `ListTranslationMemorySegments` (with
+  `TranslationMemorySegmentsOptions`: `PageSize`, `PageCursor`, `FilterText`,
+  `FilterCaseSensitive`; cursor-based pages as `TranslationMemorySegments`),
+  `CreateTranslationMemoryImport` (with `CreateTranslationMemoryImportOptions`:
+  `ContentType`, `DisplayName`, `ExtraBodyParameters`; returns the job id and
+  pre-signed `UploadURL` as `TranslationMemoryImport`),
+  `CreateTranslationMemoryExport` (returns `TranslationMemoryExport` with
+  `ReusedExisting` set when the API reused a recent export) and
+  `GetTranslationMemoryJob` (returns `TranslationMemoryJob` with the wire's
+  nested objects flattened, `Result`, `Status`, `Done()` and `OK()`). Jobs are
+  passed as `TranslationMemoryJobRef`, satisfied by `TranslationMemoryJobID` and
+  `TranslationMemoryJob`; `TranslationMemoryJobStatus` is an open enum. Import
+  and export creation retry only on 429 and on failures before the request was
+  sent. The methods return an `*ArgumentError` without sending a request for a
+  nil translation memory or job or one without an id, an empty file name or a
+  content length that is not positive.
 - `TranslateTexts` translates a list of texts; `TranslateText` now takes and
   returns a single text.
 - `TranslateTextOptions` fields `StyleProfile` (a style profile, sent as
@@ -128,7 +146,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `StyleProfileRef` and `TranslationMemoryRef`, satisfied by the id types
   `GlossaryID`, `StyleRuleID`, `StyleProfileID` and `TranslationMemoryID` and by
   `MultilingualGlossaryInfo`, `StyleRuleInfo`, `StyleProfile` and
-  `TranslationMemory`.
+  `TranslationMemoryInfo`.
 - `TranslateText` and `TranslateTexts` return an `*ArgumentError` without
   sending a request for an empty text or target language, `Glossary` together
   with `GlossaryIDs`, more than five `GlossaryIDs`, or a
@@ -243,6 +261,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `CustomInstruction` (`AddCustomInstruction` returned a `StyleRule`).
 - `UpdateStyleRuleConfiguredRules` sends the configured-rules map itself as the
   request body; `ReplaceConfiguredRules` wrapped it in a `configured_rules` key.
+- **Breaking:** `ListTranslationMemories(ctx, opts)` takes a
+  `*ListTranslationMemoriesOptions` (`nil` for the API's first page of 10).
+  `TranslationMemory` is renamed `TranslationMemoryInfo`; `SegmentCount` is an
+  `int` (was `uint64`), and it has `CreationTime` and `UpdatedTime`
+  (`*time.Time`, `nil` when absent).
 
 - Response enums are open: `ModelType`, `TagHandlingVersion` and
   `DocumentStatusCode` (renamed from `DocStatus`) keep unknown API values

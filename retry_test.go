@@ -107,6 +107,14 @@ func createCalls() map[string]func(*deepl.Client) error {
 			_, err := c.CreateStyleProfile(ctx, "p", nil)
 			return err
 		},
+		"CreateTranslationMemoryImport": func(c *deepl.Client) error {
+			_, err := c.CreateTranslationMemoryImport(ctx, "tm.tmx", 10, nil)
+			return err
+		},
+		"CreateTranslationMemoryExport": func(c *deepl.Client) error {
+			_, err := c.CreateTranslationMemoryExport(ctx, deepl.TranslationMemoryID("id"))
+			return err
+		},
 		"TranslateDocumentUpload": func(c *deepl.Client) error {
 			_, err := c.TranslateDocumentUploadFromReader(ctx, strings.NewReader("hi"), "", "DE", &deepl.TranslateDocumentOptions{Filename: "a.txt"})
 			return err
