@@ -97,7 +97,7 @@ func TestAuthorizationHeaderTrimsKey(t *testing.T) {
 
 func TestDefaultHeaders(t *testing.T) {
 	s := newStub(t, ok(translateOK))
-	if _, err := s.client(deepl.WithAppInfo("my-app", "1.2.0")).TranslateText(context.Background(), []string{"Hi"}, "DE"); err != nil {
+	if _, err := s.client(deepl.WithAppInfo("my-app", "1.2.0")).TranslateText(context.Background(), "Hi", "", "DE", nil); err != nil {
 		t.Fatal(err)
 	}
 	h := s.only().Header
@@ -118,7 +118,7 @@ func TestCallerHeaders(t *testing.T) {
 		"content-type":   "text/plain",
 		"Content-Length": "1",
 	}))
-	if _, err := c.TranslateText(context.Background(), []string{"Hi"}, "DE"); err != nil {
+	if _, err := c.TranslateText(context.Background(), "Hi", "", "DE", nil); err != nil {
 		t.Fatal(err)
 	}
 	r := s.only()
@@ -133,7 +133,7 @@ func TestCallerHeaders(t *testing.T) {
 			t.Errorf("%s = %q, want %q", k, got, v)
 		}
 	}
-	assertRequest(t, r, "POST", "/v2/translate", "", `{"text":["Hi"],"target_lang":"DE"}`)
+	assertRequest(t, r, "POST", "/v2/translate", "", `{"text":["Hi"],"target_lang":"DE","show_billed_characters":true}`)
 }
 
 func TestPathAndQueryEncoding(t *testing.T) {

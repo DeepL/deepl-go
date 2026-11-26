@@ -8,11 +8,11 @@
 //	if err != nil {
 //		log.Fatal(err)
 //	}
-//	results, err := client.TranslateText(ctx, []string{"Hello, world!"}, "DE")
+//	result, err := client.TranslateText(ctx, "Hello, world!", "", "DE", nil)
 //	if err != nil {
 //		log.Fatal(err)
 //	}
-//	fmt.Println(results[0].Text) // "Hallo, Welt!"
+//	fmt.Println(result.Text) // "Hallo, Welt!"
 //
 // # Errors
 //

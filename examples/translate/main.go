@@ -27,14 +27,11 @@ func main() {
 		log.Fatal(err)
 	}
 
-	results, err := client.TranslateText(context.Background(),
-		[]string{"Hello, world!"}, "DE",
-		deepl.WithFormality(deepl.FormalityMore),
-	)
+	result, err := client.TranslateText(context.Background(), "Hello, world!", "", "DE",
+		&deepl.TranslateTextOptions{Formality: deepl.FormalityMore})
 	if err != nil {
 		log.Fatal(err)
 	}
-	for _, r := range results {
-		fmt.Printf("%s (detected %s)\n", r.Text, r.DetectedSourceLang)
-	}
+	fmt.Printf("%s (detected %s, %d characters billed)\n",
+		result.Text, result.DetectedSourceLang, result.BilledCharacters)
 }

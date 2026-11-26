@@ -76,11 +76,11 @@ func TestMaxRetriesZero(t *testing.T) {
 
 func TestRetryThenSuccess(t *testing.T) {
 	s := newStub(t, stubResponse{status: 429}, stubResponse{status: 503}, ok(translateOK))
-	out, err := s.client().TranslateText(context.Background(), []string{"Hello"}, "DE")
+	out, err := s.client().TranslateText(context.Background(), "Hello", "", "DE", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out[0].Text != "Hallo" || s.count() != 3 {
+	if out.Text != "Hallo" || s.count() != 3 {
 		t.Fatalf("got %+v after %d attempts", out, s.count())
 	}
 }
