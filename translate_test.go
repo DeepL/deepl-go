@@ -87,7 +87,7 @@ func TestTranslateTextOptions(t *testing.T) {
 			`{` + base + `,"tag_handling":"html","tag_handling_version":"v2"}`},
 		{"translation_memory_id", deepl.TranslateTextOptions{TranslationMemory: deepl.TranslationMemoryID(tmid), TranslationMemoryThreshold: deepl.Ptr(80)},
 			`{` + base + `,"translation_memory_id":"` + tmid + `","translation_memory_threshold":80}`},
-		{"translation_memory_object_threshold_zero", deepl.TranslateTextOptions{TranslationMemory: deepl.TranslationMemory{TranslationMemoryID: tmid}, TranslationMemoryThreshold: deepl.Ptr(0)},
+		{"translation_memory_object_threshold_zero", deepl.TranslateTextOptions{TranslationMemory: deepl.TranslationMemoryInfo{TranslationMemoryID: tmid}, TranslationMemoryThreshold: deepl.Ptr(0)},
 			`{` + base + `,"translation_memory_id":"` + tmid + `","translation_memory_threshold":0}`},
 		{"custom_instructions", deepl.TranslateTextOptions{CustomInstructions: []string{"Be friendly"}},
 			`{` + base + `,"custom_instructions":["Be friendly"]}`},

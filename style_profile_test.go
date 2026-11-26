@@ -153,7 +153,7 @@ func TestUpdateStyleProfile(t *testing.T) {
 			Industry:                     deepl.Ptr("Legal"),
 			GlossaryIDs:                  []deepl.MultilingualGlossaryRef{deepl.MultilingualGlossaryInfo{GlossaryID: "g2"}, deepl.GlossaryID("g1")},
 			StyleRuleIDs:                 []deepl.StyleRuleRef{deepl.StyleRuleID("s1")},
-			TranslationMemoryIDs:         []deepl.TranslationMemoryRef{&deepl.TranslationMemory{TranslationMemoryID: "tm1"}},
+			TranslationMemoryIDs:         []deepl.TranslationMemoryRef{&deepl.TranslationMemoryInfo{TranslationMemoryID: "tm1"}},
 			GlossaryPriorityOrderEnabled: deepl.Ptr(true),
 		}, `{"name":"Renamed","description":"New.","industry":"Legal","glossary_ids":["g2","g1"],"style_rule_ids":["s1"],` +
 			`"translation_memory_ids":["tm1"],"glossary_priority_order_enabled":true}`},

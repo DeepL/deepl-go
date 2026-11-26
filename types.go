@@ -171,15 +171,15 @@ func (id StyleProfileID) styleProfileID() string { return string(id) }
 func (p StyleProfile) styleProfileID() string    { return p.StyleProfileID }
 
 // TranslationMemoryRef addresses a translation memory by id
-// ([TranslationMemoryID]) or as a [TranslationMemory].
+// ([TranslationMemoryID]) or as a [TranslationMemoryInfo].
 type TranslationMemoryRef interface{ translationMemoryID() string }
 
 // TranslationMemoryID is a translation memory id, usable wherever a
 // [TranslationMemoryRef] is accepted.
 type TranslationMemoryID string
 
-func (id TranslationMemoryID) translationMemoryID() string { return string(id) }
-func (m TranslationMemory) translationMemoryID() string    { return m.TranslationMemoryID }
+func (id TranslationMemoryID) translationMemoryID() string  { return string(id) }
+func (m TranslationMemoryInfo) translationMemoryID() string { return m.TranslationMemoryID }
 
 // SpokenTermsRef addresses a spoken terms collection by id ([SpokenTermsID])
 // or as a [SpokenTerms].
@@ -275,19 +275,6 @@ type WriteResult struct {
 
 type writeResponse struct {
 	Improvements []WriteResult `json:"improvements"`
-}
-
-// TranslationMemory is a translation memory from GET /v3/translation_memories.
-type TranslationMemory struct {
-	TranslationMemoryID string   `json:"translation_memory_id"`
-	Name                string   `json:"name"`
-	SourceLanguage      string   `json:"source_language"`
-	TargetLanguages     []string `json:"target_languages"`
-	SegmentCount        uint64   `json:"segment_count"`
-}
-
-type translationMemoryList struct {
-	TranslationMemories []TranslationMemory `json:"translation_memories"`
 }
 
 // DocumentHandle identifies an in-progress document translation. Both fields are
