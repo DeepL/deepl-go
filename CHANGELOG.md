@@ -95,6 +95,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `BilledCharacters` an `*int64` (were `*uint64`).
 - The per-attempt timeout restarts with every chunk of a request body being
   sent, so it no longer cuts a slow document upload.
+- A document download whose body is cut off is requested again within the
+  retry budget; `TranslateDocumentDownloadToWriter` only while nothing has been
+  written to the writer.
 - **Breaking:** `TranslateText(ctx, text, sourceLang, targetLang, opts)` and
   `TranslateTexts(ctx, texts, sourceLang, targetLang, opts)` take the source
   language as a positional argument (`""` to auto-detect) and options as a

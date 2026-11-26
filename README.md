@@ -207,6 +207,8 @@ err = client.TranslateDocumentDownload(ctx, handle, "output.docx")
   `*fs.PathError` otherwise, before any request).
   `TranslateDocumentDownloadToWriter` streams to an `io.Writer`. A translation
   that is not done yet is a `*deepl.Error` matching `deepl.ErrDocumentNotReady`.
+  A body cut off mid-download is requested again within `WithMaxRetries`; the
+  writer variant does so only while nothing has been written to the writer.
 
 `TranslateDocumentOptions`:
 

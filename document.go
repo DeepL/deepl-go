@@ -113,7 +113,7 @@ func (c *Client) TranslateDocument(ctx context.Context, inputPath, outputPath, s
 	if err != nil {
 		return fail(err)
 	}
-	if err := c.TranslateDocumentDownloadToWriter(ctx, h, out); err != nil {
+	if err := c.downloadToFile(ctx, h, out); err != nil {
 		return fail(err)
 	}
 	if err := out.Close(); err != nil {
@@ -305,13 +305,14 @@ func (c *Client) TranslateDocumentWaitUntilDone(ctx context.Context, handle Docu
 // which must not exist. The file is created before any request; an existing or
 // uncreatable path is the [*fs.PathError] from os. On failure the file is
 // removed. A translation that is not done yet (HTTP 503, after retries) is an
-// [*Error] matching [ErrDocumentNotReady].
+// [*Error] matching [ErrDocumentNotReady]. A body cut off mid-download is
+// retried from the start, within the retry budget.
 func (c *Client) TranslateDocumentDownload(ctx context.Context, handle DocumentHandle, outputPath string) error {
 	f, err := createOutputFile(outputPath)
 	if err != nil {
 		return err
 	}
-	err = c.TranslateDocumentDownloadToWriter(ctx, handle, f)
+	err = c.downloadToFile(ctx, handle, f)
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}
@@ -321,36 +322,76 @@ func (c *Client) TranslateDocumentDownload(ctx context.Context, handle DocumentH
 	return err
 }
 
+// downloadToFile downloads into f, truncating it before each retry of a cut-off
+// body.
+func (c *Client) downloadToFile(ctx context.Context, handle DocumentHandle, f *os.File) error {
+	return c.download(ctx, handle, f, func() error {
+		if err := f.Truncate(0); err != nil {
+			return err
+		}
+		_, err := f.Seek(0, io.SeekStart)
+		return err
+	})
+}
+
 // TranslateDocumentDownloadToWriter works like [Client.TranslateDocumentDownload]
 // but streams the result to w with bounded memory. The per-attempt timeout
-// covers the time until the response starts, not the body copy.
+// covers the time until the response starts, not the body copy. A body cut off
+// before anything was written to w is retried within the retry budget; once
+// bytes reached w, the cut is returned as an [*Error] matching [ErrConnection].
 func (c *Client) TranslateDocumentDownloadToWriter(ctx context.Context, handle DocumentHandle, w io.Writer) error {
+	return c.download(ctx, handle, w, nil)
+}
+
+// download streams the result to w. After a cut-off body it re-requests (B4)
+// if reset is set (and succeeds) or nothing was written yet.
+func (c *Client) download(ctx context.Context, handle DocumentHandle, w io.Writer, reset func() error) error {
 	payload, err := encodeJSONBody(documentKeyBody{DocumentKey: handle.DocumentKey}, nil)
 	if err != nil {
 		return newArgumentError(err.Error())
 	}
-	resp, err := c.execute(ctx, apiRequest{
+	req := apiRequest{
 		method:           http.MethodPost,
 		path:             "/v2/document/" + escapePath(handle.DocumentID) + "/result",
 		body:             payload,
 		contentType:      "application/json",
 		documentDownload: true,
-	}, true)
-	if err != nil {
-		return err
 	}
-	defer func() { _ = resp.stream.Close() }()
-	ew := &errWriter{w: w}
-	if _, err := io.Copy(ew, resp.stream); err != nil {
+	st := c.newRetryState()
+	for {
+		resp, err := c.executeWith(ctx, req, true, st)
+		if err != nil {
+			return err
+		}
+		ew := &errWriter{w: w}
+		_, err = io.Copy(ew, resp.stream)
+		_ = resp.stream.Close()
+		if err == nil {
+			return nil
+		}
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
 		}
 		if ew.err != nil {
 			return ew.err // the caller's writer failed, not the connection
 		}
-		return connectionError("document download interrupted: "+stripURL(err).Error(), true, stripURL(err))
+		cut := connectionError("document download interrupted: "+stripURL(err).Error(), true, stripURL(err))
+		if reset == nil && ew.written > 0 {
+			return cut
+		}
+		again, sleepErr := c.retryLater(ctx, st)
+		if sleepErr != nil {
+			return sleepErr
+		}
+		if !again {
+			return cut
+		}
+		if reset != nil {
+			if err := reset(); err != nil {
+				return err
+			}
+		}
 	}
-	return nil
 }
 
 // createOutputFile creates path, failing if it exists.
@@ -360,12 +401,14 @@ func createOutputFile(path string) (*os.File, error) {
 
 // errWriter records the error of the wrapped writer.
 type errWriter struct {
-	w   io.Writer
-	err error
+	w       io.Writer
+	err     error
+	written int64
 }
 
 func (e *errWriter) Write(p []byte) (int, error) {
 	n, err := e.w.Write(p)
+	e.written += int64(n)
 	if err != nil {
 		e.err = err
 	}

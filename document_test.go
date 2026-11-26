@@ -690,3 +690,104 @@ func TestTranslateDocumentReturnsCallerCancellation(t *testing.T) {
 		})
 	}
 }
+
+// cutBodyServer answers the first `cuts` downloads with Content-Length 100 and
+// only `prefix` bytes before closing, then with the full body.
+func cutBodyServer(t *testing.T, cuts int32, prefix string, full string) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if hits.Add(1) <= cuts {
+			w.Header().Set("Content-Length", "100")
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, prefix)
+			w.(http.Flusher).Flush()
+			return // the server closes the connection after a short body
+		}
+		_, _ = io.WriteString(w, full)
+	}))
+	t.Cleanup(server.Close)
+	return server, &hits
+}
+
+func TestTranslateDocumentDownloadRetriesCutBody(t *testing.T) {
+	server, hits := cutBodyServer(t, 1, "Hallo, ", "Hallo, Welt!")
+	out := filepath.Join(t.TempDir(), "out.txt")
+	if err := clientFor(t, server).TranslateDocumentDownload(context.Background(), docHandle, out); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(out); string(b) != "Hallo, Welt!" {
+		t.Errorf("output = %q, want the full body once", b)
+	}
+	if hits.Load() != 2 {
+		t.Errorf("requests = %d, want 2", hits.Load())
+	}
+}
+
+func TestTranslateDocumentRetriesCutBody(t *testing.T) {
+	var cut atomic.Bool
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v2/document", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"document_id":"doc-1","document_key":"key-1"}`)
+	})
+	mux.HandleFunc("/v2/document/doc-1", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"document_id":"doc-1","status":"done"}`)
+	})
+	mux.HandleFunc("/v2/document/doc-1/result", func(w http.ResponseWriter, _ *http.Request) {
+		if cut.CompareAndSwap(false, true) {
+			w.Header().Set("Content-Length", "100")
+			_, _ = io.WriteString(w, "Hallo, ")
+			return
+		}
+		_, _ = io.WriteString(w, "Hallo, Welt!")
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	out := filepath.Join(t.TempDir(), "out.txt")
+	if _, err := clientFor(t, server).TranslateDocument(context.Background(), writeInput(t, "Hello"), out, "", "DE", nil); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(out); string(b) != "Hallo, Welt!" {
+		t.Errorf("output = %q, want the full body once", b)
+	}
+}
+
+func TestTranslateDocumentDownloadCutBodyWithinRetryBudget(t *testing.T) {
+	server, hits := cutBodyServer(t, 10, "Hallo, ", "Hallo, Welt!")
+	out := filepath.Join(t.TempDir(), "out.txt")
+	err := clientFor(t, server, deepl.WithMaxRetries(2)).TranslateDocumentDownload(context.Background(), docHandle, out)
+	var de *deepl.Error
+	if !errors.Is(err, deepl.ErrConnection) || !errors.As(err, &de) || !de.ShouldRetry {
+		t.Fatalf("got %#v, want *Error matching ErrConnection", err)
+	}
+	if hits.Load() != 3 {
+		t.Errorf("requests = %d, want 3 (2 retries)", hits.Load())
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Error("the output file must be removed on failure")
+	}
+}
+
+func TestTranslateDocumentDownloadToWriterCutBody(t *testing.T) {
+	t.Run("before any write: retried", func(t *testing.T) {
+		server, hits := cutBodyServer(t, 1, "", "Hallo, Welt!")
+		var buf strings.Builder
+		if err := clientFor(t, server).TranslateDocumentDownloadToWriter(context.Background(), docHandle, &buf); err != nil {
+			t.Fatal(err)
+		}
+		if buf.String() != "Hallo, Welt!" || hits.Load() != 2 {
+			t.Errorf("got %q after %d requests, want the full body after 2", buf.String(), hits.Load())
+		}
+	})
+	t.Run("after a write: returned", func(t *testing.T) {
+		server, hits := cutBodyServer(t, 1, "Hallo, ", "Hallo, Welt!")
+		var buf strings.Builder
+		err := clientFor(t, server).TranslateDocumentDownloadToWriter(context.Background(), docHandle, &buf)
+		if !errors.Is(err, deepl.ErrConnection) {
+			t.Fatalf("got %v, want ErrConnection", err)
+		}
+		if hits.Load() != 1 || buf.String() != "Hallo, " {
+			t.Errorf("got %q after %d requests, want no retry once bytes reached the writer", buf.String(), hits.Load())
+		}
+	})
+}

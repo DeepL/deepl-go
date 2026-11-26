@@ -56,15 +56,43 @@ type response struct {
 // stream set, the attempt timer stops once the headers arrive, so it never cuts
 // the caller's body copy; the returned stream must be closed.
 func (c *Client) execute(ctx context.Context, r apiRequest, stream bool) (*response, error) {
+	return c.executeWith(ctx, r, stream, c.newRetryState())
+}
+
+// retryState is the retry budget and backoff of one call. A call that retries
+// beyond execute (a cut-off download body) shares it across execute calls.
+type retryState struct {
+	attempt  int
+	bo       *backoff
+	deadline time.Time // earliest start of the next attempt
+}
+
+func (c *Client) newRetryState() *retryState {
+	return &retryState{bo: newBackoff(c.backoffInitial, c.jitter)}
+}
+
+// retryLater reports whether the budget allows another attempt and, if so,
+// sleeps until the backoff deadline.
+func (c *Client) retryLater(ctx context.Context, st *retryState) (bool, error) {
+	if st.attempt >= c.maxRetries {
+		return false, nil
+	}
+	if err := c.sleep(ctx, time.Until(st.deadline)); err != nil {
+		return false, err
+	}
+	st.bo.advance()
+	st.attempt++
+	return true, nil
+}
+
+func (c *Client) executeWith(ctx context.Context, r apiRequest, stream bool, st *retryState) (*response, error) {
 	fullURL := c.serverURL + r.path
 	if len(r.query) > 0 {
 		fullURL += "?" + encodeQuery(r.query)
 	}
-	bo := newBackoff(c.backoffInitial, c.jitter)
-	for attempt := 0; ; attempt++ {
-		last := attempt >= c.maxRetries
-		wait := bo.current()
-		deadline := time.Now().Add(wait)
+	for {
+		wait := st.bo.current()
+		st.deadline = time.Now().Add(wait)
 		resp, err := c.attempt(ctx, r, fullURL, max(c.timeout, wait), stream)
 		if err == nil {
 			return resp, nil
@@ -76,13 +104,16 @@ func (c *Client) execute(ctx context.Context, r apiRequest, stream bool) (*respo
 		if !errors.As(err, &ae) {
 			return nil, err
 		}
-		if last || !ae.retry {
+		if !ae.retry {
 			return nil, ae.err
 		}
-		if err := c.sleep(ctx, time.Until(deadline)); err != nil {
-			return nil, err
+		again, sleepErr := c.retryLater(ctx, st)
+		if sleepErr != nil {
+			return nil, sleepErr
 		}
-		bo.advance()
+		if !again {
+			return nil, ae.err
+		}
 	}
 }
 
