@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -807,6 +808,98 @@ func TestTranslateDocumentUploadFilenameWithQuotes(t *testing.T) {
 	var ae *deepl.ArgumentError
 	if !errors.As(err, &ae) {
 		t.Errorf("got %v, want *ArgumentError for CR/LF", err)
+	}
+}
+
+func TestUploadTimeoutCutsMissingResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		<-r.Context().Done() // never answers
+	}))
+	defer server.Close()
+	c := clientFor(t, server, deepl.WithTimeout(100*time.Millisecond), deepl.WithMaxRetries(0))
+	c.SetInitialBackoffForTest(time.Millisecond)
+	_, err := c.TranslateDocumentUploadFromReader(context.Background(), strings.NewReader("hi"), "", "DE",
+		&deepl.TranslateDocumentOptions{Filename: "a.txt"})
+	if !errors.Is(err, deepl.ErrConnection) {
+		t.Fatalf("got %v, want a timeout (ErrConnection)", err)
+	}
+}
+
+// traceTransport is a fake RoundTripper that fires the request's trace hooks
+// itself, so tests control when the request counts as written.
+type traceTransport func(req *http.Request, trace *httptrace.ClientTrace) (*http.Response, error)
+
+func (f traceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req, httptrace.ContextClientTrace(req.Context()))
+}
+
+// waitOrDone sleeps d unless ctx ends first.
+func waitOrDone(ctx context.Context, d time.Duration) error {
+	select {
+	case <-time.After(d):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func fakeClient(t *testing.T, rt traceTransport) *deepl.Client {
+	t.Helper()
+	c, err := deepl.New(testAuthKey, deepl.WithServerURL("http://deepl.invalid"),
+		deepl.WithHTTPClient(&http.Client{Transport: rt}), deepl.WithTimeout(200*time.Millisecond), deepl.WithMaxRetries(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.SetInitialBackoffForTest(time.Millisecond)
+	return c
+}
+
+func TestTimeoutRestartsWhenRequestWritten(t *testing.T) {
+	// 140 ms between the last body chunk and the written request, 140 ms until
+	// the answer: within 200 ms of each restart, not of the last chunk.
+	c := fakeClient(t, func(req *http.Request, trace *httptrace.ClientTrace) (*http.Response, error) {
+		_, _ = io.Copy(io.Discard, req.Body)
+		if err := waitOrDone(req.Context(), 140*time.Millisecond); err != nil {
+			return nil, err
+		}
+		trace.WroteRequest(httptrace.WroteRequestInfo{})
+		if err := waitOrDone(req.Context(), 140*time.Millisecond); err != nil {
+			return nil, err
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(handleJSON)), Header: http.Header{}}, nil
+	})
+	_, err := c.TranslateDocumentUploadFromReader(context.Background(), strings.NewReader("hi"), "", "DE",
+		&deepl.TranslateDocumentOptions{Filename: "a.txt"})
+	if err != nil {
+		t.Fatalf("cut although every phase was within the timeout: %v", err)
+	}
+}
+
+func TestTimeoutNotReArmedAfterStreamedHeaders(t *testing.T) {
+	// The request counts as written only after the headers arrived; that must
+	// not re-arm the stopped timer while the caller reads the body slowly.
+	c := fakeClient(t, func(req *http.Request, trace *httptrace.ClientTrace) (*http.Response, error) {
+		pr, pw := io.Pipe()
+		go func() {
+			time.Sleep(30 * time.Millisecond) // after execute has seen the headers
+			trace.WroteRequest(httptrace.WroteRequestInfo{})
+			_, _ = io.WriteString(pw, "first ")
+			if err := waitOrDone(req.Context(), 400*time.Millisecond); err != nil {
+				pw.CloseWithError(err)
+				return
+			}
+			_, _ = io.WriteString(pw, "second")
+			_ = pw.Close()
+		}()
+		return &http.Response{StatusCode: 200, Body: pr, Header: http.Header{}}, nil
+	})
+	var buf safeBuffer
+	if err := c.TranslateDocumentDownloadToWriter(context.Background(), docHandle, &buf); err != nil {
+		t.Fatalf("streamed body cut: %v", err)
+	}
+	if buf.String() != "first second" {
+		t.Errorf("downloaded %q", buf.String())
 	}
 }
 
