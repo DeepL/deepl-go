@@ -6,7 +6,7 @@ A Go client for the [DeepL API](https://developers.deepl.com).
 
 - **Text translation** with the full option set — formality, glossaries,
   context, model selection, and tag handling
-- **Document translation** — upload, poll, and download, streamed with bounded memory
+- **Document translation** — upload (buffered, up to 30 MiB), poll, and a streamed download
 - **Multilingual glossaries** (v3)
 - **Write / rephrase**, style rules, and translation-memory listing
 - **Languages and usage** lookup

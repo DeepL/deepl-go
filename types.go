@@ -171,7 +171,7 @@ type GlossaryDictionaryInfo struct {
 }
 
 // Glossary is a multilingual (v3) glossary's metadata. Entries are fetched
-// separately via [Client.GlossaryEntries].
+// separately via [Client.GetGlossaryEntries].
 type Glossary struct {
 	GlossaryID   string                   `json:"glossary_id"`
 	Name         string                   `json:"name"`
@@ -262,7 +262,7 @@ type DocumentStatus struct {
 	SecondsRemaining *uint64 `json:"seconds_remaining,omitempty"`
 	// BilledCharacters is present once done.
 	BilledCharacters *uint64 `json:"billed_characters,omitempty"`
-	// ErrorMessage is present when Status is DocStatusError.
+	// ErrorMessage is present when Status is DocumentStatusCodeError.
 	ErrorMessage *string `json:"error_message,omitempty"`
 }
 
