@@ -228,7 +228,6 @@ test_offline_manual:
     extends: .test
     image: golang:1.27
     script:
-        - export DEEPL_API_KEY="$DEEPL_AUTH_KEY"
         - go test -run '^TestLive' -v ./...
 
 test_real_api_scheduled:

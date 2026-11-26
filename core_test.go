@@ -1,141 +1,143 @@
 package deepl
 
 import (
+	"encoding/json"
 	"errors"
-	"net/http"
 	"net/url"
+	"reflect"
+	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 )
 
-func TestMapStatus(t *testing.T) {
-	if err := mapStatus(403, "x"); !errors.Is(err, ErrAuth) {
-		t.Errorf("403 → %v, want ErrAuth", err)
+func TestBackoffSchedule(t *testing.T) {
+	b := newBackoff(backoffInitial, nil)
+	if got := b.current(); got != time.Second {
+		t.Fatalf("first wait = %v, want 1s without jitter", got)
 	}
-	if err := mapStatus(429, ""); !errors.Is(err, ErrTooManyRequests) {
-		t.Errorf("429 → %v, want ErrTooManyRequests", err)
-	}
-	if err := mapStatus(456, "x"); !errors.Is(err, ErrQuota) {
-		t.Errorf("456 → %v, want ErrQuota", err)
-	}
-	err := mapStatus(400, "bad request")
-	var apiErr *APIError
-	if !errors.As(err, &apiErr) {
-		t.Fatalf("400 → %v, want *APIError", err)
-	}
-	if apiErr.Status != 400 || apiErr.Body != "bad request" {
-		t.Errorf("APIError = %+v", apiErr)
-	}
-}
-
-func TestAPIErrorBodyTruncated(t *testing.T) {
-	long := strings.Repeat("a", maxErrorBody+50)
-	err := mapStatus(400, long).(*APIError)
-	if len([]rune(err.Body)) != maxErrorBody {
-		t.Errorf("body length = %d, want %d", len([]rune(err.Body)), maxErrorBody)
-	}
-}
-
-func TestNetworkErrorStripsURL(t *testing.T) {
-	// A *url.Error carrying a document path must not leak the URL.
-	inner := errors.New("connection refused")
-	ue := &url.Error{Op: "Post", URL: "https://api.deepl.com/v2/document/doc-secret/result", Err: inner}
-	ne := newNetworkError(ue)
-	if strings.Contains(ne.Error(), "doc-secret") || strings.Contains(ne.Error(), "api.deepl.com") {
-		t.Errorf("network error leaked URL: %q", ne.Error())
-	}
-	if !errors.Is(ne, inner) {
-		t.Errorf("network error lost its inner cause via Unwrap: %q", ne.Error())
-	}
-}
-
-func TestIsRetryable(t *testing.T) {
-	for _, s := range []int{429, 500, 503, 599} {
-		if !isRetryable(s) {
-			t.Errorf("isRetryable(%d) = false, want true", s)
+	base := float64(time.Second)
+	for i := 0; i < 20; i++ {
+		b.advance()
+		base = min(base*1.6, float64(120*time.Second))
+		lo, hi := time.Duration(base*0.77), time.Duration(base*1.23)
+		if got := b.current(); got < lo || got > hi {
+			t.Fatalf("wait %d = %v, want within [%v, %v]", i+2, got, lo, hi)
 		}
 	}
-	for _, s := range []int{200, 400, 403, 404, 456} {
-		if isRetryable(s) {
-			t.Errorf("isRetryable(%d) = true, want false", s)
+	// The jitter is ±23 % of the base: pin the random source to both ends.
+	for r, factor := range map[float64]float64{0: 0.77, 1: 1.23} {
+		b = newBackoff(time.Second, func() float64 { return r })
+		b.advance()
+		if got, want := b.current(), time.Duration(1.6*factor*float64(time.Second)); got != want {
+			t.Errorf("rand %v: wait = %v, want %v", r, got, want)
 		}
 	}
 }
 
-func TestComputeDelayRetryAfterPrecedenceAndCap(t *testing.T) {
-	p := defaultRetryPolicy()
-	if d := p.computeDelay(0, 5*time.Second, true); d != 5*time.Second {
-		t.Errorf("Retry-After 5s → %v, want 5s", d)
+func TestStatusErrorMapping(t *testing.T) {
+	cases := []struct {
+		status int
+		kind   error
+	}{
+		{400, nil}, {401, ErrAuthorization}, {403, ErrAuthorization}, {404, ErrNotFound},
+		{429, ErrTooManyRequests}, {456, ErrQuotaExceeded}, {500, nil}, {529, nil},
 	}
-	if d := p.computeDelay(0, 120*time.Second, true); d != 30*time.Second {
-		t.Errorf("Retry-After 120s → %v, want 30s cap", d)
+	sentinels := []error{ErrAuthorization, ErrNotFound, ErrTooManyRequests, ErrQuotaExceeded, ErrConnection}
+	for _, tc := range cases {
+		err := statusError(tc.status, []byte(`{"message":"msg"}`), false)
+		for _, s := range sentinels {
+			if got := errors.Is(err, s); got != (s == tc.kind) {
+				t.Errorf("status %d: errors.Is(%v) = %v", tc.status, s, got)
+			}
+		}
+		if err.HTTPStatusCode != tc.status || err.Message != "msg" {
+			t.Errorf("status %d: got %+v", tc.status, err)
+		}
 	}
 }
 
-func TestComputeDelayFullJitterBoundsAndClamp(t *testing.T) {
-	p := defaultRetryPolicy()
-	lo, hi := time.Hour, time.Duration(0)
-	for i := 0; i < 2000; i++ {
-		d := p.computeDelay(0, 0, false)
-		if d < 0 || d > 500*time.Millisecond {
-			t.Fatalf("attempt-0 delay %v out of [0,500ms]", d)
-		}
-		if d < lo {
-			lo = d
-		}
-		if d > hi {
-			hi = d
+func TestErrorMessage(t *testing.T) {
+	cases := map[string]string{
+		`{"message":"Bad request","detail":"Value for 'target_lang' not supported."}`: "Bad request: Value for 'target_lang' not supported.",
+		`{"detail":"only detail"}`: "only detail",
+		`plain text body`:          "plain text body",
+		``:                         "Bad Request",
+		`{}`:                       "Bad Request",
+	}
+	for body, want := range cases {
+		if got := errorMessage(400, []byte(body)); got != want {
+			t.Errorf("errorMessage(%q) = %q, want %q", body, got, want)
 		}
 	}
-	if lo >= hi {
-		t.Errorf("full jitter should vary: lo=%v hi=%v", lo, hi)
-	}
-	// attempt 6: 500·2^6 = 32000ms, clamped to the 30s per-delay cap.
-	if d := p.computeDelay(6, 0, false); d > 30*time.Second {
-		t.Errorf("attempt-6 delay %v exceeds 30s cap", d)
+	long := `{"message":"` + strings.Repeat("ä", maxErrorMessage+10) + `"}`
+	if got := []rune(errorMessage(400, []byte(long))); len(got) != maxErrorMessage {
+		t.Errorf("message length = %d runes, want %d", len(got), maxErrorMessage)
 	}
 }
 
-func TestParseRetryAfter(t *testing.T) {
-	now := time.Unix(1_700_000_000, 0)
-	if d, ok := parseRetryAfter("5", now); !ok || d != 5*time.Second {
-		t.Errorf(`parseRetryAfter("5") = %v,%v`, d, ok)
-	}
-	if d, ok := parseRetryAfter("  7 ", now); !ok || d != 7*time.Second {
-		t.Errorf(`parseRetryAfter("  7 ") = %v,%v`, d, ok)
-	}
-	if _, ok := parseRetryAfter("-5", now); ok {
-		t.Error("negative seconds must be treated as absent")
-	}
-	// Huge value must not overflow into a negative/zero delay.
-	if d, ok := parseRetryAfter("99999999999999999999", now); !ok || d <= 0 {
-		t.Errorf("huge Retry-After must be bounded positive, got %v,%v", d, ok)
-	}
-	date := now.Add(60 * time.Second).UTC().Format(http.TimeFormat)
-	if d, ok := parseRetryAfter(date, now); !ok || d < 59*time.Second || d > 61*time.Second {
-		t.Errorf("HTTP-date Retry-After = %v,%v", d, ok)
-	}
-	// A past date is treated as absent.
-	past := now.Add(-60 * time.Second).UTC().Format(http.TimeFormat)
-	if _, ok := parseRetryAfter(past, now); ok {
-		t.Error("past HTTP-date must be treated as absent")
+func TestEncodeQuerySpaceAsPercent20(t *testing.T) {
+	got := encodeQuery(url.Values{"a": {"x y+z"}, "b": {"1"}})
+	if got != "a=x%20y%2Bz&b=1" {
+		t.Errorf("encodeQuery = %q", got)
 	}
 }
 
-func TestValidateBaseURL(t *testing.T) {
-	ok := []string{"https://api.deepl.com", "https://api-free.deepl.com", "http://localhost:8080", "http://127.0.0.1:3000", "http://[::1]:9000"}
-	for _, u := range ok {
-		if err := validateBaseURL(u); err != nil {
-			t.Errorf("validateBaseURL(%q) = %v, want nil", u, err)
+func TestEncodeJSONBodyMergesExtras(t *testing.T) {
+	body := struct {
+		Text   []string `json:"text"`
+		Target string   `json:"target_lang"`
+	}{[]string{"Hi"}, "DE"}
+	b, err := encodeJSONBody(body, map[string]any{"target_lang": "FR", "new": nil, "flag": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	_ = json.Unmarshal(b, &got)
+	want := map[string]any{"text": []any{"Hi"}, "target_lang": "FR", "new": nil, "flag": true}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("body = %s", b)
+	}
+}
+
+func TestMergeFormFields(t *testing.T) {
+	fields := []formField{{"target_lang", "DE"}, {"formality", "more"}}
+	got := mergeFormFields(fields, map[string]any{"formality": nil, "target_lang": "FR", "flag": false, "n": 3})
+	want := []formField{{"flag", "false"}, {"n", "3"}, {"target_lang", "FR"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("fields = %v, want %v", got, want)
+	}
+}
+
+func TestUserAgent(t *testing.T) {
+	goVersion := strings.TrimPrefix(runtime.Version(), "go")
+	cases := []struct {
+		platform  bool
+		app, ver  string
+		wantRegex string
+	}{
+		{true, "", "", `^deepl-go/` + Version + ` \(` + runtime.GOOS + `\) go/` + regexp.QuoteMeta(goVersion) + `$`},
+		{false, "", "", `^deepl-go/` + Version + `$`},
+		{true, "my-app", "1.2.0", `^deepl-go/` + Version + ` \(` + runtime.GOOS + `\) go/\S+ my-app/1\.2\.0$`},
+		{false, "my-app", "1.2.0", `^deepl-go/` + Version + ` my-app/1\.2\.0$`},
+	}
+	for _, tc := range cases {
+		if got := userAgent(tc.platform, tc.app, tc.ver); !regexp.MustCompile(tc.wantRegex).MatchString(got) {
+			t.Errorf("userAgent(%v, %q, %q) = %q", tc.platform, tc.app, tc.ver, got)
 		}
 	}
-	bad := []string{"http://api.example.com", "http://10.0.0.1", "ftp://x", "https://"}
-	for _, u := range bad {
-		err := validateBaseURL(u)
-		var ce *ConfigError
-		if !errors.As(err, &ce) {
-			t.Errorf("validateBaseURL(%q) = %v, want *ConfigError", u, err)
+}
+
+func TestDefaultServerURL(t *testing.T) {
+	cases := map[string]string{"key:fx": freeServerURL, " key:fx\n": freeServerURL, "key": proServerURL}
+	for key, want := range cases {
+		c, err := New(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.serverURL != want {
+			t.Errorf("key %q → %q, want %q", key, c.serverURL, want)
 		}
 	}
 }
@@ -150,75 +152,5 @@ func TestValidateMultipartFilename(t *testing.T) {
 		if err := validateMultipartFilename(name); err == nil {
 			t.Errorf("validateMultipartFilename(%q) = nil, want error", name)
 		}
-	}
-}
-
-func TestDefaultUserAgent(t *testing.T) {
-	ua := defaultUserAgent(true)
-	if !strings.HasPrefix(ua, "deepl-go/"+Version) {
-		t.Errorf("user agent %q missing version prefix", ua)
-	}
-	if !strings.Contains(ua, "(") {
-		t.Errorf("user agent %q should include platform info", ua)
-	}
-	if strings.Contains(defaultUserAgent(false), "(") {
-		t.Error("send-platform-info=false should drop the platform suffix")
-	}
-}
-
-func TestFreeProDetection(t *testing.T) {
-	free, err := New("key:fx")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if free.baseURL != freeAPIURL {
-		t.Errorf("free key → %q, want %q", free.baseURL, freeAPIURL)
-	}
-	pro, err := New("key")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if pro.baseURL != proAPIURL {
-		t.Errorf("pro key → %q, want %q", pro.baseURL, proAPIURL)
-	}
-}
-
-func TestNewRejectsRemoteHTTPBaseURL(t *testing.T) {
-	_, err := New("key:fx", WithBaseURL("http://api.example.com"))
-	var ce *ConfigError
-	if !errors.As(err, &ce) {
-		t.Errorf("remote http base URL → %v, want *ConfigError", err)
-	}
-}
-
-func TestReadBytesCappedRejectsOversized(t *testing.T) {
-	// A body larger than the cap is rejected as a DecodeError, not buffered whole.
-	r := strings.NewReader(strings.Repeat("x", 100))
-	if _, err := readBytesCapped(r, 10); !errors.As(err, new(*DecodeError)) {
-		t.Errorf("oversized body → %v, want *DecodeError", err)
-	}
-	// A body within the cap reads fine.
-	if b, err := readBytesCapped(strings.NewReader("hello"), 10); err != nil || string(b) != "hello" {
-		t.Errorf("under-cap read = %q, %v", b, err)
-	}
-}
-
-func TestUnknownEnumDecodeFailsClosed(t *testing.T) {
-	// A response enum outside the known set must error, not silently zero-value.
-	var m ModelType
-	if err := m.UnmarshalJSON([]byte(`"bogus_model"`)); err == nil {
-		t.Error("unknown ModelType must fail closed")
-	}
-	var d DocStatus
-	if err := d.UnmarshalJSON([]byte(`"bogus_status"`)); err == nil {
-		t.Error("unknown DocStatus must fail closed")
-	}
-	var f EntriesFormat
-	if err := f.UnmarshalJSON([]byte(`"xml"`)); err == nil {
-		t.Error("unknown EntriesFormat must fail closed")
-	}
-	// A known value still decodes.
-	if err := m.UnmarshalJSON([]byte(`"quality_optimized"`)); err != nil || m != ModelQualityOptimized {
-		t.Errorf("known ModelType failed: %v", err)
 	}
 }

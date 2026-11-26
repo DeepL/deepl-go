@@ -36,7 +36,7 @@ func WithTone(t Tone) RephraseOption {
 }
 
 // RephraseText improves texts in place ("write"/rephrase). WritingStyle and Tone
-// are mutually exclusive; supplying both returns a [*ConfigError] without making
+// are mutually exclusive; supplying both returns an [*ArgumentError] without making
 // a request. It is retried on 429/5xx (rephrasing is idempotent).
 func (c *Client) RephraseText(ctx context.Context, texts []string, opts ...RephraseOption) ([]WriteResult, error) {
 	req := rephraseRequest{Text: texts}
@@ -44,10 +44,10 @@ func (c *Client) RephraseText(ctx context.Context, texts []string, opts ...Rephr
 		opt(&req)
 	}
 	if req.WritingStyle != nil && req.Tone != nil {
-		return nil, newConfigError("writing_style and tone are mutually exclusive; set at most one")
+		return nil, newArgumentError("writing_style and tone are mutually exclusive; set at most one")
 	}
 	var resp rephraseResponse
-	if err := c.sendJSON(ctx, http.MethodPost, "/v2/write/rephrase", req, &resp); err != nil {
+	if err := c.sendJSON(ctx, http.MethodPost, "/v2/write/rephrase", req, nil, false, &resp); err != nil {
 		return nil, err
 	}
 	return resp.Improvements, nil

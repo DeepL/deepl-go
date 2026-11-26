@@ -62,8 +62,8 @@ jobs:
           GOTOOLCHAIN: local
         run: go build .
 
-  # Live tests run only when the DEEPL_API_KEY secret is present; they skip
-  # cleanly otherwise. Kept in a separate job from the hermetic lane.
+  # Real-API tests run only when the DEEPL_API_KEY secret is present (passed as
+  # DEEPL_AUTH_KEY); they skip cleanly otherwise. Kept apart from the offline lane.
   live:
     runs-on: ubuntu-latest
     if: ${{ github.event_name == 'push' }}
@@ -74,5 +74,5 @@ jobs:
           go-version: stable
       - name: live smoke test
         env:
-          DEEPL_API_KEY: ${{ secrets.DEEPL_API_KEY }}
+          DEEPL_AUTH_KEY: ${{ secrets.DEEPL_API_KEY }}
         run: go test -run TestLive -v ./...

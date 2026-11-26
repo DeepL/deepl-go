@@ -3,17 +3,26 @@ package deepl
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
+	"mime/multipart"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
-// Body-size guards against a hostile, MITM'd, or buggy server.
+// Size caps against a hostile, MITM'd, or buggy server.
 const (
 	// maxJSONBody caps a success (JSON) response buffered before decoding.
 	maxJSONBody = 10 * 1024 * 1024
@@ -21,217 +30,394 @@ const (
 	maxErrorBodyRead = 8 * 1024
 )
 
-// validateBaseURL rejects a base URL that would send the auth key in cleartext.
-// https to any host is allowed; plain http is allowed only to a loopback host
-// (localhost / 127.0.0.0/8 / ::1), the local-testing path. Anything else is a
-// configuration error — unconditionally, never a warning.
-func validateBaseURL(raw string) error {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil {
-		return newConfigError("invalid base URL: " + err.Error())
+// apiRequest describes one DeepL API call; execute sends it once per attempt.
+type apiRequest struct {
+	method      string
+	path        string // escaped path, see escapePath
+	query       url.Values
+	body        []byte
+	contentType string
+	// create marks the methods tagged as creates (B4): retried only on 429 and on
+	// failures before the first request byte was written.
+	create bool
+}
+
+// response is a successful (2xx) answer. For buffered calls body holds the
+// whole response; for streamed calls stream is open and must be closed.
+type response struct {
+	status int
+	body   []byte
+	stream io.ReadCloser
+}
+
+// execute sends r with the B4 retry policy and the B5 per-attempt timeout. With
+// stream set, the attempt timer stops once the headers arrive, so it never cuts
+// the caller's body copy; the returned stream must be closed.
+func (c *Client) execute(ctx context.Context, r apiRequest, stream bool) (*response, error) {
+	fullURL := c.serverURL + r.path
+	if len(r.query) > 0 {
+		fullURL += "?" + encodeQuery(r.query)
 	}
-	switch u.Scheme {
-	case "https":
-		if u.Host == "" {
-			return newConfigError("base URL has no host")
+	bo := newBackoff(c.backoffInitial, c.jitter)
+	for attempt := 0; ; attempt++ {
+		last := attempt >= c.maxRetries
+		wait := bo.current()
+		deadline := time.Now().Add(wait)
+		resp, err := c.attempt(ctx, r, fullURL, max(c.timeout, wait), stream)
+		if err == nil {
+			return resp, nil
 		}
-		return nil
-	case "http":
-		host := u.Hostname()
-		if host == "localhost" {
-			return nil
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
 		}
-		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
-			return nil
+		var ae *attemptError
+		if !errors.As(err, &ae) {
+			return nil, err
 		}
-		return newConfigError("refusing a plain-http base URL to a non-loopback host (" +
-			host + "): the auth key would be sent in cleartext — use https")
-	default:
-		return newConfigError("base URL must use the https scheme (or http to a loopback host for testing)")
+		if last || !ae.retry {
+			return nil, ae.err
+		}
+		if err := c.sleep(ctx, time.Until(deadline)); err != nil {
+			return nil, err
+		}
+		bo.advance()
 	}
 }
 
-// validateMultipartFilename rejects characters that could break out of the
-// Content-Disposition header (CR/LF/NUL/double-quote) before they reach it — the
-// SDK does not assume the HTTP library escapes them.
-func validateMultipartFilename(name string) error {
-	if name == "" {
-		return newConfigError("document filename must not be empty")
+// attemptError carries the final error of an attempt plus whether execute may
+// try again (which differs from ShouldRetry for creates).
+type attemptError struct {
+	err   *Error
+	retry bool
+}
+
+func (e *attemptError) Error() string { return e.err.Error() }
+func (e *attemptError) Unwrap() error { return e.err }
+
+func (c *Client) attempt(ctx context.Context, r apiRequest, fullURL string, timeout time.Duration, stream bool) (*response, error) {
+	actx, cancel := context.WithCancel(ctx)
+	var timedOut atomic.Bool
+	timer := time.AfterFunc(timeout, func() {
+		timedOut.Store(true)
+		cancel()
+	})
+	release := func() {
+		timer.Stop()
+		cancel()
 	}
-	if strings.ContainsAny(name, "\r\n\x00\"") {
-		return newConfigError("document filename contains an illegal character (CR, LF, NUL, or double-quote)")
+
+	var wrote, handshakeFailed atomic.Bool
+	trace := &httptrace.ClientTrace{
+		WroteHeaders: func() { wrote.Store(true) },
+		TLSHandshakeDone: func(_ tls.ConnectionState, err error) {
+			if err != nil {
+				handshakeFailed.Store(true)
+			}
+		},
+	}
+	var body io.Reader
+	if r.body != nil {
+		body = bytes.NewReader(r.body) // also sets req.GetBody for transport-level re-sends
+	}
+	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(actx, trace), r.method, fullURL, body)
+	if err != nil {
+		release()
+		return nil, newArgumentError("cannot build request: " + err.Error())
+	}
+	c.setHeaders(req, r.contentType)
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		release()
+		return nil, c.transportError(err, r.create, wrote.Load(), handshakeFailed.Load(), timedOut.Load())
+	}
+
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyRead))
+		_ = resp.Body.Close()
+		release()
+		retry := isRetryableStatus(resp.StatusCode)
+		if r.create {
+			retry = resp.StatusCode == http.StatusTooManyRequests
+		}
+		return nil, &attemptError{err: statusError(resp.StatusCode, b, retry), retry: retry}
+	}
+
+	if stream {
+		timer.Stop()
+		return &response{status: resp.StatusCode, stream: &cancelOnClose{ReadCloser: resp.Body, cancel: cancel}}, nil
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxJSONBody+1))
+	_ = resp.Body.Close()
+	release()
+	if err != nil {
+		// A body cut off mid-read: the request was processed, so creates stop here,
+		// but a retry could still succeed (B4).
+		msg := "response body cut off: " + err.Error()
+		if timedOut.Load() {
+			msg = "request timed out while reading the response"
+		}
+		return nil, &attemptError{err: connectionError(msg, true, stripURL(err)), retry: !r.create}
+	}
+	if len(b) > maxJSONBody {
+		return nil, decodeError(resp.StatusCode, "response body exceeded the maximum of "+strconv.Itoa(maxJSONBody)+" bytes")
+	}
+	return &response{status: resp.StatusCode, body: b}, nil
+}
+
+// transportError classifies a failure without an HTTP response (B4, B7).
+func (c *Client) transportError(err error, create, wrote, handshakeFailed, timedOut bool) error {
+	cause := stripURL(err)
+	var pe *proxyConnectError
+	if errors.As(err, &pe) {
+		e := connectionError(pe.Error(), false, cause)
+		return &attemptError{err: e}
+	}
+	if !isTimeout(err, timedOut) && (handshakeFailed || isTLSError(err)) {
+		e := connectionError("TLS error: "+cause.Error(), false, cause)
+		return &attemptError{err: e}
+	}
+	retry := !create || !wrote
+	msg := cause.Error()
+	if timedOut {
+		msg = "request timed out"
+	}
+	return &attemptError{err: connectionError(msg, retry, cause), retry: retry}
+}
+
+// isTimeout reports a timeout; during the TLS handshake it counts as a connect
+// timeout and is retried (B4).
+func isTimeout(err error, timedOut bool) bool {
+	var ne net.Error
+	return timedOut || errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout())
+}
+
+// isTLSError reports certificate and TLS protocol failures, which are never
+// retried. Failures during the handshake are caught by the handshake trace; this
+// covers errors that carry their TLS type, and an HTTP answer on an HTTPS URL.
+func isTLSError(err error) bool {
+	var (
+		certErr    *tls.CertificateVerificationError
+		authErr    x509.UnknownAuthorityError
+		hostErr    x509.HostnameError
+		invalidErr x509.CertificateInvalidError
+		recordErr  tls.RecordHeaderError
+		alertErr   tls.AlertError
+	)
+	return errors.Is(err, http.ErrSchemeMismatch) || errors.As(err, &certErr) || errors.As(err, &authErr) || errors.As(err, &hostErr) ||
+		errors.As(err, &invalidErr) || errors.As(err, &recordErr) || errors.As(err, &alertErr)
+}
+
+// proxyConnectError is a proxy's non-2xx answer to CONNECT, 407 included. Never
+// retried (B4).
+type proxyConnectError struct {
+	status string
+}
+
+func (e *proxyConnectError) Error() string { return "proxy refused CONNECT: " + e.status }
+
+func onProxyConnectResponse(_ context.Context, _ *url.URL, _ *http.Request, resp *http.Response) error {
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return &proxyConnectError{status: resp.Status}
 	}
 	return nil
 }
 
-// readBytesCapped buffers up to max bytes, returning a DecodeError if the body
-// is larger — so an oversized body is rejected, not fully allocated.
-func readBytesCapped(r io.Reader, max int) ([]byte, error) {
-	b, err := io.ReadAll(io.LimitReader(r, int64(max)+1))
-	if err != nil {
-		return nil, newNetworkError(err)
+// stripURL drops the *url.Error wrapper: its URL may carry a document id.
+func stripURL(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return ue.Err
 	}
-	if len(b) > max {
-		return nil, newDecodeError("response body exceeded the maximum of " + strconv.Itoa(max) + " bytes")
-	}
-	return b, nil
+	return err
 }
 
-// readErrorBody is a best-effort read of up to max bytes of an error body. A
-// read failure yields what was collected rather than masking the original status.
-func readErrorBody(r io.Reader, max int) string {
-	b, _ := io.ReadAll(io.LimitReader(r, int64(max)))
+// cancelOnClose ends the attempt's context when the caller closes the stream.
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+	once   sync.Once
+}
+
+func (c *cancelOnClose) Close() error {
+	err := c.ReadCloser.Close()
+	c.once.Do(c.cancel)
+	return err
+}
+
+// setHeaders applies B2/B3: the SDK's Authorization and User-Agent, then the
+// caller's headers (which win), then the headers describing the body.
+func (c *Client) setHeaders(req *http.Request, contentType string) {
+	req.Header.Set("Authorization", c.authKey.headerValue())
+	req.Header.Set("User-Agent", c.userAgent)
+	for k, v := range c.headers {
+		switch http.CanonicalHeaderKey(k) {
+		case "Content-Type", "Content-Length", "Transfer-Encoding", "Host":
+			continue
+		}
+		req.Header.Set(k, v)
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+}
+
+// escapePath escapes one path segment (B10).
+func escapePath(id string) string { return url.PathEscape(id) }
+
+// encodeQuery encodes a query with a space as %20, never '+' (B10). Encode
+// already turns a literal '+' into %2B.
+func encodeQuery(q url.Values) string {
+	return strings.ReplaceAll(q.Encode(), "+", "%20")
+}
+
+// encodeJSONBody marshals body and merges extra over its top-level keys (B9): an
+// extra key replaces the SDK's field, and a nil value is sent as null.
+func encodeJSONBody(body any, extra map[string]any) ([]byte, error) {
+	b, err := json.Marshal(body)
+	if err != nil || len(extra) == 0 {
+		return b, err
+	}
+	fields := map[string]json.RawMessage{}
+	if err := json.Unmarshal(b, &fields); err != nil {
+		return nil, err
+	}
+	for k, v := range extra {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return nil, err
+		}
+		fields[k] = raw
+	}
+	return json.Marshal(fields)
+}
+
+// formField is one field of a form or multipart body.
+type formField struct {
+	name  string
+	value string
+}
+
+// mergeFormFields applies extra to fields (B9): an extra key replaces the SDK's
+// field, and a nil value removes it. New keys are appended in sorted order.
+func mergeFormFields(fields []formField, extra map[string]any) []formField {
+	if len(extra) == 0 {
+		return fields
+	}
+	out := make([]formField, 0, len(fields)+len(extra))
+	for _, f := range fields {
+		if _, ok := extra[f.name]; !ok {
+			out = append(out, f)
+		}
+	}
+	keys := make([]string, 0, len(extra))
+	for k := range extra {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if extra[k] != nil {
+			out = append(out, formField{name: k, value: formValue(extra[k])})
+		}
+	}
+	return out
+}
+
+// formValue renders an extra value for a form body: strings as-is, booleans as
+// true/false, anything else as JSON.
+func formValue(v any) string {
+	switch v := v.(type) {
+	case string:
+		return v
+	case bool:
+		return strconv.FormatBool(v)
+	case fmt.Stringer:
+		return v.String()
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Sprint(v)
+	}
 	return string(b)
 }
 
-// drainAndClose drains and closes a response body so the connection can be
-// reused before a retry.
-func drainAndClose(resp *http.Response) {
-	if resp == nil || resp.Body == nil {
-		return
-	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrorBodyRead))
-	_ = resp.Body.Close()
+// multipartFile is the file part of a multipart body.
+type multipartFile struct {
+	field    string
+	filename string
+	content  io.Reader
+	maxBytes int64
 }
 
-// execute runs build() and returns the first successful response, applying the
-// retry policy when retryable is true. When retryable is false the request is
-// attempted exactly once (for non-idempotent calls like document upload and
-// create-POSTs, where a retried, already-committed request would duplicate a
-// billed/created resource). The caller owns closing the returned response body.
-func (c *Client) execute(ctx context.Context, build func() (*http.Request, error), retryable bool) (*http.Response, error) {
-	var lastErr error
-	for attempt := 0; attempt < c.policy.maxAttempts; attempt++ {
-		req, err := build()
-		if err != nil {
-			return nil, err
-		}
-		resp, err := c.httpClient.Do(req)
-		if err != nil {
-			lastErr = newNetworkError(err)
-			if !retryable || attempt == c.policy.maxAttempts-1 {
-				return nil, lastErr
-			}
-			if serr := c.sleep(ctx, c.policy.computeDelay(attempt, 0, false)); serr != nil {
-				return nil, serr
-			}
-			continue
-		}
-		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-			return resp, nil
-		}
-		if !retryable || !isRetryable(resp.StatusCode) || attempt == c.policy.maxAttempts-1 {
-			body := readErrorBody(resp.Body, maxErrorBodyRead)
-			_ = resp.Body.Close()
-			return nil, mapStatus(resp.StatusCode, body)
-		}
-		delay, has := retryAfterFromResponse(resp, c.now())
-		d := c.policy.computeDelay(attempt, delay, has)
-		drainAndClose(resp)
-		if serr := c.sleep(ctx, d); serr != nil {
-			return nil, serr
+// encodeMultipart buffers a multipart body, so a retry can re-send it. The file
+// part is bounded by maxBytes.
+func encodeMultipart(fields []formField, file multipartFile) ([]byte, string, error) {
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for _, f := range fields {
+		if err := mw.WriteField(f.name, f.value); err != nil {
+			return nil, "", err
 		}
 	}
-	return nil, lastErr
-}
-
-// newRequest builds an authenticated request with the standard headers.
-func (c *Client) newRequest(ctx context.Context, method, fullURL string, body io.Reader) (*http.Request, error) {
-	req, err := http.NewRequestWithContext(ctx, method, fullURL, body)
+	part, err := mw.CreateFormFile(file.field, file.filename)
 	if err != nil {
-		return nil, newConfigError(err.Error())
+		return nil, "", err
 	}
-	req.Header.Set("Authorization", c.authKey.headerValue())
-	req.Header.Set("User-Agent", c.userAgent)
-	return req, nil
+	n, err := io.CopyN(part, file.content, file.maxBytes+1)
+	if err != nil && err != io.EOF {
+		return nil, "", err
+	}
+	if n > file.maxBytes {
+		return nil, "", newArgumentError("file exceeds the upload size limit of " + strconv.FormatInt(file.maxBytes, 10) + " bytes")
+	}
+	if err := mw.Close(); err != nil {
+		return nil, "", err
+	}
+	return buf.Bytes(), mw.FormDataContentType(), nil
 }
 
-// getJSON issues an authenticated GET through the retry core and decodes the
-// JSON body into out. Reads are idempotent, so 429/5xx is retried.
-func (c *Client) getJSON(ctx context.Context, path string, query url.Values, out any) error {
-	fullURL := c.baseURL + path
-	if len(query) > 0 {
-		fullURL += "?" + query.Encode()
+// validateMultipartFilename rejects characters that could break out of the
+// Content-Disposition header (CR/LF/NUL/double-quote).
+func validateMultipartFilename(name string) error {
+	if name == "" {
+		return newArgumentError("filename must not be empty")
 	}
-	resp, err := c.execute(ctx, func() (*http.Request, error) {
-		return c.newRequest(ctx, http.MethodGet, fullURL, nil)
-	}, true)
-	if err != nil {
-		return err
+	if strings.ContainsAny(name, "\r\n\x00\"") {
+		return newArgumentError("filename contains an illegal character (CR, LF, NUL, or double-quote)")
 	}
-	return decodeJSON(resp, out)
+	return nil
 }
 
-// sendJSON sends an authenticated request with a JSON body through the retry
-// core and decodes the JSON response. Routed here only for idempotent mutations
-// (rename/replace/delete by stable ID), where retrying on 429/5xx is safe.
-func (c *Client) sendJSON(ctx context.Context, method, path string, body, out any) error {
-	return c.sendJSONImpl(ctx, method, path, body, out, true)
-}
-
-// sendJSONOnce sends an authenticated JSON request with a single attempt — no
-// retry — for non-idempotent create POSTs (server-assigned IDs). Retrying after
-// a committed-but-5xx response would duplicate the resource.
-func (c *Client) sendJSONOnce(ctx context.Context, method, path string, body, out any) error {
-	return c.sendJSONImpl(ctx, method, path, body, out, false)
-}
-
-func (c *Client) sendJSONImpl(ctx context.Context, method, path string, body, out any, retryable bool) error {
-	payload, err := json.Marshal(body)
-	if err != nil {
-		return newConfigError("failed to encode request body: " + err.Error())
-	}
-	fullURL := c.baseURL + path
-	resp, err := c.execute(ctx, func() (*http.Request, error) {
-		req, err := c.newRequest(ctx, method, fullURL, bytes.NewReader(payload))
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("Content-Type", "application/json")
-		return req, nil
-	}, retryable)
+// doJSON sends r (buffered) and decodes a JSON response into out; out may be nil.
+func (c *Client) doJSON(ctx context.Context, r apiRequest, out any) error {
+	resp, err := c.execute(ctx, r, false)
 	if err != nil {
 		return err
 	}
 	if out == nil {
-		drainAndClose(resp)
 		return nil
 	}
-	return decodeJSON(resp, out)
-}
-
-// sendNoContent issues a request that returns no body (a 204), discarding the
-// response. Routed through the retry core (callers are idempotent).
-func (c *Client) sendNoContent(ctx context.Context, method, path string, query url.Values) error {
-	fullURL := c.baseURL + path
-	if len(query) > 0 {
-		fullURL += "?" + query.Encode()
-	}
-	resp, err := c.execute(ctx, func() (*http.Request, error) {
-		return c.newRequest(ctx, method, fullURL, nil)
-	}, true)
-	if err != nil {
-		return err
-	}
-	drainAndClose(resp)
-	return nil
-}
-
-// decodeJSON buffers a success body (bounded by maxJSONBody) and unmarshals it,
-// mapping any parse failure (malformed JSON, unknown enum, negative unsigned) to
-// a DecodeError — distinct from a transport NetworkError.
-func decodeJSON(resp *http.Response, out any) error {
-	defer drainAndClose(resp)
-	b, err := readBytesCapped(resp.Body, maxJSONBody)
-	if err != nil {
-		return err
-	}
-	if err := json.Unmarshal(b, out); err != nil {
-		return newDecodeError(err.Error())
+	if err := json.Unmarshal(resp.body, out); err != nil {
+		return decodeError(resp.status, err.Error())
 	}
 	return nil
 }
 
-// now returns the current time through the client's clock seam (overridable in
-// tests for deterministic Retry-After HTTP-date handling).
-func (c *Client) now() time.Time { return c.clock() }
+func (c *Client) get(ctx context.Context, path string, query url.Values, out any) error {
+	return c.doJSON(ctx, apiRequest{method: http.MethodGet, path: path, query: query}, out)
+}
+
+func (c *Client) del(ctx context.Context, path string, query url.Values) error {
+	return c.doJSON(ctx, apiRequest{method: http.MethodDelete, path: path, query: query}, nil)
+}
+
+// sendJSON sends body as JSON (with extra merged, B9) and decodes the response.
+func (c *Client) sendJSON(ctx context.Context, method, path string, body any, extra map[string]any, create bool, out any) error {
+	payload, err := encodeJSONBody(body, extra)
+	if err != nil {
+		return newArgumentError("cannot encode request body: " + err.Error())
+	}
+	return c.doJSON(ctx, apiRequest{
+		method: method, path: path, body: payload, contentType: "application/json", create: create,
+	}, out)
+}

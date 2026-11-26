@@ -3,7 +3,7 @@
 // Run it with the key exported in the environment (not inline, which would
 // expose it via the process environment on shared hosts):
 //
-//	export DEEPL_API_KEY=your-key:fx
+//	export DEEPL_AUTH_KEY=your-key:fx
 //	go run ./examples/translate
 package main
 
@@ -17,9 +17,9 @@ import (
 )
 
 func main() {
-	key := os.Getenv("DEEPL_API_KEY")
+	key := os.Getenv("DEEPL_AUTH_KEY")
 	if key == "" {
-		log.Fatal("set DEEPL_API_KEY in the environment")
+		log.Fatal("set DEEPL_AUTH_KEY in the environment")
 	}
 
 	client, err := deepl.New(key)
