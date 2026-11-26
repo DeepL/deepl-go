@@ -282,7 +282,7 @@ func (c *Client) TranslateDocumentWaitUntilDone(ctx context.Context, handle Docu
 			if st.ErrorMessage != nil && *st.ErrorMessage != "" {
 				msg = *st.ErrorMessage
 			}
-			return DocumentStatus{}, &Error{Message: "document translation failed: " + msg}
+			return DocumentStatus{}, &Error{Message: "status error: " + msg}
 		}
 		if st.Done() {
 			return st, nil

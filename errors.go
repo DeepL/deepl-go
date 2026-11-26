@@ -106,7 +106,9 @@ func (e *DocumentTranslationError) Error() string {
 func (e *DocumentTranslationError) Unwrap() error { return e.err }
 
 func newDocumentTranslationError(handle *DocumentHandle, cause error) *DocumentTranslationError {
-	e := &DocumentTranslationError{Handle: handle, Message: cause.Error(), err: cause}
+	// The cause's own "deepl: " prefix would repeat the one of Error().
+	msg := strings.TrimPrefix(strings.TrimPrefix(cause.Error(), "deepl: "), "error: ")
+	e := &DocumentTranslationError{Handle: handle, Message: msg, err: cause}
 	var de *Error
 	if errors.As(cause, &de) {
 		e.HTTPStatusCode = de.HTTPStatusCode

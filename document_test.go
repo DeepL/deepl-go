@@ -809,3 +809,16 @@ func TestTranslateDocumentUploadFilenameWithQuotes(t *testing.T) {
 		t.Errorf("got %v, want *ArgumentError for CR/LF", err)
 	}
 }
+
+func TestDocumentTranslationErrorMessageOnce(t *testing.T) {
+	d := &documentServer{docBody: `{"document_id":"doc-1","status":"error","error_message":"bad file"}`}
+	out := filepath.Join(t.TempDir(), "out.txt")
+	_, err := clientFor(t, d.start(t)).TranslateDocument(context.Background(), writeInput(t, "Hello"), out, "", "DE", nil)
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	msg := err.Error()
+	if strings.Count(msg, "deepl:") != 1 || strings.Count(msg, "document translation failed") != 1 || !strings.Contains(msg, "bad file") {
+		t.Errorf("message = %q, want each prefix once", msg)
+	}
+}
