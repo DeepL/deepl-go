@@ -132,8 +132,9 @@ func WithAppInfo(appName, appVersion string) Option {
 	}
 }
 
-// WithHTTPClient supplies the [*http.Client] used for requests. [WithProxy] and
-// [WithInsecureSkipVerify] do not apply to it; retries and [WithTimeout] still do.
+// WithHTTPClient supplies the [*http.Client] used for requests. Retries and
+// [WithTimeout] still apply; [WithInsecureSkipVerify] and the SDK's proxy handling
+// do not ([WithProxy] is only validated).
 func WithHTTPClient(hc *http.Client) Option {
 	return func(c *clientConfig) error {
 		if hc == nil {
@@ -216,17 +217,21 @@ func parseAbsoluteURL(raw, what string) (*url.URL, error) {
 }
 
 func buildHTTPClient(cfg *clientConfig) (*http.Client, error) {
+	var proxyURL *url.URL
+	if cfg.proxy != "" {
+		u, err := parseAbsoluteURL(cfg.proxy, "proxy URL")
+		if err != nil {
+			return nil, err
+		}
+		proxyURL = u
+	}
 	if cfg.httpClient != nil {
 		return cfg.httpClient, nil
 	}
 	// Clone the default transport to keep its dial and TLS handshake timeouts.
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.OnProxyConnectResponse = onProxyConnectResponse
-	if cfg.proxy != "" {
-		proxyURL, err := parseAbsoluteURL(cfg.proxy, "proxy URL")
-		if err != nil {
-			return nil, err
-		}
+	if proxyURL != nil {
 		transport.Proxy = http.ProxyURL(proxyURL)
 	}
 	if cfg.insecureSkipVerify {

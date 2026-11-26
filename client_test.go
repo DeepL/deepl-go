@@ -340,3 +340,11 @@ func TestTLSHandshakeTimeoutRetried(t *testing.T) {
 		t.Errorf("connections = %d, want 2 (a handshake timeout is retried)", n)
 	}
 }
+
+func TestNewRejectsInvalidProxyWithHTTPClient(t *testing.T) {
+	_, err := deepl.New("k", deepl.WithHTTPClient(&http.Client{}), deepl.WithProxy("not a url"))
+	var ae *deepl.ArgumentError
+	if !errors.As(err, &ae) {
+		t.Fatalf("got %v, want *ArgumentError", err)
+	}
+}

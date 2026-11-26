@@ -200,8 +200,10 @@ client, err := deepl.New("your-key:fx",
 
 Additional options and limits of this SDK:
 
-- **`WithHTTPClient`**: use your own `*http.Client`. `WithProxy` and
-  `WithInsecureSkipVerify` do not apply to it; retries and `WithTimeout` do.
+- **`WithHTTPClient`**: use your own `*http.Client`. Retries and `WithTimeout`
+  apply to it; `WithInsecureSkipVerify` and the SDK's proxy handling do not:
+  `WithProxy` is only validated, and a proxy's non-2xx answer to `CONNECT` is
+  not recognised, so it is retried like any network failure.
 - **`WithInsecureSkipVerify(true)`**: disables TLS certificate verification, for
   testing only.
 - **Size limits**: JSON responses are read up to 10 MiB, document uploads up to
