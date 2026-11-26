@@ -3,6 +3,7 @@ package deepl
 import (
 	"encoding/json"
 	"fmt"
+	"time"
 )
 
 // Ptr returns a pointer to v, for optional *bool and *int option fields.
@@ -328,43 +329,74 @@ func (s DocumentStatus) OK() bool { return s.Status != DocumentStatusCodeError }
 // Done reports whether the translation succeeded (Status is done).
 func (s DocumentStatus) Done() bool { return s.Status == DocumentStatusCodeDone }
 
-// UsageDetail is consumption against a single limit (characters or documents).
+// UsageDetail is consumption against a single limit.
 type UsageDetail struct {
-	Count uint64
-	Limit uint64
+	Count int64
+	Limit int64
 }
 
-// LimitReached reports whether usage has reached or exceeded the limit. DeepL
-// sends no flag for this; it is derived, matching the official SDKs.
+// LimitReached reports whether usage has reached or exceeded the limit
+// (Count >= Limit). The API sends no flag for this; it is computed.
 func (d UsageDetail) LimitReached() bool { return d.Count >= d.Limit }
 
-// Usage is account usage for the current billing period, from GET /v2/usage.
-// Which subtypes are present depends on the account: Character is always
-// returned; Document and TeamDocument only for accounts that meter them.
-type Usage struct {
-	Character    *UsageDetail
-	Document     *UsageDetail
-	TeamDocument *UsageDetail
+// UsageProduct is the usage of one product in the current billing period.
+// Every field is optional in the API and nil when absent.
+type UsageProduct struct {
+	// ProductType is the product, e.g. "translate" or "write". Plain string:
+	// the API may add values.
+	ProductType *string `json:"product_type"`
+	// BillingUnit is the unit of the counts, e.g. "characters" or "minutes".
+	BillingUnit *string `json:"billing_unit"`
+	// APIKeyUnitCount is the units used by this API key.
+	APIKeyUnitCount *int64 `json:"api_key_unit_count"`
+	// AccountUnitCount is the units used by the whole account.
+	AccountUnitCount *int64 `json:"account_unit_count"`
 }
 
-// AnyLimitReached reports whether any present usage subtype has reached its limit.
-func (u Usage) AnyLimitReached() bool {
-	for _, d := range []*UsageDetail{u.Character, u.Document, u.TeamDocument} {
-		if d != nil && d.LimitReached() {
-			return true
-		}
-	}
-	return false
+// Usage is account usage for the current billing period, from GET /v2/usage.
+// The API's flat count/limit pairs are grouped into details. A detail is nil
+// when the account does not have it (the API sends only one of its count or
+// limit, or neither); the other fields are nil when absent.
+type Usage struct {
+	// Character is the account-wide character usage (translate and write).
+	Character *UsageDetail
+	// APIKeyCharacter is the character usage of this API key (translate and
+	// write).
+	APIKeyCharacter *UsageDetail
+	// SpeechToTextMinutes is the speech-to-text usage in minutes.
+	SpeechToTextMinutes *UsageDetail
+	// SpeechToSpeechMinutes is the speech-to-speech usage in minutes.
+	SpeechToSpeechMinutes *UsageDetail
+	// Products is the per-product usage; nil when absent.
+	Products []UsageProduct
+	// StartTime is the start of the current billing period; nil when absent
+	// or not an RFC 3339 time.
+	StartTime *time.Time
+	// EndTime is the end of the current billing period; nil when absent or
+	// not an RFC 3339 time.
+	EndTime *time.Time
+}
+
+// AnyCharacterLimitReached reports whether Character or APIKeyCharacter has
+// reached its limit. Absent details and the speech minutes are not considered.
+func (u Usage) AnyCharacterLimitReached() bool {
+	return (u.Character != nil && u.Character.LimitReached()) ||
+		(u.APIKeyCharacter != nil && u.APIKeyCharacter.LimitReached())
 }
 
 // usageWire is the flat wire shape of GET /v2/usage.
 type usageWire struct {
-	CharacterCount    *uint64 `json:"character_count"`
-	CharacterLimit    *uint64 `json:"character_limit"`
-	DocumentCount     *uint64 `json:"document_count"`
-	DocumentLimit     *uint64 `json:"document_limit"`
-	TeamDocumentCount *uint64 `json:"team_document_count"`
-	TeamDocumentLimit *uint64 `json:"team_document_limit"`
+	CharacterCount             *int64          `json:"character_count"`
+	CharacterLimit             *int64          `json:"character_limit"`
+	APIKeyCharacterCount       *int64          `json:"api_key_character_count"`
+	APIKeyCharacterLimit       *int64          `json:"api_key_character_limit"`
+	SpeechToTextMinutesCount   *int64          `json:"speech_to_text_minutes_count"`
+	SpeechToTextMinutesLimit   *int64          `json:"speech_to_text_minutes_limit"`
+	SpeechToSpeechMinutesCount *int64          `json:"speech_to_speech_minutes_count"`
+	SpeechToSpeechMinutesLimit *int64          `json:"speech_to_speech_minutes_limit"`
+	Products                   []UsageProduct  `json:"products"`
+	StartTime                  json.RawMessage `json:"start_time"`
+	EndTime                    json.RawMessage `json:"end_time"`
 }
 
 func (u *Usage) UnmarshalJSON(b []byte) error {
@@ -372,15 +404,35 @@ func (u *Usage) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(b, &w); err != nil {
 		return err
 	}
-	u.Character = usageDetail(w.CharacterCount, w.CharacterLimit)
-	u.Document = usageDetail(w.DocumentCount, w.DocumentLimit)
-	u.TeamDocument = usageDetail(w.TeamDocumentCount, w.TeamDocumentLimit)
+	*u = Usage{
+		Character:             usageDetail(w.CharacterCount, w.CharacterLimit),
+		APIKeyCharacter:       usageDetail(w.APIKeyCharacterCount, w.APIKeyCharacterLimit),
+		SpeechToTextMinutes:   usageDetail(w.SpeechToTextMinutesCount, w.SpeechToTextMinutesLimit),
+		SpeechToSpeechMinutes: usageDetail(w.SpeechToSpeechMinutesCount, w.SpeechToSpeechMinutesLimit),
+		Products:              w.Products,
+		StartTime:             optionalTime(w.StartTime),
+		EndTime:               optionalTime(w.EndTime),
+	}
 	return nil
 }
 
-func usageDetail(count, limit *uint64) *UsageDetail {
+func usageDetail(count, limit *int64) *UsageDetail {
 	if count == nil || limit == nil {
 		return nil
 	}
 	return &UsageDetail{Count: *count, Limit: *limit}
+}
+
+// optionalTime parses an RFC 3339 time tolerantly: a missing, null,
+// non-string or unparseable value reads as nil.
+func optionalTime(raw json.RawMessage) *time.Time {
+	var str string
+	if len(raw) == 0 || json.Unmarshal(raw, &str) != nil {
+		return nil
+	}
+	t, err := time.Parse(time.RFC3339Nano, str)
+	if err != nil {
+		return nil
+	}
+	return &t
 }
