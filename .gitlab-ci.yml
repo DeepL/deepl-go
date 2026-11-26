@@ -177,7 +177,8 @@ gitlab-advanced-sast:
     before_script:
         - ''
     variables:
-        SAST_EXCLUDED_PATHS: '$DEFAULT_SAST_EXCLUDED_PATHS'
+        # The CI cache restores GOPATH, GOCACHE and the lint cache into the checkout.
+        SAST_EXCLUDED_PATHS: '$DEFAULT_SAST_EXCLUDED_PATHS, .go, .gocache, .golangci-cache'
         GIT_STRATEGY: clone
 
 semgrep-sast:
@@ -187,7 +188,8 @@ semgrep-sast:
     before_script:
         - ''
     variables:
-        SAST_EXCLUDED_PATHS: '$DEFAULT_SAST_EXCLUDED_PATHS'
+        # The CI cache restores GOPATH, GOCACHE and the lint cache into the checkout.
+        SAST_EXCLUDED_PATHS: '$DEFAULT_SAST_EXCLUDED_PATHS, .go, .gocache, .golangci-cache'
         GIT_STRATEGY: clone
 
 # stage: build ----------------------
