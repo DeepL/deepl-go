@@ -94,3 +94,17 @@ func TestTranslateTextKeepsUnknownEnumValues(t *testing.T) {
 		t.Errorf("tag_handling_version = %v, want v9", out[0].TagHandlingVersion)
 	}
 }
+
+// TestTranslateTextParsing: absent optional fields read as nil, unknown fields
+// are ignored (B8).
+func TestTranslateTextParsing(t *testing.T) {
+	s := newStub(t, ok(`{"translations":[{"detected_source_language":"EN","text":"Hallo","future_field":{"x":1}}],"future_top":true}`))
+	out, err := s.client().TranslateText(context.Background(), []string{"Hello"}, "DE")
+	if err != nil {
+		t.Fatalf("unknown fields must be ignored: %v", err)
+	}
+	r := out[0]
+	if r.Text != "Hallo" || r.BilledCharacters != nil || r.ModelTypeUsed != nil || r.TagHandlingVersion != nil {
+		t.Fatalf("got %+v, want absent optional fields as nil", r)
+	}
+}

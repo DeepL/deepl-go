@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -96,6 +97,10 @@ func createCalls() map[string]func(*deepl.Client) error {
 			_, err := c.CreateStyleRule(ctx, "s", "en")
 			return err
 		},
+		"UploadDocument": func(c *deepl.Client) error {
+			_, err := c.UploadDocument(ctx, deepl.DocumentUpload{Filename: "a.txt", Content: strings.NewReader("hi"), TargetLang: "DE"})
+			return err
+		},
 		"AddCustomInstruction": func(c *deepl.Client) error {
 			_, err := c.AddCustomInstruction(ctx, "id", deepl.NewCustomInstruction{Label: "l", Prompt: "p"})
 			return err
@@ -130,20 +135,24 @@ func TestCreatesRetryOnlyOn429(t *testing.T) {
 // TestCreateRetriedBeforeRequestWritten fails the first dial: nothing was sent,
 // so a create is retried.
 func TestCreateRetriedBeforeRequestWritten(t *testing.T) {
-	s := newStub(t, ok(glossaryJSON))
-	var dials atomic.Int32
-	transport := &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-		if dials.Add(1) == 1 {
-			return nil, errors.New("connection refused")
-		}
-		return (&net.Dialer{}).DialContext(ctx, network, addr)
-	}}
-	defer transport.CloseIdleConnections()
-	if _, err := s.client(deepl.WithHTTPClient(&http.Client{Transport: transport})).CreateGlossary(context.Background(), "g", nil); err != nil {
-		t.Fatal(err)
-	}
-	if dials.Load() != 2 || s.count() != 1 {
-		t.Errorf("dials = %d, requests = %d, want 2 and 1", dials.Load(), s.count())
+	for name, call := range createCalls() {
+		t.Run(name, func(t *testing.T) {
+			s := newStub(t, ok(`{}`))
+			var dials atomic.Int32
+			transport := &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				if dials.Add(1) == 1 {
+					return nil, errors.New("connection refused")
+				}
+				return (&net.Dialer{}).DialContext(ctx, network, addr)
+			}}
+			defer transport.CloseIdleConnections()
+			if err := call(s.client(deepl.WithHTTPClient(&http.Client{Transport: transport}))); err != nil {
+				t.Fatal(err)
+			}
+			if dials.Load() != 2 || s.count() != 1 {
+				t.Errorf("dials = %d, requests = %d, want 2 and 1", dials.Load(), s.count())
+			}
+		})
 	}
 }
 

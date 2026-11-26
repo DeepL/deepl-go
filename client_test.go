@@ -348,3 +348,38 @@ func TestNewRejectsInvalidProxyWithHTTPClient(t *testing.T) {
 		t.Fatalf("got %v, want *ArgumentError", err)
 	}
 }
+
+// TestProxyFailureBeforeAnswerRetried: a proxy that drops the connection before
+// answering CONNECT is a normal network failure, retried (B4).
+func TestProxyFailureBeforeAnswerRetried(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	var accepts atomic.Int32
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			accepts.Add(1)
+			_ = conn.Close()
+		}
+	}()
+	c, err := deepl.New(testAuthKey, deepl.WithServerURL("https://api.example.invalid"),
+		deepl.WithProxy("http://"+ln.Addr().String()), deepl.WithMaxRetries(2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.DisableRetrySleepForTest()
+	_, err = c.GetUsage(context.Background())
+	var de *deepl.Error
+	if !errors.Is(err, deepl.ErrConnection) || !errors.As(err, &de) || !de.ShouldRetry {
+		t.Fatalf("got %#v, want ErrConnection with ShouldRetry true", err)
+	}
+	if n := accepts.Load(); n != 3 {
+		t.Errorf("proxy connections = %d, want 3", n)
+	}
+}
