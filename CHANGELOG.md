@@ -39,9 +39,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   formality, model type, sentence splitting, formatting, tag handling and
   version, single/multiple glossaries, style ID, translation memory, custom
   instructions, and billed-character reporting).
-- Read endpoints: `GetSourceLanguages`, `GetTargetLanguages`, `GetUsage`
-  (grouped usage subtypes with a derived `LimitReached`/`AnyLimitReached`), and
+- Read endpoints: `GetSourceLanguages`, `GetTargetLanguages`, `GetUsage`, and
   `GetGlossaryLanguages`.
+- `Usage.APIKeyCharacter`, `SpeechToTextMinutes` and `SpeechToSpeechMinutes`
+  (`*UsageDetail`), `Products` (`[]UsageProduct`), and `StartTime` and
+  `EndTime` (`*time.Time`); each is nil when absent.
 - `GetLanguageResources` (resources with their features, keyed by feature name)
   and `GetLanguagesForResource` (languages of any resource, with
   `GetLanguagesForResourceOptions.Include` for beta and external ones), with the
@@ -166,6 +168,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with an `EntriesFormat` in `GlossaryDictionary`.
 - **Breaking:** an entries response without the requested dictionary is an
   `*Error` matching `ErrNotFound` (was an `*Error` without a kind).
+- **Breaking:** `Usage.AnyLimitReached` is renamed `AnyCharacterLimitReached`
+  and considers only `Character` and `APIKeyCharacter` (documents no longer
+  count). `UsageDetail.Count` and `Limit` are `int64` (were `uint64`).
 
 - Response enums are open: `ModelType`, `TagHandlingVersion` and
   `DocumentStatusCode` (renamed from `DocStatus`) keep unknown API values
@@ -194,3 +199,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `TranslateDocument*` methods; `DocumentOption`, `WithDocumentSourceLang` and
   `WithDocumentFormality`, replaced by `TranslateDocumentOptions`; and
   `DocumentError`, replaced by `*DocumentTranslationError` and `*Error`.
+- `Usage.Document` and `Usage.TeamDocument`: the API returns these counts for
+  no current account.

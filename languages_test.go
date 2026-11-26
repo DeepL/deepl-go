@@ -5,23 +5,84 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	deepl "github.com/DeepLcom/deepl-go"
 )
 
 func TestGetUsage(t *testing.T) {
-	s := newStub(t, ok(`{"character_count":1250000,"character_limit":1250000,"document_count":3,"document_limit":1000}`))
+	s := newStub(t, ok(`{"character_count":1250000,"character_limit":1250000,
+"api_key_character_count":900,"api_key_character_limit":0,
+"speech_to_text_minutes_count":12,"speech_to_text_minutes_limit":600,
+"speech_to_speech_minutes_count":3,"speech_to_speech_minutes_limit":60,
+"document_count":3,"document_limit":1000,"team_document_count":1,"team_document_limit":5,
+"products":[{"product_type":"translate","billing_unit":"characters","api_key_unit_count":900,"account_unit_count":5000,"character_count":5000},
+{"product_type":"speech_to_text"}],
+"start_time":"2026-11-01T00:00:00Z","end_time":"2026-12-01T00:00:00Z"}`))
 	u, err := s.client().GetUsage(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u.Character == nil || !u.Character.LimitReached() || !u.AnyLimitReached() {
-		t.Errorf("character usage = %+v, want limit reached", u.Character)
+	start := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	want := deepl.Usage{
+		Character:             &deepl.UsageDetail{Count: 1250000, Limit: 1250000},
+		APIKeyCharacter:       &deepl.UsageDetail{Count: 900, Limit: 0},
+		SpeechToTextMinutes:   &deepl.UsageDetail{Count: 12, Limit: 600},
+		SpeechToSpeechMinutes: &deepl.UsageDetail{Count: 3, Limit: 60},
+		Products: []deepl.UsageProduct{
+			{ProductType: deepl.Ptr("translate"), BillingUnit: deepl.Ptr("characters"),
+				APIKeyUnitCount: deepl.Ptr(int64(900)), AccountUnitCount: deepl.Ptr(int64(5000))},
+			{ProductType: deepl.Ptr("speech_to_text")},
+		},
 	}
-	if u.Document == nil || u.Document.LimitReached() || u.TeamDocument != nil {
-		t.Errorf("usage = %+v", u)
+	if u.StartTime == nil || !u.StartTime.Equal(start) || u.EndTime == nil || !u.EndTime.Equal(end) {
+		t.Errorf("start/end = %v/%v, want %v/%v", u.StartTime, u.EndTime, start, end)
+	}
+	u.StartTime, u.EndTime = nil, nil
+	if !reflect.DeepEqual(u, want) {
+		t.Errorf("got %#v\nwant %#v", u, want)
 	}
 	assertRequest(t, s.only(), "GET", "/v2/usage", "", "")
+}
+
+func TestGetUsageAbsentFields(t *testing.T) {
+	// A detail needs both its count and its limit; the rest is absent.
+	s := newStub(t, ok(`{"character_count":10,"character_limit":100,"api_key_character_count":5,"speech_to_text_minutes_limit":60}`))
+	u, err := s.client().GetUsage(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := deepl.Usage{Character: &deepl.UsageDetail{Count: 10, Limit: 100}}
+	if !reflect.DeepEqual(u, want) {
+		t.Errorf("got %#v\nwant %#v", u, want)
+	}
+}
+
+func TestUsageAnyCharacterLimitReached(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+		want bool
+	}{
+		{"character reached", `{"character_count":100,"character_limit":100}`, true},
+		{"api key character reached", `{"character_count":1,"character_limit":100,"api_key_character_count":7,"api_key_character_limit":5}`, true},
+		{"neither reached", `{"character_count":1,"character_limit":100,"api_key_character_count":1,"api_key_character_limit":5}`, false},
+		{"only speech minutes reached", `{"character_count":1,"character_limit":100,"speech_to_text_minutes_count":60,"speech_to_text_minutes_limit":60,"speech_to_speech_minutes_count":9,"speech_to_speech_minutes_limit":9}`, false},
+		{"only documents reached", `{"character_count":1,"character_limit":100,"document_count":5,"document_limit":5,"team_document_count":5,"team_document_limit":5}`, false},
+		{"no details", `{}`, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			u, err := newStub(t, ok(tt.body)).client().GetUsage(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := u.AnyCharacterLimitReached(); got != tt.want {
+				t.Errorf("AnyCharacterLimitReached() = %v, want %v", got, tt.want)
+			}
+		})
+	}
 }
 
 // translateTextLanguages is a /v3/languages?resource=translate_text response:

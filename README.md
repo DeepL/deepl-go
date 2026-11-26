@@ -130,10 +130,20 @@ for _, lang := range targets {
 pairs, err := client.GetGlossaryLanguages(ctx) // source/target pairs usable in glossaries
 
 usage, err := client.GetUsage(ctx)
-if usage.AnyLimitReached() {
-	log.Println("a usage limit has been reached this billing period")
+if usage.AnyCharacterLimitReached() {
+	log.Println("a character limit has been reached this billing period")
+}
+if c := usage.Character; c != nil {
+	fmt.Printf("characters: %d of %d\n", c.Count, c.Limit)
 }
 ```
+
+`GetUsage` groups the API's count/limit pairs into `UsageDetail`s (`Count`,
+`Limit`, `LimitReached()`): `Character` (account-wide), `APIKeyCharacter` (this
+API key), `SpeechToTextMinutes` and `SpeechToSpeechMinutes`. It also returns the
+per-product usage (`Products`) and the billing period (`StartTime`, `EndTime`).
+Every field is nil when the account does not have it.
+`AnyCharacterLimitReached` considers only `Character` and `APIKeyCharacter`.
 
 `GetSourceLanguages` and `GetTargetLanguages` return upper-case codes (`EN`,
 `PT-BR`), like `TextResult.DetectedSourceLang`; `GetGlossaryLanguages` returns
