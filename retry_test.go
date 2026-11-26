@@ -306,3 +306,31 @@ type safeBuffer struct{ b []byte }
 
 func (s *safeBuffer) Write(p []byte) (int, error) { s.b = append(s.b, p...); return len(p), nil }
 func (s *safeBuffer) String() string              { return string(s.b) }
+
+// TestRetryFollowsBackoffSchedule records the waits between attempts. Each wait
+// runs from the start of the failed attempt, so the recorded sleep is the
+// schedule minus the attempt's duration.
+func TestRetryFollowsBackoffSchedule(t *testing.T) {
+	for r, factor := range map[float64]float64{0.5: 1, 0: 0.77, 1: 1.23} {
+		s := newStub(t, stubResponse{status: 503})
+		c := s.client()
+		sleeps := c.RecordSleepsForTest(r)
+		if _, err := c.GetUsage(context.Background()); err == nil {
+			t.Fatal("want an error")
+		}
+		base := float64(time.Second)
+		want := []time.Duration{time.Second}
+		for len(want) < 5 {
+			base = min(base*1.6, float64(120*time.Second))
+			want = append(want, time.Duration(base*factor))
+		}
+		if len(*sleeps) != len(want) {
+			t.Fatalf("rand %v: sleeps = %v, want %v", r, *sleeps, want)
+		}
+		for i, got := range *sleeps {
+			if got > want[i] || got < want[i]-500*time.Millisecond {
+				t.Errorf("rand %v: sleep %d = %v, want just under %v", r, i+1, got, want[i])
+			}
+		}
+	}
+}

@@ -35,6 +35,7 @@ type Client struct {
 	// Test seams; production uses real time and the B4 initial backoff.
 	sleep          func(context.Context, time.Duration) error
 	backoffInitial time.Duration
+	jitter         func() float64 // nil: math/rand
 }
 
 // Option configures a [Client]. Pass options to [New].

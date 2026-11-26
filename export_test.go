@@ -19,6 +19,18 @@ func (c *Client) SetInitialBackoffForTest(d time.Duration) {
 	c.backoffInitial = d
 }
 
+// RecordSleepsForTest makes the backoff sleep a no-op that records each
+// requested duration, and pins the jitter source to r.
+func (c *Client) RecordSleepsForTest(r float64) *[]time.Duration {
+	var sleeps []time.Duration
+	c.sleep = func(ctx context.Context, d time.Duration) error {
+		sleeps = append(sleeps, d)
+		return ctx.Err()
+	}
+	c.jitter = func() float64 { return r }
+	return &sleeps
+}
+
 // PollDocumentForTest drives the internal poll loop directly.
 func (c *Client) PollDocumentForTest(ctx context.Context, h DocumentHandle) (DocumentStatus, error) {
 	return c.pollDocument(ctx, h)

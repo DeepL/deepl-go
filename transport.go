@@ -58,7 +58,7 @@ func (c *Client) execute(ctx context.Context, r apiRequest, stream bool) (*respo
 	if len(r.query) > 0 {
 		fullURL += "?" + encodeQuery(r.query)
 	}
-	bo := newBackoff(c.backoffInitial)
+	bo := newBackoff(c.backoffInitial, c.jitter)
 	for attempt := 0; ; attempt++ {
 		last := attempt >= c.maxRetries
 		wait := bo.current()

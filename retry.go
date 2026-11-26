@@ -21,8 +21,11 @@ type backoff struct {
 	rand func() float64
 }
 
-func newBackoff(initial time.Duration) *backoff {
-	return &backoff{base: initial, wait: initial, rand: rand.Float64}
+func newBackoff(initial time.Duration, random func() float64) *backoff {
+	if random == nil {
+		random = rand.Float64
+	}
+	return &backoff{base: initial, wait: initial, rand: random}
 }
 
 // current is the wait that follows the attempt now running.

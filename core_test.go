@@ -13,7 +13,7 @@ import (
 )
 
 func TestBackoffSchedule(t *testing.T) {
-	b := newBackoff(backoffInitial)
+	b := newBackoff(backoffInitial, nil)
 	if got := b.current(); got != time.Second {
 		t.Fatalf("first wait = %v, want 1s without jitter", got)
 	}
@@ -27,11 +27,12 @@ func TestBackoffSchedule(t *testing.T) {
 		}
 	}
 	// The jitter is ±23 % of the base: pin the random source to both ends.
-	b = newBackoff(time.Second)
-	b.rand = func() float64 { return 0 }
-	b.advance()
-	if got, want := b.current(), time.Duration(1.6*0.77*float64(time.Second)); got != want {
-		t.Errorf("low-jitter wait = %v, want %v", got, want)
+	for r, factor := range map[float64]float64{0: 0.77, 1: 1.23} {
+		b = newBackoff(time.Second, func() float64 { return r })
+		b.advance()
+		if got, want := b.current(), time.Duration(1.6*factor*float64(time.Second)); got != want {
+			t.Errorf("rand %v: wait = %v, want %v", r, got, want)
+		}
 	}
 }
 
