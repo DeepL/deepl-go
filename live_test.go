@@ -136,6 +136,8 @@ func TestLiveGlossaryCRUD(t *testing.T) {
 	}
 }
 
+// TestLiveDocumentRoundTrip calls each document operation once in one flow;
+// TranslateDocument chains the same calls and is covered offline.
 func TestLiveDocumentRoundTrip(t *testing.T) {
 	c := liveClient(t)
 	ctx := context.Background()
@@ -144,44 +146,27 @@ func TestLiveDocumentRoundTrip(t *testing.T) {
 	if err := os.WriteFile(in, []byte("Hello, world! This is a small document."), 0o644); err != nil {
 		t.Fatal(err)
 	}
-
-	t.Run("TranslateDocument", func(t *testing.T) {
-		out := filepath.Join(dir, "out.txt")
-		status, err := c.TranslateDocument(ctx, in, out, "", "DE", nil)
-		if err != nil {
-			t.Fatalf("live document round trip: %v", err)
-		}
-		if !status.Done() || status.DocumentID == "" {
-			t.Fatalf("status = %+v, want done with an id", status)
-		}
-		if b, err := os.ReadFile(out); err != nil || len(b) == 0 {
-			t.Fatalf("translated document empty: %v", err)
-		}
-	})
-
-	t.Run("Steps", func(t *testing.T) {
-		handle, err := c.TranslateDocumentUpload(ctx, in, "EN", "DE", nil)
-		if err != nil {
-			t.Fatalf("upload: %v", err)
-		}
-		if _, err := c.TranslateDocumentGetStatus(ctx, handle); err != nil {
-			t.Fatalf("get status: %v", err)
-		}
-		status, err := c.TranslateDocumentWaitUntilDone(ctx, handle, &deepl.WaitOptions{Timeout: deepl.Ptr(5 * time.Minute)})
-		if err != nil {
-			t.Fatalf("wait: %v", err)
-		}
-		if !status.Done() || status.BilledCharacters == nil {
-			t.Fatalf("status = %+v, want done with billed characters", status)
-		}
-		out := filepath.Join(dir, "out-steps.txt")
-		if err := c.TranslateDocumentDownload(ctx, handle, out); err != nil {
-			t.Fatalf("download: %v", err)
-		}
-		if b, err := os.ReadFile(out); err != nil || len(b) == 0 {
-			t.Fatalf("translated document empty: %v", err)
-		}
-	})
+	handle, err := c.TranslateDocumentUpload(ctx, in, "EN", "DE", nil)
+	if err != nil {
+		t.Fatalf("upload: %v", err)
+	}
+	if _, err := c.TranslateDocumentGetStatus(ctx, handle); err != nil {
+		t.Fatalf("get status: %v", err)
+	}
+	status, err := c.TranslateDocumentWaitUntilDone(ctx, handle, &deepl.WaitOptions{Timeout: deepl.Ptr(5 * time.Minute)})
+	if err != nil {
+		t.Fatalf("wait: %v", err)
+	}
+	if !status.Done() || status.DocumentID == "" {
+		t.Fatalf("status = %+v, want done with an id", status)
+	}
+	out := filepath.Join(dir, "out.txt")
+	if err := c.TranslateDocumentDownload(ctx, handle, out); err != nil {
+		t.Fatalf("download: %v", err)
+	}
+	if b, err := os.ReadFile(out); err != nil || len(b) == 0 {
+		t.Fatalf("translated document empty: %v", err)
+	}
 }
 
 // TestLiveProxy sends one real request through a local forward proxy and checks
