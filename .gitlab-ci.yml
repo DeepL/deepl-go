@@ -55,8 +55,10 @@ variables:
 
 .fmt_base:
     stage: check
+    # Tracked files only: GOPATH and its module cache live inside the checkout.
     script:
-        - test -z "$(gofmt -l .)" || { echo 'gofmt needs to run on:'; gofmt -l .; exit 1; }
+        - UNFORMATTED="$(gofmt -l $(git ls-files '*.go'))"
+        - test -z "$UNFORMATTED" || { echo 'gofmt needs to run on:'; echo "$UNFORMATTED"; exit 1; }
 
 fmt_scheduled:
     extends: .fmt_base
