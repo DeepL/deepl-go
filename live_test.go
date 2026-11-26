@@ -10,14 +10,19 @@ import (
 )
 
 // liveClient returns a client built from DEEPL_API_KEY, or skips the test when
-// the key is unset — so `go test ./...` stays hermetic without a key.
+// the key is unset — so `go test ./...` stays hermetic without a key. A
+// non-empty DEEPL_SERVER_URL overrides the API base URL.
 func liveClient(t *testing.T) *deepl.Client {
 	t.Helper()
 	key := os.Getenv("DEEPL_API_KEY")
 	if key == "" {
 		t.Skip("DEEPL_API_KEY not set; skipping live test")
 	}
-	c, err := deepl.New(key)
+	var opts []deepl.Option
+	if u := os.Getenv("DEEPL_SERVER_URL"); u != "" {
+		opts = append(opts, deepl.WithBaseURL(u))
+	}
+	c, err := deepl.New(key, opts...)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
