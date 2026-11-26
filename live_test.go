@@ -76,6 +76,30 @@ func TestLiveUsage(t *testing.T) {
 	}
 }
 
+func TestLiveLanguageResources(t *testing.T) {
+	ctx := context.Background()
+	c := liveClient(t)
+	resources, err := c.GetLanguageResources(ctx)
+	if err != nil {
+		t.Fatalf("live language resources: %v", err)
+	}
+	found := false
+	for _, r := range resources {
+		found = found || r.Name == deepl.LanguageResourceNameTranslateText
+	}
+	if !found {
+		t.Fatalf("got %+v, want translate_text", resources)
+	}
+	langs, err := c.GetLanguagesForResource(ctx, deepl.LanguageResourceNameTranslateText,
+		&deepl.GetLanguagesForResourceOptions{Include: []deepl.LanguageInclude{deepl.LanguageIncludeBeta}})
+	if err != nil {
+		t.Fatalf("live languages for resource: %v", err)
+	}
+	if len(langs) == 0 || langs[0].Code == "" || langs[0].Name == "" || langs[0].Status == "" {
+		t.Fatalf("got %+v", langs)
+	}
+}
+
 func TestLiveRephrase(t *testing.T) {
 	out, err := liveClient(t).RephraseText(context.Background(),
 		[]string{"This is a sentence that could be written more clearly."})

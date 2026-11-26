@@ -167,25 +167,77 @@ type TranslationMemoryID string
 func (id TranslationMemoryID) translationMemoryID() string { return string(id) }
 func (m TranslationMemory) translationMemoryID() string    { return m.TranslationMemoryID }
 
-// Language is a language supported by the API, from GET /v2/languages.
-// SupportsFormality is only meaningful for target languages.
+// Language is a language usable for text translation, as returned by
+// [Client.GetSourceLanguages] and [Client.GetTargetLanguages].
 type Language struct {
 	// Code is the language code (e.g. "EN", "DE", "PT-BR").
-	Code string `json:"language"`
-	// Name is the human-readable name (e.g. "English").
-	Name string `json:"name"`
+	Code string
+	// Name is the English name (e.g. "English").
+	Name string
 	// SupportsFormality reports whether the target language honors `formality`.
-	SupportsFormality bool `json:"supports_formality"`
+	// Set on target languages only; nil on source languages.
+	SupportsFormality *bool
 }
 
 // GlossaryLanguagePair is one source/target pair supported for glossaries.
 type GlossaryLanguagePair struct {
-	SourceLang string `json:"source_lang"`
-	TargetLang string `json:"target_lang"`
+	SourceLang string
+	TargetLang string
 }
 
-type glossaryLanguagePairs struct {
-	SupportedLanguages []GlossaryLanguagePair `json:"supported_languages"`
+// LanguageResourceName is an API resource languages can be queried for (the
+// `resource` query parameter). Open enum: any string is accepted.
+type LanguageResourceName string
+
+const (
+	LanguageResourceNameTranslateText     LanguageResourceName = "translate_text"
+	LanguageResourceNameTranslateDocument LanguageResourceName = "translate_document"
+	LanguageResourceNameGlossary          LanguageResourceName = "glossary"
+	LanguageResourceNameVoice             LanguageResourceName = "voice"
+	LanguageResourceNameWrite             LanguageResourceName = "write"
+	LanguageResourceNameStyleRules        LanguageResourceName = "style_rules"
+	LanguageResourceNameTranslationMemory LanguageResourceName = "translation_memory"
+)
+
+// LanguageInclude adds languages or features to a
+// [Client.GetLanguagesForResource] response. Open enum: any string is accepted.
+type LanguageInclude string
+
+const (
+	LanguageIncludeBeta     LanguageInclude = "beta"
+	LanguageIncludeExternal LanguageInclude = "external"
+)
+
+// ResourceFeature is a feature of a [LanguageResource]. An absent
+// needs_*_support on the wire reads as false.
+type ResourceFeature struct {
+	Name               string `json:"name"`
+	NeedsSourceSupport bool   `json:"needs_source_support"`
+	NeedsTargetSupport bool   `json:"needs_target_support"`
+}
+
+// LanguageResource is an API resource with its features, keyed by feature
+// name, as returned by [Client.GetLanguageResources].
+type LanguageResource struct {
+	Name     LanguageResourceName
+	Features map[string]ResourceFeature
+}
+
+// LanguageFeature is the support of one feature for a [LanguageSupport].
+type LanguageFeature struct {
+	Status string `json:"status"`
+}
+
+// LanguageSupport is a language supported by a resource, as returned by
+// [Client.GetLanguagesForResource].
+type LanguageSupport struct {
+	// Code is the language code as the API returns it (e.g. "en", "pt-BR").
+	Code           string                     `json:"lang"`
+	Name           string                     `json:"name"`
+	Status         string                     `json:"status"`
+	UsableAsSource bool                       `json:"usable_as_source"`
+	UsableAsTarget bool                       `json:"usable_as_target"`
+	Features       map[string]LanguageFeature `json:"features"`
 }
 
 // WriteResult is a single improved text from POST /v2/write/rephrase.

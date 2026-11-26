@@ -2,32 +2,12 @@ package deepl_test
 
 import (
 	"context"
+	"errors"
+	"reflect"
 	"testing"
+
+	deepl "github.com/DeepLcom/deepl-go"
 )
-
-func TestGetSourceLanguages(t *testing.T) {
-	s := newStub(t, ok(`[{"language":"EN","name":"English"},{"language":"DE","name":"German"}]`))
-	langs, err := s.client().GetSourceLanguages(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(langs) != 2 || langs[0].Code != "EN" || langs[0].Name != "English" {
-		t.Fatalf("got %+v", langs)
-	}
-	assertRequest(t, s.only(), "GET", "/v2/languages", "type=source", "")
-}
-
-func TestGetTargetLanguages(t *testing.T) {
-	s := newStub(t, ok(`[{"language":"DE","name":"German","supports_formality":true},{"language":"EN-GB","name":"English (British)","supports_formality":false}]`))
-	langs, err := s.client().GetTargetLanguages(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(langs) != 2 || !langs[0].SupportsFormality || langs[1].SupportsFormality {
-		t.Fatalf("got %+v", langs)
-	}
-	assertRequest(t, s.only(), "GET", "/v2/languages", "type=target", "")
-}
 
 func TestGetUsage(t *testing.T) {
 	s := newStub(t, ok(`{"character_count":1250000,"character_limit":1250000,"document_count":3,"document_limit":1000}`))
@@ -44,14 +24,128 @@ func TestGetUsage(t *testing.T) {
 	assertRequest(t, s.only(), "GET", "/v2/usage", "", "")
 }
 
-func TestGetGlossaryLanguagePairs(t *testing.T) {
-	s := newStub(t, ok(`{"supported_languages":[{"source_lang":"en","target_lang":"de"},{"source_lang":"de","target_lang":"en"}]}`))
-	pairs, err := s.client().GetGlossaryLanguagePairs(context.Background())
+// translateTextLanguages is a /v3/languages?resource=translate_text response:
+// "ja" is source-only, "en-GB" target-only, "de" both, with formality.
+const translateTextLanguages = `[
+{"lang":"de","name":"German","status":"stable","usable_as_source":true,"usable_as_target":true,"features":{"formality":{"status":"stable"}}},
+{"lang":"ja","name":"Japanese","status":"stable","usable_as_source":true,"usable_as_target":false,"features":{}},
+{"lang":"en-GB","name":"English (British)","status":"stable","usable_as_source":false,"usable_as_target":true}]`
+
+func TestGetSourceLanguages(t *testing.T) {
+	s := newStub(t, ok(translateTextLanguages))
+	langs, err := s.client().GetSourceLanguages(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(pairs) != 2 || pairs[0].SourceLang != "en" || pairs[0].TargetLang != "de" {
-		t.Fatalf("got %+v", pairs)
+	want := []deepl.Language{{Code: "DE", Name: "German"}, {Code: "JA", Name: "Japanese"}}
+	if !reflect.DeepEqual(langs, want) {
+		t.Fatalf("got %+v, want %+v", langs, want)
 	}
-	assertRequest(t, s.only(), "GET", "/v2/glossary-language-pairs", "", "")
+	assertRequest(t, s.only(), "GET", "/v3/languages", "resource=translate_text", "")
+}
+
+func TestGetTargetLanguages(t *testing.T) {
+	s := newStub(t, ok(translateTextLanguages))
+	langs, err := s.client().GetTargetLanguages(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []deepl.Language{
+		{Code: "DE", Name: "German", SupportsFormality: deepl.Ptr(true)},
+		{Code: "EN-GB", Name: "English (British)", SupportsFormality: deepl.Ptr(false)},
+	}
+	if !reflect.DeepEqual(langs, want) {
+		t.Fatalf("got %+v, want %+v", langs, want)
+	}
+	assertRequest(t, s.only(), "GET", "/v3/languages", "resource=translate_text", "")
+}
+
+func TestGetGlossaryLanguages(t *testing.T) {
+	s := newStub(t, ok(`[
+{"lang":"de","name":"German","status":"stable","usable_as_source":true,"usable_as_target":true,"features":{}},
+{"lang":"en","name":"English","status":"stable","usable_as_source":true,"usable_as_target":true,"features":{}},
+{"lang":"ja","name":"Japanese","status":"stable","usable_as_source":false,"usable_as_target":true,"features":{}}]`))
+	pairs, err := s.client().GetGlossaryLanguages(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []deepl.GlossaryLanguagePair{
+		{SourceLang: "de", TargetLang: "en"}, {SourceLang: "de", TargetLang: "ja"},
+		{SourceLang: "en", TargetLang: "de"}, {SourceLang: "en", TargetLang: "ja"},
+	}
+	if !reflect.DeepEqual(pairs, want) {
+		t.Fatalf("got %+v, want %+v", pairs, want)
+	}
+	assertRequest(t, s.only(), "GET", "/v3/languages", "resource=glossary", "")
+}
+
+func TestGetLanguageResources(t *testing.T) {
+	s := newStub(t, ok(`[
+{"name":"translate_text","features":[{"name":"formality","needs_target_support":true},{"name":"glossary","needs_source_support":true,"needs_target_support":true}]},
+{"name":"glossary","features":[]},
+{"name":"new_resource","features":[{"name":"auto_detection"}]}]`))
+	res, err := s.client().GetLanguageResources(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []deepl.LanguageResource{
+		{Name: deepl.LanguageResourceNameTranslateText, Features: map[string]deepl.ResourceFeature{
+			"formality": {Name: "formality", NeedsTargetSupport: true},
+			"glossary":  {Name: "glossary", NeedsSourceSupport: true, NeedsTargetSupport: true},
+		}},
+		{Name: deepl.LanguageResourceNameGlossary, Features: map[string]deepl.ResourceFeature{}},
+		{Name: "new_resource", Features: map[string]deepl.ResourceFeature{"auto_detection": {Name: "auto_detection"}}},
+	}
+	if !reflect.DeepEqual(res, want) {
+		t.Fatalf("got %+v, want %+v", res, want)
+	}
+	assertRequest(t, s.only(), "GET", "/v3/languages/resources", "", "")
+}
+
+func TestGetLanguagesForResource(t *testing.T) {
+	body := `[
+{"lang":"pt-BR","name":"Portuguese (Brazilian)","status":"beta","usable_as_source":false,"usable_as_target":true,"features":{"formality":{"status":"stable"}}},
+{"lang":"de","name":"German","status":"stable","usable_as_source":true,"usable_as_target":true}]`
+	want := []deepl.LanguageSupport{
+		{Code: "pt-BR", Name: "Portuguese (Brazilian)", Status: "beta", UsableAsTarget: true,
+			Features: map[string]deepl.LanguageFeature{"formality": {Status: "stable"}}},
+		{Code: "de", Name: "German", Status: "stable", UsableAsSource: true, UsableAsTarget: true},
+	}
+	cases := []struct {
+		name     string
+		resource deepl.LanguageResourceName
+		opts     *deepl.GetLanguagesForResourceOptions
+		query    string
+	}{
+		{"no options", deepl.LanguageResourceNameWrite, nil, "resource=write"},
+		{"include", deepl.LanguageResourceNameTranslateDocument,
+			&deepl.GetLanguagesForResourceOptions{Include: []deepl.LanguageInclude{deepl.LanguageIncludeBeta, deepl.LanguageIncludeExternal}},
+			"resource=translate_document&include=beta&include=external"},
+		{"open enum", "new resource", nil, "resource=new%20resource"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStub(t, ok(body))
+			langs, err := s.client().GetLanguagesForResource(context.Background(), tc.resource, tc.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(langs, want) {
+				t.Fatalf("got %+v, want %+v", langs, want)
+			}
+			assertRequest(t, s.only(), "GET", "/v3/languages", tc.query, "")
+		})
+	}
+}
+
+func TestGetLanguagesForResourceEmptyResource(t *testing.T) {
+	s := newStub(t, ok(`[]`))
+	_, err := s.client().GetLanguagesForResource(context.Background(), "", nil)
+	var ae *deepl.ArgumentError
+	if !errors.As(err, &ae) {
+		t.Fatalf("err = %v, want *ArgumentError", err)
+	}
+	if s.count() != 0 {
+		t.Errorf("requests = %d, want 0", s.count())
+	}
 }
