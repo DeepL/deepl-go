@@ -23,8 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `HTTPStatusCode`, `ShouldRetry`) matching the sentinels `ErrAuthorization`
   (401, 403), `ErrNotFound` (404), `ErrTooManyRequests` (429 after retries),
   `ErrQuotaExceeded` (456) and `ErrConnection` (no HTTP response);
-  `*ArgumentError` for invalid arguments; `DocumentError` for failed document
-  translations. A cancelled caller `ctx` is returned as `ctx.Err()`.
+  `*ArgumentError` for invalid arguments. A cancelled caller `ctx` is returned
+  as `ctx.Err()`.
 - Retries on 429, 5xx and network failures (5 retries by default), with backoff
   starting at 1 s, ×1.6 per retry up to 120 s, ±23 % jitter. TLS errors and a
   proxy's error answer to `CONNECT` are not retried. Calls that create a
@@ -42,12 +42,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Read endpoints: `GetSourceLanguages`, `GetTargetLanguages`, `GetUsage`
   (grouped usage subtypes with a derived `LimitReached`/`AnyLimitReached`), and
   `GetGlossaryLanguagePairs`.
-- Document translation: `UploadDocument` (size-capped, with multipart-filename
-  validation), `GetDocumentStatus`, `DownloadDocument` (streamed) and
-  `DownloadDocumentToFile` (temp file + atomic rename), and the
-  `TranslateDocumentFromFile` convenience that polls with a sleep-budget and
-  wall-clock deadline and surfaces a `DocumentError` carrying the handle on a
-  post-billing download failure.
 - Multilingual (v3) glossary management: `CreateGlossary`, `ListGlossaries`,
   `GetGlossary`, `RenameGlossary`, `DeleteGlossary`, `GetGlossaryEntries`,
   `ReplaceGlossaryDictionary`, and `DeleteGlossaryDictionary`.
@@ -72,9 +66,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sending a request for an empty text or target language, `Glossary` together
   with `GlossaryIDs`, more than five `GlossaryIDs`, or a
   `TranslationMemoryThreshold` without `TranslationMemory` or outside 0..100.
+- Document translation: `TranslateDocument` (upload, wait, download),
+  `TranslateDocumentUpload` and `TranslateDocumentUploadFromReader`,
+  `TranslateDocumentGetStatus`, `TranslateDocumentWaitUntilDone` and
+  `TranslateDocumentDownload` and `TranslateDocumentDownloadToWriter`, with
+  `TranslateDocumentOptions` (formality, glossaries, style rule, style profile,
+  translation memory and threshold, `OutputFormat`, `EnableWatermark`,
+  `Filename`, `Timeout`, `ExtraBodyParameters`) and `WaitOptions`.
+- `DocumentStatus.DocumentID` and the methods `OK()` and `Done()`.
+- `ErrDocumentNotReady` for a 503 on a document download, and
+  `*DocumentTranslationError` (with `Handle`, `HTTPStatusCode`, `ShouldRetry`)
+  for any failure of `TranslateDocument`.
+- Document uploads return an `*ArgumentError` without sending a request for a
+  missing input file, an empty target language, `Glossary` together with
+  `GlossaryIDs`, more than five `GlossaryIDs`, a glossary without a source
+  language, or a `TranslationMemoryThreshold` without `TranslationMemory` or
+  outside 0..100.
 
 ### Changed
 
+- **Breaking:** document waits poll every 5 s and stop only at
+  `WaitOptions.Timeout` (or `TranslateDocumentOptions.Timeout`); without it they
+  wait without limit. The fixed poll budget, the 10-minute limit and the
+  `seconds_remaining`-based interval are gone.
+- **Breaking:** `TranslateDocument` and `TranslateDocumentDownload` fail before
+  any request when the output path exists, instead of replacing it.
+- **Breaking:** `DocumentStatus.SecondsRemaining` is an `*int` and
+  `BilledCharacters` an `*int64` (were `*uint64`).
+- The per-attempt timeout restarts with every chunk of a request body being
+  sent, so it no longer cuts a slow document upload.
+- A document download whose body is cut off is requested again within the
+  retry budget; `TranslateDocumentDownloadToWriter` only while nothing has been
+  written to the writer.
+- Upload file names may contain `"` and `\`; only CR, LF and NUL are rejected.
 - **Breaking:** `TranslateText(ctx, text, sourceLang, targetLang, opts)` and
   `TranslateTexts(ctx, texts, sourceLang, targetLang, opts)` take the source
   language as a positional argument (`""` to auto-detect) and options as a
@@ -108,3 +132,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `TranslateOption` and its `With*` functions (`WithSourceLang`,
   `WithGlossaryID`, `WithStyleID`, `WithTranslationMemoryID`,
   `WithShowBilledCharacters`, …); use `TranslateTextOptions`.
+- `UploadDocument`, `DocumentUpload`, `GetDocumentStatus`, `DownloadDocument`,
+  `DownloadDocumentToFile` and `TranslateDocumentFromFile`, replaced by the
+  `TranslateDocument*` methods; `DocumentOption`, `WithDocumentSourceLang` and
+  `WithDocumentFormality`, replaced by `TranslateDocumentOptions`; and
+  `DocumentError`, replaced by `*DocumentTranslationError` and `*Error`.

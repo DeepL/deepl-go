@@ -26,6 +26,9 @@ var (
 	// ErrConnection matches a failure without an HTTP response: DNS, connect,
 	// timeout, reset, unreachable host or network, TLS, or a proxy error answer.
 	ErrConnection = errors.New("deepl: connection failed")
+	// ErrDocumentNotReady matches HTTP 503 on a document download after all
+	// retries: the translation is not done yet.
+	ErrDocumentNotReady = errors.New("deepl: document not ready")
 )
 
 // Error is any failure the DeepL API or the connection to it produced, including
@@ -76,25 +79,43 @@ func (e *ArgumentError) Error() string { return "deepl: invalid argument: " + e.
 
 func newArgumentError(msg string) *ArgumentError { return &ArgumentError{Message: msg} }
 
-// DocumentError is a document translation that failed or timed out server-side.
-// It carries the DocumentHandle so the caller can re-poll or re-download without
-// re-uploading (which would re-bill). Match it with errors.As.
-type DocumentError struct {
-	// Handle identifies the (already-billed) translation, for recovery.
-	Handle DocumentHandle
-	// Message is the server-provided reason, when available.
+// DocumentTranslationError is any failure of [Client.TranslateDocument]. Handle
+// is set once the upload succeeded, so the caller can wait for and download the
+// (already billed) translation without uploading again. HTTPStatusCode and
+// ShouldRetry are copied from an [*Error] cause; [errors.Is] and [errors.As]
+// reach the cause through Unwrap.
+type DocumentTranslationError struct {
+	// Handle identifies the uploaded document, or is nil if the failure came
+	// before the upload succeeded.
+	Handle *DocumentHandle
+	// Message describes the failure.
 	Message string
-	// err is an optional underlying cause (e.g. a transport failure during
-	// polling or download), exposed via Unwrap.
+	// HTTPStatusCode is the cause's status, or 0.
+	HTTPStatusCode int
+	// ShouldRetry is the cause's retry flag, or false.
+	ShouldRetry bool
+
 	err error
 }
 
-func (e *DocumentError) Error() string {
+func (e *DocumentTranslationError) Error() string {
 	return "deepl: document translation failed: " + e.Message
 }
 
-// Unwrap exposes the underlying cause, when the failure wrapped one.
-func (e *DocumentError) Unwrap() error { return e.err }
+// Unwrap returns the cause.
+func (e *DocumentTranslationError) Unwrap() error { return e.err }
+
+func newDocumentTranslationError(handle *DocumentHandle, cause error) *DocumentTranslationError {
+	// The cause's own "deepl: " prefix would repeat the one of Error().
+	msg := strings.TrimPrefix(strings.TrimPrefix(cause.Error(), "deepl: "), "error: ")
+	e := &DocumentTranslationError{Handle: handle, Message: msg, err: cause}
+	var de *Error
+	if errors.As(cause, &de) {
+		e.HTTPStatusCode = de.HTTPStatusCode
+		e.ShouldRetry = de.ShouldRetry
+	}
+	return e
+}
 
 // statusError maps a non-success HTTP status to an [*Error] (B7). shouldRetry is
 // decided by the caller, since creates and other requests differ (B4).

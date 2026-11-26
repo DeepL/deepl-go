@@ -131,19 +131,8 @@ func (c *Client) translate(ctx context.Context, texts []string, sourceLang, targ
 }
 
 func setTranslateOptions(req *translateRequest, o *TranslateTextOptions) error {
-	if o.Glossary != nil && len(o.GlossaryIDs) > 0 {
-		return newArgumentError("Glossary and GlossaryIDs cannot be used together")
-	}
-	if len(o.GlossaryIDs) > 5 {
-		return newArgumentError("GlossaryIDs supports at most 5 glossaries")
-	}
-	if o.TranslationMemoryThreshold != nil {
-		if o.TranslationMemory == nil {
-			return newArgumentError("TranslationMemoryThreshold requires TranslationMemory")
-		}
-		if t := *o.TranslationMemoryThreshold; t < 0 || t > 100 {
-			return newArgumentError("TranslationMemoryThreshold must be between 0 and 100")
-		}
+	if err := checkResourceOptions(o.Glossary, o.GlossaryIDs, o.TranslationMemory, o.TranslationMemoryThreshold); err != nil {
+		return err
 	}
 	if o.Glossary != nil {
 		req.GlossaryID = Ptr(o.Glossary.multilingualGlossaryID())
@@ -173,5 +162,25 @@ func setTranslateOptions(req *translateRequest, o *TranslateTextOptions) error {
 	req.IgnoreTags = o.IgnoreTags
 	req.ModelType = o.ModelType
 	req.CustomInstructions = o.CustomInstructions
+	return nil
+}
+
+// checkResourceOptions applies the B17 checks shared by text and document
+// translation.
+func checkResourceOptions(glossary MultilingualGlossaryRef, glossaryIDs []MultilingualGlossaryRef, tm TranslationMemoryRef, threshold *int) error {
+	if glossary != nil && len(glossaryIDs) > 0 {
+		return newArgumentError("Glossary and GlossaryIDs cannot be used together")
+	}
+	if len(glossaryIDs) > 5 {
+		return newArgumentError("GlossaryIDs supports at most 5 glossaries")
+	}
+	if threshold != nil {
+		if tm == nil {
+			return newArgumentError("TranslationMemoryThreshold requires TranslationMemory")
+		}
+		if t := *threshold; t < 0 || t > 100 {
+			return newArgumentError("TranslationMemoryThreshold must be between 0 and 100")
+		}
+	}
 	return nil
 }

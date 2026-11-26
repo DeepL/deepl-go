@@ -136,24 +136,35 @@ func TestLiveGlossaryCRUD(t *testing.T) {
 	}
 }
 
+// TestLiveDocumentRoundTrip calls each document operation once in one flow;
+// TranslateDocument chains the same calls and is covered offline.
 func TestLiveDocumentRoundTrip(t *testing.T) {
 	c := liveClient(t)
+	ctx := context.Background()
 	dir := t.TempDir()
 	in := filepath.Join(dir, "in.txt")
-	out := filepath.Join(dir, "out.txt")
 	if err := os.WriteFile(in, []byte("Hello, world! This is a small document."), 0o644); err != nil {
 		t.Fatal(err)
 	}
-
-	status, err := c.TranslateDocumentFromFile(context.Background(), in, out, "DE")
+	handle, err := c.TranslateDocumentUpload(ctx, in, "EN", "DE", nil)
 	if err != nil {
-		t.Fatalf("live document round trip: %v", err)
+		t.Fatalf("upload: %v", err)
 	}
-	if status.Status != deepl.DocumentStatusCodeDone {
-		t.Fatalf("status = %v, want done", status.Status)
+	if _, err := c.TranslateDocumentGetStatus(ctx, handle); err != nil {
+		t.Fatalf("get status: %v", err)
 	}
-	b, err := os.ReadFile(out)
-	if err != nil || len(b) == 0 {
+	status, err := c.TranslateDocumentWaitUntilDone(ctx, handle, &deepl.WaitOptions{Timeout: deepl.Ptr(5 * time.Minute)})
+	if err != nil {
+		t.Fatalf("wait: %v", err)
+	}
+	if !status.Done() || status.DocumentID == "" {
+		t.Fatalf("status = %+v, want done with an id", status)
+	}
+	out := filepath.Join(dir, "out.txt")
+	if err := c.TranslateDocumentDownload(ctx, handle, out); err != nil {
+		t.Fatalf("download: %v", err)
+	}
+	if b, err := os.ReadFile(out); err != nil || len(b) == 0 {
 		t.Fatalf("translated document empty: %v", err)
 	}
 }
