@@ -61,9 +61,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ReplaceMultilingualGlossaryDictionaryOptions` and `BaseRequestOptions`, each
   with `ExtraBodyParameters`.
 - The multilingual glossary methods return an `*ArgumentError` without sending
-  a request for a nil glossary or one without an id, an empty name or language,
-  no dictionaries, a dictionary without entries, empty CSV content (update and
-  replace from CSV) or an invalid term.
+  a request for a nil glossary or one without an id, an empty language or an
+  invalid term; for an empty name (create and `UpdateMultilingualGlossaryName`),
+  no dictionaries (`CreateMultilingualGlossary`), a dictionary without entries
+  (`CreateMultilingualGlossary`, `UpdateMultilingualGlossaryDictionary`,
+  `ReplaceMultilingualGlossaryDictionary`) and empty CSV content (update and
+  replace from CSV).
 - `RephraseText` (write/rephrase) with `WithRephraseTargetLang`,
   `WithWritingStyle`, and `WithTone`; writing style and tone are mutually
   exclusive (an `ArgumentError` when both are set).

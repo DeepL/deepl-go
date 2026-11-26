@@ -196,9 +196,24 @@ Methods:
 The options (`CreateMultilingualGlossaryOptions`,
 `UpdateMultilingualGlossaryOptions`, `ReplaceMultilingualGlossaryDictionaryOptions`,
 `BaseRequestOptions`; `nil` for none) carry `ExtraBodyParameters`, added to the
-request body last. A `nil` glossary or one without an id, an empty name or
-language, empty CSV content, a dictionary without entries or an invalid term
-return an `*ArgumentError` without sending a request.
+request body last.
+
+These return an `*ArgumentError` without sending a request:
+
+- every method that takes a glossary: a `nil` glossary or one without an id;
+- every method that takes a language pair, directly or in a dictionary: an
+  empty source or target language;
+- every method that sends `GlossaryEntries`: an invalid term;
+- `CreateMultilingualGlossary`, `CreateMultilingualGlossaryFromCSV` and
+  `UpdateMultilingualGlossaryName`: an empty name;
+- `CreateMultilingualGlossary`: no dictionaries;
+- `CreateMultilingualGlossary`, `UpdateMultilingualGlossaryDictionary` and
+  `ReplaceMultilingualGlossaryDictionary`: a dictionary without entries;
+- `UpdateMultilingualGlossaryDictionaryFromCSV` and
+  `ReplaceMultilingualGlossaryDictionaryFromCSV`: empty CSV content.
+
+`UpdateMultilingualGlossary` sends a dictionary without entries as given, and
+treats an empty `Name` as unset.
 
 ### Document translation
 
