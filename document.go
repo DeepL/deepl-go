@@ -25,8 +25,9 @@ const (
 // [Client.TranslateDocument] and the upload methods. Empty strings, nil slices
 // and nil pointers are unset and not sent.
 type TranslateDocumentOptions struct {
-	// Glossary is a single glossary, by id ([GlossaryID]) or as a [Glossary].
-	// Mutually exclusive with GlossaryIDs; requires a source language.
+	// Glossary is a single glossary, by id ([GlossaryID]) or as a
+	// [MultilingualGlossaryInfo]. Mutually exclusive with GlossaryIDs; requires
+	// a source language.
 	Glossary MultilingualGlossaryRef
 	// GlossaryIDs are up to five glossaries, by id or object. Mutually
 	// exclusive with Glossary; requires a source language.

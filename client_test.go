@@ -138,7 +138,7 @@ func TestCallerHeaders(t *testing.T) {
 
 func TestPathAndQueryEncoding(t *testing.T) {
 	s := newStub(t)
-	if err := s.client().DeleteGlossaryDictionary(context.Background(), "a/b c?", "en us", "de+x"); err != nil {
+	if err := s.client().DeleteMultilingualGlossaryDictionary(context.Background(), deepl.GlossaryID("a/b c?"), "en us", "de+x"); err != nil {
 		t.Fatal(err)
 	}
 	r := s.only()

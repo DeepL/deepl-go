@@ -73,7 +73,7 @@ func TestTranslateDocumentUploadSendsOptions(t *testing.T) {
 	s := newStub(t, ok(handleJSON))
 	in := writeInput(t, "hello")
 	h, err := s.client().TranslateDocumentUpload(context.Background(), in, "EN", "DE", &deepl.TranslateDocumentOptions{
-		GlossaryIDs:                []deepl.MultilingualGlossaryRef{deepl.GlossaryID("g1"), deepl.Glossary{GlossaryID: "g2"}},
+		GlossaryIDs:                []deepl.MultilingualGlossaryRef{deepl.GlossaryID("g1"), deepl.MultilingualGlossaryInfo{GlossaryID: "g2"}},
 		StyleRule:                  deepl.StyleRuleID("s1"),
 		StyleProfile:               deepl.StyleProfileID("p1"),
 		TranslationMemory:          deepl.TranslationMemoryID("tm1"),

@@ -96,15 +96,6 @@ const (
 	TonePreferDiplomatic   Tone = "prefer_diplomatic"
 )
 
-// EntriesFormat is the encoding of a glossary dictionary's entries string (the
-// `entries_format` field). Open enum: unknown response values are kept.
-type EntriesFormat string
-
-const (
-	EntriesFormatTSV EntriesFormat = "tsv"
-	EntriesFormatCSV EntriesFormat = "csv"
-)
-
 // DocumentStatusCode is the lifecycle state of a document translation. Open
 // enum: unknown values are kept, and polling continues on them.
 type DocumentStatusCode string
@@ -135,15 +126,15 @@ type translateResponse struct {
 }
 
 // MultilingualGlossaryRef addresses a glossary by id ([GlossaryID]) or as a
-// [Glossary].
+// [MultilingualGlossaryInfo].
 type MultilingualGlossaryRef interface{ multilingualGlossaryID() string }
 
 // GlossaryID is a glossary id, usable wherever a [MultilingualGlossaryRef] is
 // accepted.
 type GlossaryID string
 
-func (id GlossaryID) multilingualGlossaryID() string { return string(id) }
-func (g Glossary) multilingualGlossaryID() string    { return g.GlossaryID }
+func (id GlossaryID) multilingualGlossaryID() string              { return string(id) }
+func (g MultilingualGlossaryInfo) multilingualGlossaryID() string { return g.GlossaryID }
 
 // StyleRuleRef addresses a style rule list by id ([StyleRuleID]) or as a
 // [StyleRule].
@@ -195,39 +186,6 @@ type GlossaryLanguagePair struct {
 
 type glossaryLanguagePairs struct {
 	SupportedLanguages []GlossaryLanguagePair `json:"supported_languages"`
-}
-
-// GlossaryDictionary is one translation direction of a glossary, carrying its
-// entries. Used both as request input and as the entries response body.
-type GlossaryDictionary struct {
-	SourceLang    string        `json:"source_lang"`
-	TargetLang    string        `json:"target_lang"`
-	Entries       string        `json:"entries"`
-	EntriesFormat EntriesFormat `json:"entries_format"`
-}
-
-// GlossaryDictionaryInfo is per-direction dictionary metadata (no entries).
-type GlossaryDictionaryInfo struct {
-	SourceLang string `json:"source_lang"`
-	TargetLang string `json:"target_lang"`
-	EntryCount uint64 `json:"entry_count"`
-}
-
-// Glossary is a multilingual (v3) glossary's metadata. Entries are fetched
-// separately via [Client.GetGlossaryEntries].
-type Glossary struct {
-	GlossaryID   string                   `json:"glossary_id"`
-	Name         string                   `json:"name"`
-	Dictionaries []GlossaryDictionaryInfo `json:"dictionaries"`
-	CreationTime string                   `json:"creation_time"`
-}
-
-type glossaryList struct {
-	Glossaries []Glossary `json:"glossaries"`
-}
-
-type glossaryEntriesResponse struct {
-	Dictionaries []GlossaryDictionary `json:"dictionaries"`
 }
 
 // WriteResult is a single improved text from POST /v2/write/rephrase.

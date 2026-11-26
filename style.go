@@ -25,6 +25,10 @@ type createStyleRuleRequest struct {
 	CustomInstructions []NewCustomInstruction `json:"custom_instructions,omitempty"`
 }
 
+type nameBody struct {
+	Name string `json:"name"`
+}
+
 type configuredRulesRequest struct {
 	ConfiguredRules json.RawMessage `json:"configured_rules"`
 }
