@@ -2,6 +2,7 @@ package deepl_test
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"net"
@@ -237,5 +238,105 @@ func TestContextCancellationIsNotWrapped(t *testing.T) {
 	_, err := clientFor(t, server, deepl.WithMaxRetries(0)).GetUsage(ctx)
 	if err != context.Canceled { //nolint:errorlint // the error must be ctx.Err() itself
 		t.Fatalf("got %#v, want context.Canceled unwrapped", err)
+	}
+}
+
+// tlsServer starts a TLS server with cfg applied and counts connections.
+func tlsServer(t *testing.T, cfg func(*tls.Config)) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var conns atomic.Int32
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	server.Config.ConnState = func(_ net.Conn, st http.ConnState) {
+		if st == http.StateNew {
+			conns.Add(1)
+		}
+	}
+	server.Config.ErrorLog = discardLogger()
+	server.TLS = &tls.Config{}
+	cfg(server.TLS)
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	return server, &conns
+}
+
+func assertTLSErrorNotRetried(t *testing.T, err error, conns int32) {
+	t.Helper()
+	var de *deepl.Error
+	if !errors.Is(err, deepl.ErrConnection) || !errors.As(err, &de) || de.ShouldRetry {
+		t.Fatalf("got %#v, want ErrConnection with ShouldRetry false", err)
+	}
+	if conns != 1 {
+		t.Errorf("connections = %d, want 1 (TLS errors are not retried)", conns)
+	}
+}
+
+func TestTLSHandshakeFailuresNotRetried(t *testing.T) {
+	t.Run("server alert: protocol version", func(t *testing.T) {
+		server, conns := tlsServer(t, func(c *tls.Config) { c.MaxVersion = tls.VersionTLS11 })
+		_, err := clientFor(t, server, deepl.WithInsecureSkipVerify(true)).GetUsage(context.Background())
+		assertTLSErrorNotRetried(t, err, conns.Load())
+	})
+	t.Run("client rejects server version", func(t *testing.T) {
+		server, conns := tlsServer(t, func(c *tls.Config) { c.MinVersion = tls.VersionTLS13 })
+		hc := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{
+			MaxVersion: tls.VersionTLS12, InsecureSkipVerify: true, //nolint:gosec // test server
+		}}}
+		_, err := clientFor(t, server, deepl.WithHTTPClient(hc)).GetUsage(context.Background())
+		assertTLSErrorNotRetried(t, err, conns.Load())
+	})
+	t.Run("https to a plain HTTP server", func(t *testing.T) {
+		var conns atomic.Int32
+		server := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		server.Config.ConnState = func(_ net.Conn, st http.ConnState) {
+			if st == http.StateNew {
+				conns.Add(1)
+			}
+		}
+		server.Config.ErrorLog = discardLogger()
+		server.Start()
+		defer server.Close()
+		c, err := deepl.New(testAuthKey, deepl.WithServerURL(strings.Replace(server.URL, "http://", "https://", 1)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.DisableRetrySleepForTest()
+		_, err = c.GetUsage(context.Background())
+		assertTLSErrorNotRetried(t, err, conns.Load())
+	})
+}
+
+// TestTLSHandshakeTimeoutRetried: a handshake that hangs until the handshake
+// timeout counts as a connect timeout (B4).
+func TestTLSHandshakeTimeoutRetried(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	var accepts atomic.Int32
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			accepts.Add(1)
+			defer func() { _ = conn.Close() }() // hold the connection open, never answer
+		}
+	}()
+	hc := &http.Client{Transport: &http.Transport{TLSHandshakeTimeout: 50 * time.Millisecond}}
+	c, err := deepl.New(testAuthKey, deepl.WithServerURL("https://"+ln.Addr().String()),
+		deepl.WithHTTPClient(hc), deepl.WithMaxRetries(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.DisableRetrySleepForTest()
+	_, err = c.GetUsage(context.Background())
+	var de *deepl.Error
+	if !errors.Is(err, deepl.ErrConnection) || !errors.As(err, &de) || !de.ShouldRetry {
+		t.Fatalf("got %#v, want ErrConnection with ShouldRetry true", err)
+	}
+	if n := accepts.Load(); n != 2 {
+		t.Errorf("connections = %d, want 2 (a handshake timeout is retried)", n)
 	}
 }

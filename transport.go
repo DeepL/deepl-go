@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
@@ -105,8 +106,15 @@ func (c *Client) attempt(ctx context.Context, r apiRequest, fullURL string, time
 		cancel()
 	}
 
-	var wrote atomic.Bool
-	trace := &httptrace.ClientTrace{WroteHeaders: func() { wrote.Store(true) }}
+	var wrote, handshakeFailed atomic.Bool
+	trace := &httptrace.ClientTrace{
+		WroteHeaders: func() { wrote.Store(true) },
+		TLSHandshakeDone: func(_ tls.ConnectionState, err error) {
+			if err != nil {
+				handshakeFailed.Store(true)
+			}
+		},
+	}
 	var body io.Reader
 	if r.body != nil {
 		body = bytes.NewReader(r.body) // also sets req.GetBody for transport-level re-sends
@@ -121,7 +129,7 @@ func (c *Client) attempt(ctx context.Context, r apiRequest, fullURL string, time
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		release()
-		return nil, c.transportError(err, r.create, wrote.Load(), timedOut.Load())
+		return nil, c.transportError(err, r.create, wrote.Load(), handshakeFailed.Load(), timedOut.Load())
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
@@ -158,14 +166,14 @@ func (c *Client) attempt(ctx context.Context, r apiRequest, fullURL string, time
 }
 
 // transportError classifies a failure without an HTTP response (B4, B7).
-func (c *Client) transportError(err error, create, wrote, timedOut bool) error {
+func (c *Client) transportError(err error, create, wrote, handshakeFailed, timedOut bool) error {
 	cause := stripURL(err)
 	var pe *proxyConnectError
 	if errors.As(err, &pe) {
 		e := connectionError(pe.Error(), false, cause)
 		return &attemptError{err: e}
 	}
-	if isTLSError(err) {
+	if !isTimeout(err, timedOut) && (handshakeFailed || isTLSError(err)) {
 		e := connectionError("TLS error: "+cause.Error(), false, cause)
 		return &attemptError{err: e}
 	}
@@ -177,8 +185,16 @@ func (c *Client) transportError(err error, create, wrote, timedOut bool) error {
 	return &attemptError{err: connectionError(msg, retry, cause), retry: retry}
 }
 
+// isTimeout reports a timeout; during the TLS handshake it counts as a connect
+// timeout and is retried (B4).
+func isTimeout(err error, timedOut bool) bool {
+	var ne net.Error
+	return timedOut || errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout())
+}
+
 // isTLSError reports certificate and TLS protocol failures, which are never
-// retried. A handshake timeout is not one of them: it counts as a connect timeout.
+// retried. Failures during the handshake are caught by the handshake trace; this
+// covers errors that carry their TLS type, and an HTTP answer on an HTTPS URL.
 func isTLSError(err error) bool {
 	var (
 		certErr    *tls.CertificateVerificationError
@@ -188,7 +204,7 @@ func isTLSError(err error) bool {
 		recordErr  tls.RecordHeaderError
 		alertErr   tls.AlertError
 	)
-	return errors.As(err, &certErr) || errors.As(err, &authErr) || errors.As(err, &hostErr) ||
+	return errors.Is(err, http.ErrSchemeMismatch) || errors.As(err, &certErr) || errors.As(err, &authErr) || errors.As(err, &hostErr) ||
 		errors.As(err, &invalidErr) || errors.As(err, &recordErr) || errors.As(err, &alertErr)
 }
 
