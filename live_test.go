@@ -135,7 +135,9 @@ func createLiveGlossary(t *testing.T, c *deepl.Client, label string,
 	}
 }
 
-// TestLiveMultilingualGlossary calls each multilingual glossary operation once.
+// TestLiveMultilingualGlossary runs one glossary flow: create, get, list, get
+// entries, replace a dictionary, delete. The other methods send the same
+// requests with other parameters and are covered offline.
 func TestLiveMultilingualGlossary(t *testing.T) {
 	c := liveClient(t)
 	ctx := context.Background()
@@ -150,11 +152,10 @@ func TestLiveMultilingualGlossary(t *testing.T) {
 	if g.CreationTime.IsZero() || len(g.Dictionaries) != 1 || g.Dictionaries[0].EntryCount != 1 {
 		t.Fatalf("create: got %+v", g)
 	}
-	csv := createLiveGlossary(t, c, "glossary-csv", func(name string) (deepl.MultilingualGlossaryInfo, error) {
-		return c.CreateMultilingualGlossaryFromCSV(ctx, name, "en", "fr", "Hello,Bonjour", nil)
-	})
-	if len(csv.Dictionaries) != 1 || csv.Dictionaries[0].EntryCount != 1 {
-		t.Fatalf("create from CSV: got %+v", csv)
+
+	fetched, err := c.GetMultilingualGlossary(ctx, g)
+	if err != nil || fetched.GlossaryID != g.GlossaryID || fetched.Name != g.Name {
+		t.Fatalf("get: %+v, %v", fetched, err)
 	}
 
 	all, err := c.ListMultilingualGlossaries(ctx)
@@ -169,51 +170,16 @@ func TestLiveMultilingualGlossary(t *testing.T) {
 		t.Errorf("list does not contain %s", g.GlossaryID)
 	}
 
-	if g, err = c.UpdateMultilingualGlossaryName(ctx, g, runID+"-glossary-renamed", nil); err != nil || g.Name != runID+"-glossary-renamed" {
-		t.Fatalf("update name: %+v, %v", g, err)
-	}
-	if g, err = c.UpdateMultilingualGlossaryDictionary(ctx, g, enDe(deepl.GlossaryEntries{"Bye": "Tschüss"}), nil); err != nil {
-		t.Fatalf("update dictionary: %v", err)
-	}
-	if g, err = c.UpdateMultilingualGlossaryDictionaryFromCSV(ctx, g, "en", "de", "cat,Katze", nil); err != nil {
-		t.Fatalf("update dictionary from CSV: %v", err)
-	}
-	g, err = c.UpdateMultilingualGlossary(ctx, g, &deepl.UpdateMultilingualGlossaryOptions{
-		Name: runID + "-glossary-updated",
-		Dictionaries: []deepl.MultilingualGlossaryDictionaryEntries{
-			{SourceLang: "de", TargetLang: "en", Entries: deepl.GlossaryEntries{"Hallo": "Hello"}},
-		},
-	})
-	if err != nil || g.Name != runID+"-glossary-updated" || len(g.Dictionaries) != 2 {
-		t.Fatalf("update: %+v, %v", g, err)
-	}
-
 	d, err := c.GetMultilingualGlossaryDictionaryEntries(ctx, g, "en", "de")
-	want := deepl.GlossaryEntries{"Hello": "Guten Tag", "Bye": "Tschüss", "cat": "Katze"}
-	if err != nil || d.SourceLang != "en" || d.TargetLang != "de" || len(d.Entries) != len(want) {
-		t.Fatalf("entries: %+v, %v; want %v", d, err, want)
-	}
-	for k, v := range want {
-		if d.Entries[k] != v {
-			t.Errorf("entries[%q] = %q, want %q", k, d.Entries[k], v)
-		}
+	if err != nil || d.SourceLang != "en" || d.TargetLang != "de" || len(d.Entries) != 1 || d.Entries["Hello"] != "Guten Tag" {
+		t.Fatalf("entries: %+v, %v", d, err)
 	}
 
-	info, err := c.ReplaceMultilingualGlossaryDictionary(ctx, g, enDe(deepl.GlossaryEntries{"one": "eins"}), nil)
-	if err != nil || info.EntryCount != 1 {
+	info, err := c.ReplaceMultilingualGlossaryDictionary(ctx, g, enDe(deepl.GlossaryEntries{"one": "eins", "two": "zwei"}), nil)
+	if err != nil || info.EntryCount != 2 {
 		t.Fatalf("replace dictionary: %+v, %v", info, err)
 	}
-	info, err = c.ReplaceMultilingualGlossaryDictionaryFromCSV(ctx, g, "en", "de", "one,eins\ntwo,zwei", nil)
-	if err != nil || info.EntryCount != 2 {
-		t.Fatalf("replace dictionary from CSV: %+v, %v", info, err)
-	}
 
-	if err := c.DeleteMultilingualGlossaryDictionary(ctx, g, "de", "en"); err != nil {
-		t.Fatalf("delete dictionary: %v", err)
-	}
-	if g, err = c.GetMultilingualGlossary(ctx, g); err != nil || len(g.Dictionaries) != 1 {
-		t.Fatalf("get after dictionary delete: %+v, %v", g, err)
-	}
 	if err := c.DeleteMultilingualGlossary(ctx, g); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
