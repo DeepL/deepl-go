@@ -8,41 +8,44 @@ import (
 	deepl "github.com/DeepLcom/deepl-go"
 )
 
-func TestRephraseWritingStyle(t *testing.T) {
-	c := stubClient(t, getFixture(t, "write_rephrase"))
-	out, err := c.RephraseText(context.Background(), []string{"How are you?"},
-		deepl.WithRephraseTargetLang("EN-US"), deepl.WithWritingStyle(deepl.WritingStyleBusiness))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(out) != 1 || out[0].Text != "How are you doing today?" || out[0].TargetLanguage != "EN-US" {
-		t.Fatalf("got %+v", out)
-	}
-}
+const rephraseOK = `{"improvements":[{"detected_source_language":"EN","target_language":"EN-US","text":"How are you doing today?"}]}`
 
-func TestRephraseTone(t *testing.T) {
-	c := stubClient(t, getFixture(t, "write_rephrase_tone"))
-	out, err := c.RephraseText(context.Background(), []string{"How are you?"},
-		deepl.WithRephraseTargetLang("EN-US"), deepl.WithTone(deepl.ToneConfident))
-	if err != nil {
-		t.Fatal(err)
+func TestRephraseText(t *testing.T) {
+	cases := []struct {
+		name string
+		opt  deepl.RephraseOption
+		body string
+	}{
+		{"writing_style", deepl.WithWritingStyle(deepl.WritingStyleBusiness),
+			`{"text":["How are you?"],"target_lang":"EN-US","writing_style":"business"}`},
+		{"tone", deepl.WithTone(deepl.ToneConfident),
+			`{"text":["How are you?"],"target_lang":"EN-US","tone":"confident"}`},
 	}
-	if len(out) != 1 || out[0].Text == "" {
-		t.Fatalf("got %+v", out)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStub(t, ok(rephraseOK))
+			out, err := s.client().RephraseText(context.Background(), []string{"How are you?"},
+				deepl.WithRephraseTargetLang("EN-US"), tc.opt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(out) != 1 || out[0].Text != "How are you doing today?" || out[0].TargetLanguage != "EN-US" {
+				t.Fatalf("got %+v", out)
+			}
+			assertRequest(t, s.only(), "POST", "/v2/write/rephrase", "", tc.body)
+		})
 	}
 }
 
 func TestRephraseStyleAndToneMutuallyExclusive(t *testing.T) {
-	// Validation happens before any request; point at a closed port to prove no
-	// HTTP call is made.
-	c, err := deepl.New(testAuthKey, deepl.WithBaseURL("http://127.0.0.1:1"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = c.RephraseText(context.Background(), []string{"hi"},
+	s := newStub(t, ok(rephraseOK))
+	_, err := s.client().RephraseText(context.Background(), []string{"hi"},
 		deepl.WithWritingStyle(deepl.WritingStyleBusiness), deepl.WithTone(deepl.ToneConfident))
-	var ce *deepl.ConfigError
-	if !errors.As(err, &ce) {
-		t.Fatalf("got %v, want *ConfigError for writing_style XOR tone", err)
+	var ae *deepl.ArgumentError
+	if !errors.As(err, &ae) {
+		t.Fatalf("got %v, want *ArgumentError", err)
+	}
+	if s.count() != 0 {
+		t.Errorf("an argument error must come before any request, got %d", s.count())
 	}
 }

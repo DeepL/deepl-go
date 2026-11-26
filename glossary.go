@@ -2,7 +2,6 @@ package deepl
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/url"
 )
@@ -17,12 +16,12 @@ type nameBody struct {
 }
 
 // CreateGlossary creates a multilingual (v3) glossary from one or more
-// dictionaries. It is not retried: a retried create after a committed-but-5xx
-// response would duplicate the glossary.
+// dictionaries. As a create, it is retried only on 429 and on failures before the
+// request was sent, so a retry never duplicates the glossary.
 func (c *Client) CreateGlossary(ctx context.Context, name string, dictionaries []GlossaryDictionary) (Glossary, error) {
 	var g Glossary
 	body := createGlossaryRequest{Name: name, Dictionaries: dictionaries}
-	if err := c.sendJSONOnce(ctx, http.MethodPost, "/v3/glossaries", body, &g); err != nil {
+	if err := c.sendJSON(ctx, http.MethodPost, "/v3/glossaries", body, nil, true, &g); err != nil {
 		return Glossary{}, err
 	}
 	return g, nil
@@ -31,7 +30,7 @@ func (c *Client) CreateGlossary(ctx context.Context, name string, dictionaries [
 // ListGlossaries lists all glossaries and their metadata (without entries).
 func (c *Client) ListGlossaries(ctx context.Context) ([]Glossary, error) {
 	var w glossaryList
-	if err := c.getJSON(ctx, "/v3/glossaries", nil, &w); err != nil {
+	if err := c.get(ctx, "/v3/glossaries", nil, &w); err != nil {
 		return nil, err
 	}
 	return w.Glossaries, nil
@@ -40,7 +39,7 @@ func (c *Client) ListGlossaries(ctx context.Context) ([]Glossary, error) {
 // GetGlossary fetches a single glossary's metadata by ID.
 func (c *Client) GetGlossary(ctx context.Context, glossaryID string) (Glossary, error) {
 	var g Glossary
-	if err := c.getJSON(ctx, "/v3/glossaries/"+glossaryID, nil, &g); err != nil {
+	if err := c.get(ctx, "/v3/glossaries/"+escapePath(glossaryID), nil, &g); err != nil {
 		return Glossary{}, err
 	}
 	return g, nil
@@ -49,7 +48,7 @@ func (c *Client) GetGlossary(ctx context.Context, glossaryID string) (Glossary, 
 // RenameGlossary renames a glossary (a PATCH of just its name).
 func (c *Client) RenameGlossary(ctx context.Context, glossaryID, name string) (Glossary, error) {
 	var g Glossary
-	if err := c.sendJSON(ctx, http.MethodPatch, "/v3/glossaries/"+glossaryID, nameBody{Name: name}, &g); err != nil {
+	if err := c.sendJSON(ctx, http.MethodPatch, "/v3/glossaries/"+escapePath(glossaryID), nameBody{Name: name}, nil, false, &g); err != nil {
 		return Glossary{}, err
 	}
 	return g, nil
@@ -57,7 +56,7 @@ func (c *Client) RenameGlossary(ctx context.Context, glossaryID, name string) (G
 
 // DeleteGlossary deletes a glossary by ID.
 func (c *Client) DeleteGlossary(ctx context.Context, glossaryID string) error {
-	return c.sendNoContent(ctx, http.MethodDelete, "/v3/glossaries/"+glossaryID, nil)
+	return c.del(ctx, "/v3/glossaries/"+escapePath(glossaryID), nil)
 }
 
 // GetGlossaryEntries fetches the entries of one glossary dictionary, identified
@@ -65,11 +64,11 @@ func (c *Client) DeleteGlossary(ctx context.Context, glossaryID string) error {
 func (c *Client) GetGlossaryEntries(ctx context.Context, glossaryID, sourceLang, targetLang string) (GlossaryDictionary, error) {
 	var w glossaryEntriesResponse
 	q := url.Values{"source_lang": {sourceLang}, "target_lang": {targetLang}}
-	if err := c.getJSON(ctx, "/v3/glossaries/"+glossaryID+"/entries", q, &w); err != nil {
+	if err := c.get(ctx, "/v3/glossaries/"+escapePath(glossaryID)+"/entries", q, &w); err != nil {
 		return GlossaryDictionary{}, err
 	}
 	if len(w.Dictionaries) == 0 {
-		return GlossaryDictionary{}, errors.New("deepl: glossary entries response contained no dictionary")
+		return GlossaryDictionary{}, &Error{Message: "glossary entries response contained no dictionary", HTTPStatusCode: http.StatusOK}
 	}
 	return w.Dictionaries[0], nil
 }
@@ -78,7 +77,7 @@ func (c *Client) GetGlossaryEntries(ctx context.Context, glossaryID, sourceLang,
 // pair in a glossary, returning its updated metadata.
 func (c *Client) ReplaceGlossaryDictionary(ctx context.Context, glossaryID string, dictionary GlossaryDictionary) (GlossaryDictionaryInfo, error) {
 	var info GlossaryDictionaryInfo
-	if err := c.sendJSON(ctx, http.MethodPut, "/v3/glossaries/"+glossaryID+"/dictionaries", dictionary, &info); err != nil {
+	if err := c.sendJSON(ctx, http.MethodPut, "/v3/glossaries/"+escapePath(glossaryID)+"/dictionaries", dictionary, nil, false, &info); err != nil {
 		return GlossaryDictionaryInfo{}, err
 	}
 	return info, nil
@@ -87,5 +86,5 @@ func (c *Client) ReplaceGlossaryDictionary(ctx context.Context, glossaryID strin
 // DeleteGlossaryDictionary deletes the dictionary for one language pair.
 func (c *Client) DeleteGlossaryDictionary(ctx context.Context, glossaryID, sourceLang, targetLang string) error {
 	q := url.Values{"source_lang": {sourceLang}, "target_lang": {targetLang}}
-	return c.sendNoContent(ctx, http.MethodDelete, "/v3/glossaries/"+glossaryID+"/dictionaries", q)
+	return c.del(ctx, "/v3/glossaries/"+escapePath(glossaryID)+"/dictionaries", q)
 }

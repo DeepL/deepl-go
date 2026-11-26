@@ -6,8 +6,8 @@ import (
 )
 
 // translateRequest is the wire body of POST /v2/translate. Optional fields are
-// pointers or slices with omitempty so an unset option is omitted entirely
-// (matching the pinned fixtures), while an explicitly-false bool is still sent.
+// pointers or slices with omitempty so an unset option is omitted entirely,
+// while an explicitly-false bool is still sent.
 type translateRequest struct {
 	Text                       []string            `json:"text"`
 	TargetLang                 string              `json:"target_lang"`
@@ -145,7 +145,7 @@ func (c *Client) TranslateText(ctx context.Context, texts []string, targetLang s
 		opt(&req)
 	}
 	var resp translateResponse
-	if err := c.sendJSON(ctx, http.MethodPost, "/v2/translate", req, &resp); err != nil {
+	if err := c.sendJSON(ctx, http.MethodPost, "/v2/translate", req, nil, false, &resp); err != nil {
 		return nil, err
 	}
 	return resp.Translations, nil

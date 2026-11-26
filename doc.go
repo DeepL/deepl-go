@@ -16,16 +16,20 @@
 //
 // # Errors
 //
-// Failures map to a typed taxonomy. Match the parameterless categories with
-// [errors.Is] ([ErrAuth], [ErrTooManyRequests], [ErrQuota]) and the data-carrying
-// ones with [errors.As] ([APIError], [NetworkError], [DecodeError],
-// [DocumentError], [ConfigError]).
+// API and connection failures are an [*Error] carrying the API's message, the
+// HTTP status and whether a retry could succeed. Match its kind with [errors.Is]
+// against [ErrAuthorization], [ErrNotFound], [ErrTooManyRequests],
+// [ErrQuotaExceeded] and [ErrConnection]. Invalid arguments are an
+// [*ArgumentError], returned before any request. A cancelled or expired ctx is
+// returned as ctx.Err(), unwrapped.
 //
-// # Retries
+// # Retries and timeouts
 //
-// Requests are retried automatically on 429 and 5xx with full-jitter exponential
-// backoff, honoring Retry-After. Non-idempotent calls — document upload and
-// resource-creating POSTs — are never retried.
+// Requests are retried on 429, 5xx and network failures (not on TLS errors or a
+// proxy's error answer), up to [WithMaxRetries] times (default 5), with
+// exponential backoff from 1 s to 120 s. Calls that create a resource retry only
+// on 429 and on failures before the request was sent. Each attempt has a timeout
+// ([WithTimeout], default 10 s).
 //
 // In scope: text translation, languages, usage, glossary language pairs,
 // document translation, glossaries v3, write/rephrase, style rules v3 (with

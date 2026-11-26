@@ -1,0 +1,241 @@
+package deepl_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	deepl "github.com/DeepLcom/deepl-go"
+)
+
+func TestNewArgumentErrors(t *testing.T) {
+	cases := map[string]struct {
+		key  string
+		opts []deepl.Option
+	}{
+		"empty key":            {"", nil},
+		"blank key":            {" \t\n", nil},
+		"relative server URL":  {"k", []deepl.Option{deepl.WithServerURL("/v2")}},
+		"server URL no host":   {"k", []deepl.Option{deepl.WithServerURL("https://")}},
+		"server URL ftp":       {"k", []deepl.Option{deepl.WithServerURL("ftp://example.com")}},
+		"server URL malformed": {"k", []deepl.Option{deepl.WithServerURL("http://[::1")}},
+		"proxy no scheme":      {"k", []deepl.Option{deepl.WithProxy("proxy.local:3128")}},
+		"proxy malformed":      {"k", []deepl.Option{deepl.WithProxy("http://[::1")}},
+		"negative retries":     {"k", []deepl.Option{deepl.WithMaxRetries(-1)}},
+		"zero timeout":         {"k", []deepl.Option{deepl.WithTimeout(0)}},
+		"nil HTTP client":      {"k", []deepl.Option{deepl.WithHTTPClient(nil)}},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := deepl.New(tc.key, tc.opts...)
+			var ae *deepl.ArgumentError
+			if !errors.As(err, &ae) {
+				t.Fatalf("got %v, want *ArgumentError", err)
+			}
+		})
+	}
+}
+
+func TestNewAcceptsAnyAbsoluteServerURL(t *testing.T) {
+	for _, u := range []string{"http://api.example.com", "https://api.example.com:8443/prefix", "http://10.0.0.1"} {
+		if _, err := deepl.New("k", deepl.WithServerURL(u)); err != nil {
+			t.Errorf("WithServerURL(%q): %v", u, err)
+		}
+	}
+}
+
+func TestIsFreeAccountAuthKey(t *testing.T) {
+	cases := map[string]bool{"abc:fx": true, "abc:fx \n": true, "abc": false, "fx": false, "": false}
+	for key, want := range cases {
+		if got := deepl.IsFreeAccountAuthKey(key); got != want {
+			t.Errorf("IsFreeAccountAuthKey(%q) = %v, want %v", key, got, want)
+		}
+	}
+}
+
+func TestServerURLPathPrefixAndTrailingSlash(t *testing.T) {
+	s := newStub(t, ok(`{"character_count":1,"character_limit":2}`))
+	for _, suffix := range []string{"/prefix", "/prefix/"} {
+		c, err := deepl.New(testAuthKey, deepl.WithServerURL(s.server.URL+suffix))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.GetUsage(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range s.requests {
+		if r.Path != "/prefix/v2/usage" {
+			t.Errorf("path = %q, want /prefix/v2/usage", r.Path)
+		}
+	}
+}
+
+func TestAuthorizationHeaderTrimsKey(t *testing.T) {
+	s := newStub(t, ok(`{"character_count":1,"character_limit":2}`))
+	c, err := deepl.New("  my-key:fx\n", deepl.WithServerURL(s.server.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.GetUsage(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.only().Header.Get("Authorization"); got != "DeepL-Auth-Key my-key:fx" {
+		t.Errorf("Authorization = %q", got)
+	}
+}
+
+func TestDefaultHeaders(t *testing.T) {
+	s := newStub(t, ok(translateOK))
+	if _, err := s.client(deepl.WithAppInfo("my-app", "1.2.0")).TranslateText(context.Background(), []string{"Hi"}, "DE"); err != nil {
+		t.Fatal(err)
+	}
+	h := s.only().Header
+	if got := h.Get("Authorization"); got != "DeepL-Auth-Key "+testAuthKey {
+		t.Errorf("Authorization = %q", got)
+	}
+	if ua := h.Get("User-Agent"); !strings.HasPrefix(ua, "deepl-go/"+deepl.Version+" (") || !strings.HasSuffix(ua, " my-app/1.2.0") {
+		t.Errorf("User-Agent = %q", ua)
+	}
+}
+
+func TestCallerHeaders(t *testing.T) {
+	s := newStub(t, ok(translateOK))
+	c := s.client(deepl.WithHeaders(map[string]string{
+		"X-Trace":        "1",
+		"authorization":  "Custom auth",
+		"User-Agent":     "my-agent",
+		"content-type":   "text/plain",
+		"Content-Length": "1",
+	}))
+	if _, err := c.TranslateText(context.Background(), []string{"Hi"}, "DE"); err != nil {
+		t.Fatal(err)
+	}
+	r := s.only()
+	want := map[string]string{
+		"X-Trace":       "1",
+		"Authorization": "Custom auth",
+		"User-Agent":    "my-agent",
+		"Content-Type":  "application/json",
+	}
+	for k, v := range want {
+		if got := r.Header.Get(k); got != v {
+			t.Errorf("%s = %q, want %q", k, got, v)
+		}
+	}
+	assertRequest(t, r, "POST", "/v2/translate", "", `{"text":["Hi"],"target_lang":"DE"}`)
+}
+
+func TestPathAndQueryEncoding(t *testing.T) {
+	s := newStub(t)
+	if err := s.client().DeleteGlossaryDictionary(context.Background(), "a/b c?", "en us", "de+x"); err != nil {
+		t.Fatal(err)
+	}
+	r := s.only()
+	if r.Path != "/v3/glossaries/a%2Fb%20c%3F/dictionaries" {
+		t.Errorf("path = %q", r.Path)
+	}
+	if r.RawQuery != "source_lang=en%20us&target_lang=de%2Bx" {
+		t.Errorf("query = %q, want a space as %%20", r.RawQuery)
+	}
+}
+
+// TestProxyConnectErrorNotRetried checks that a proxy's error answer to CONNECT
+// is a connection error that is not retried.
+func TestProxyConnectErrorNotRetried(t *testing.T) {
+	var connects atomic.Int32
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodConnect {
+			connects.Add(1)
+		}
+		w.WriteHeader(http.StatusProxyAuthRequired)
+	}))
+	defer proxy.Close()
+
+	c, err := deepl.New(testAuthKey, deepl.WithServerURL("https://api.example.invalid"), deepl.WithProxy(proxy.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.DisableRetrySleepForTest()
+	_, err = c.GetUsage(context.Background())
+	var de *deepl.Error
+	if !errors.Is(err, deepl.ErrConnection) || !errors.As(err, &de) || de.ShouldRetry {
+		t.Fatalf("got %#v, want ErrConnection with ShouldRetry false", err)
+	}
+	if n := connects.Load(); n != 1 {
+		t.Errorf("CONNECT attempts = %d, want 1", n)
+	}
+}
+
+func TestTLSErrorNotRetried(t *testing.T) {
+	var conns atomic.Int32
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	server.Config.ConnState = func(_ net.Conn, st http.ConnState) {
+		if st == http.StateNew {
+			conns.Add(1)
+		}
+	}
+	server.Config.ErrorLog = discardLogger()
+	server.StartTLS()
+	defer server.Close()
+
+	_, err := clientFor(t, server).GetUsage(context.Background())
+	var de *deepl.Error
+	if !errors.Is(err, deepl.ErrConnection) || !errors.As(err, &de) || de.ShouldRetry {
+		t.Fatalf("got %#v, want ErrConnection with ShouldRetry false", err)
+	}
+	if n := conns.Load(); n != 1 {
+		t.Errorf("connections = %d, want 1 (TLS errors are not retried)", n)
+	}
+}
+
+func TestInsecureSkipVerify(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"character_count":1,"character_limit":2}`)
+	}))
+	defer server.Close()
+	if _, err := clientFor(t, server, deepl.WithInsecureSkipVerify(true)).GetUsage(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWithHTTPClientIsUsed(t *testing.T) {
+	s := newStub(t, ok(`{"character_count":1,"character_limit":2}`))
+	var used atomic.Bool
+	hc := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		used.Store(true)
+		return http.DefaultTransport.RoundTrip(r)
+	})}
+	if _, err := s.client(deepl.WithHTTPClient(hc)).GetUsage(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !used.Load() {
+		t.Error("the caller's HTTP client was not used")
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestContextCancellationIsNotWrapped(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		cancel()
+		time.Sleep(50 * time.Millisecond)
+	}))
+	defer server.Close()
+	_, err := clientFor(t, server, deepl.WithMaxRetries(0)).GetUsage(ctx)
+	if err != context.Canceled { //nolint:errorlint // the error must be ctx.Err() itself
+		t.Fatalf("got %#v, want context.Canceled unwrapped", err)
+	}
+}

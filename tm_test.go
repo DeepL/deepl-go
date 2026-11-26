@@ -6,16 +6,13 @@ import (
 )
 
 func TestListTranslationMemories(t *testing.T) {
-	c := stubClient(t, getFixture(t, "translation_memories_list"))
-	tms, err := c.ListTranslationMemories(context.Background())
+	s := newStub(t, ok(`{"translation_memories":[{"translation_memory_id":"a74d88fb","name":"My TM","source_language":"en","target_languages":["de","fr"],"segment_count":1024}],"total_count":1}`))
+	tms, err := s.client().ListTranslationMemories(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tms) != 1 {
-		t.Fatalf("got %d translation memories, want 1", len(tms))
+	if len(tms) != 1 || tms[0].SegmentCount != 1024 || len(tms[0].TargetLanguages) != 2 || tms[0].SourceLanguage != "en" {
+		t.Fatalf("got %+v", tms)
 	}
-	tm := tms[0]
-	if tm.SegmentCount != 1024 || len(tm.TargetLanguages) != 2 || tm.SourceLanguage != "en" {
-		t.Fatalf("got %+v", tm)
-	}
+	assertRequest(t, s.only(), "GET", "/v3/translation_memories", "", "")
 }

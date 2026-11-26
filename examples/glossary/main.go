@@ -1,6 +1,6 @@
 // Command glossary demonstrates creating, using, and deleting a glossary.
 //
-//	export DEEPL_API_KEY=your-key:fx
+//	export DEEPL_AUTH_KEY=your-key:fx
 //	go run ./examples/glossary
 package main
 
@@ -14,9 +14,9 @@ import (
 )
 
 func main() {
-	key := os.Getenv("DEEPL_API_KEY")
+	key := os.Getenv("DEEPL_AUTH_KEY")
 	if key == "" {
-		log.Fatal("set DEEPL_API_KEY in the environment")
+		log.Fatal("set DEEPL_AUTH_KEY in the environment")
 	}
 
 	client, err := deepl.New(key)

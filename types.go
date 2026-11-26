@@ -5,6 +5,9 @@ import (
 	"fmt"
 )
 
+// Ptr returns a pointer to v, for optional *bool and *int option fields.
+func Ptr[T any](v T) *T { return &v }
+
 // Formality is the target-language formality preference (the `formality`
 // option). Only honored by target languages that support it.
 type Formality string
@@ -40,44 +43,25 @@ const (
 )
 
 // ModelType selects the translation model (`model_type`), and — in
-// [TextResult.ModelTypeUsed] — reports which one served a response. Unknown
-// values from the API fail closed (a decode error).
+// [TextResult.ModelTypeUsed] — reports which one served a response. Open enum:
+// any string is sent as given and unknown response values are kept.
 type ModelType string
 
 const (
-	ModelQualityOptimized       ModelType = "quality_optimized"
-	ModelPreferQualityOptimized ModelType = "prefer_quality_optimized"
-	ModelLatencyOptimized       ModelType = "latency_optimized"
+	ModelTypeQualityOptimized       ModelType = "quality_optimized"
+	ModelTypePreferQualityOptimized ModelType = "prefer_quality_optimized"
+	ModelTypeLatencyOptimized       ModelType = "latency_optimized"
 )
-
-func (m *ModelType) UnmarshalJSON(b []byte) error {
-	s, err := unmarshalEnum(b, "model_type",
-		string(ModelQualityOptimized), string(ModelPreferQualityOptimized), string(ModelLatencyOptimized))
-	if err != nil {
-		return err
-	}
-	*m = ModelType(s)
-	return nil
-}
 
 // TagHandlingVersion is the tag-handling algorithm version
 // (`tag_handling_version`), set on a request and echoed in
-// [TextResult.TagHandlingVersion]. Unknown values fail closed.
+// [TextResult.TagHandlingVersion]. Open enum: unknown response values are kept.
 type TagHandlingVersion string
 
 const (
-	TagHandlingV1 TagHandlingVersion = "v1"
-	TagHandlingV2 TagHandlingVersion = "v2"
+	TagHandlingVersionV1 TagHandlingVersion = "v1"
+	TagHandlingVersionV2 TagHandlingVersion = "v2"
 )
-
-func (v *TagHandlingVersion) UnmarshalJSON(b []byte) error {
-	s, err := unmarshalEnum(b, "tag_handling_version", string(TagHandlingV1), string(TagHandlingV2))
-	if err != nil {
-		return err
-	}
-	*v = TagHandlingVersion(s)
-	return nil
-}
 
 // WritingStyle is the desired register of a rephrased text (the `writing_style`
 // rephrase option). Mutually exclusive with [Tone].
@@ -112,7 +96,7 @@ const (
 )
 
 // EntriesFormat is the encoding of a glossary dictionary's entries string (the
-// `entries_format` field). Unknown values fail closed.
+// `entries_format` field). Open enum: unknown response values are kept.
 type EntriesFormat string
 
 const (
@@ -120,52 +104,16 @@ const (
 	EntriesFormatCSV EntriesFormat = "csv"
 )
 
-func (f *EntriesFormat) UnmarshalJSON(b []byte) error {
-	s, err := unmarshalEnum(b, "entries_format", string(EntriesFormatTSV), string(EntriesFormatCSV))
-	if err != nil {
-		return err
-	}
-	*f = EntriesFormat(s)
-	return nil
-}
-
-// DocStatus is the lifecycle state of a document translation. Unknown values
-// fail closed.
-type DocStatus string
+// DocumentStatusCode is the lifecycle state of a document translation. Open
+// enum: unknown values are kept, and polling continues on them.
+type DocumentStatusCode string
 
 const (
-	DocStatusQueued      DocStatus = "queued"
-	DocStatusTranslating DocStatus = "translating"
-	DocStatusDone        DocStatus = "done"
-	DocStatusError       DocStatus = "error"
+	DocumentStatusCodeQueued      DocumentStatusCode = "queued"
+	DocumentStatusCodeTranslating DocumentStatusCode = "translating"
+	DocumentStatusCodeDone        DocumentStatusCode = "done"
+	DocumentStatusCodeError       DocumentStatusCode = "error"
 )
-
-func (s *DocStatus) UnmarshalJSON(b []byte) error {
-	v, err := unmarshalEnum(b, "document status",
-		string(DocStatusQueued), string(DocStatusTranslating), string(DocStatusDone), string(DocStatusError))
-	if err != nil {
-		return err
-	}
-	*s = DocStatus(v)
-	return nil
-}
-
-// unmarshalEnum decodes a JSON string and validates it against a closed set,
-// returning an error (which surfaces as a DecodeError) on an unknown value —
-// encoding/json would otherwise silently accept any string into a string-typed
-// enum.
-func unmarshalEnum(b []byte, name string, allowed ...string) (string, error) {
-	var s string
-	if err := json.Unmarshal(b, &s); err != nil {
-		return "", err
-	}
-	for _, a := range allowed {
-		if s == a {
-			return s, nil
-		}
-	}
-	return "", fmt.Errorf("unknown %s value %q", name, s)
-}
 
 // TextResult is a single translated text from POST /v2/translate.
 type TextResult struct {
@@ -309,7 +257,7 @@ func (h DocumentHandle) GoString() string { return h.String() }
 
 // DocumentStatus is a document-status response from POST /v2/document/{id}.
 type DocumentStatus struct {
-	Status DocStatus `json:"status"`
+	Status DocumentStatusCode `json:"status"`
 	// SecondsRemaining is the estimated time to completion, when translating.
 	SecondsRemaining *uint64 `json:"seconds_remaining,omitempty"`
 	// BilledCharacters is present once done.
@@ -347,8 +295,7 @@ func (u Usage) AnyLimitReached() bool {
 	return false
 }
 
-// usageWire is the flat wire shape of GET /v2/usage; the counters are unsigned so
-// a negative server value is rejected (a decode error) rather than propagated.
+// usageWire is the flat wire shape of GET /v2/usage.
 type usageWire struct {
 	CharacterCount    *uint64 `json:"character_count"`
 	CharacterLimit    *uint64 `json:"character_limit"`

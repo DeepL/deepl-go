@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,83 +22,105 @@ var docHandle = deepl.DocumentHandle{
 	DocumentKey: "key-abcdef0123456789",
 }
 
-func clientFor(t *testing.T, server *httptest.Server) *deepl.Client {
-	t.Helper()
-	c, err := deepl.New(testAuthKey, deepl.WithBaseURL(server.URL))
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.DisableRetrySleepForTest()
-	return c
-}
-
 func TestUploadDocument(t *testing.T) {
-	c := stubClient(t, getFixture(t, "document_upload"))
-	h, err := c.UploadDocument(context.Background(), deepl.DocumentUpload{
-		Filename:   "test.txt",
-		Content:    strings.NewReader("hello"),
-		TargetLang: "DE",
+	var fields map[string][]string
+	var file string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v2/document" {
+			t.Errorf("got %s %s", r.Method, r.URL.Path)
+		}
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Error(err)
+			return
+		}
+		fields = r.MultipartForm.Value
+		f, hdr, err := r.FormFile("file")
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		b, _ := io.ReadAll(f)
+		file = hdr.Filename + ":" + string(b)
+		_, _ = io.WriteString(w, `{"document_id":"doc-1234567890","document_key":"key-abcdef0123456789"}`)
+	}))
+	defer server.Close()
+
+	h, err := clientFor(t, server).UploadDocument(context.Background(), deepl.DocumentUpload{
+		Filename: "test.txt", Content: strings.NewReader("hello"), TargetLang: "DE", SourceLang: "EN", Formality: deepl.FormalityLess,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if h.DocumentID != docHandle.DocumentID || h.DocumentKey != docHandle.DocumentKey {
+	if h != docHandle {
 		t.Fatalf("handle = %+v", h)
+	}
+	want := map[string][]string{"target_lang": {"DE"}, "source_lang": {"EN"}, "formality": {"less"}}
+	if !reflect.DeepEqual(fields, want) {
+		t.Errorf("fields = %v, want %v", fields, want)
+	}
+	if file != "test.txt:hello" {
+		t.Errorf("file part = %q", file)
 	}
 }
 
 func TestPollDocumentSequence(t *testing.T) {
-	c := stubClient(t, getFixture(t, "document_status_sequence"))
-	st, err := c.PollDocumentForTest(context.Background(), docHandle)
+	s := newStub(t,
+		ok(`{"document_id":"doc-1234567890","status":"queued"}`),
+		ok(`{"document_id":"doc-1234567890","status":"future_status"}`),
+		ok(`{"document_id":"doc-1234567890","status":"done","billed_characters":11}`))
+	st, err := s.client().PollDocumentForTest(context.Background(), docHandle)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.Status != deepl.DocStatusDone {
-		t.Fatalf("status = %v, want done", st.Status)
+	if st.Status != deepl.DocumentStatusCodeDone || st.BilledCharacters == nil || *st.BilledCharacters != 11 {
+		t.Fatalf("status = %+v", st)
 	}
-	if st.BilledCharacters == nil || *st.BilledCharacters != 11 {
-		t.Errorf("billed = %v, want 11", st.BilledCharacters)
+	if s.count() != 3 {
+		t.Errorf("status requests = %d, want 3 (an unknown status keeps polling)", s.count())
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	assertRequest(t, s.requests[0], "POST", "/v2/document/doc-1234567890", "", `{"document_key":"key-abcdef0123456789"}`)
 }
 
 func TestPollDocumentErrorCarriesHandle(t *testing.T) {
-	c := stubClient(t, getFixture(t, "document_status_error_sequence"))
-	_, err := c.PollDocumentForTest(context.Background(), docHandle)
+	s := newStub(t,
+		ok(`{"document_id":"doc-1234567890","status":"translating","seconds_remaining":1}`),
+		ok(`{"document_id":"doc-1234567890","status":"error","error_message":"Unsupported file type"}`))
+	_, err := s.client().PollDocumentForTest(context.Background(), docHandle)
 	var de *deepl.DocumentError
 	if !errors.As(err, &de) {
 		t.Fatalf("got %v, want *DocumentError", err)
 	}
-	if de.Handle.DocumentID != docHandle.DocumentID {
-		t.Errorf("handle not preserved: %+v", de.Handle)
-	}
-	if de.Message != "Unsupported file type" {
-		t.Errorf("message = %q", de.Message)
+	if de.Handle != docHandle || de.Message != "Unsupported file type" {
+		t.Errorf("got %+v", de)
 	}
 }
 
 func TestDownloadDocument(t *testing.T) {
-	c := stubClient(t, getFixture(t, "document_result"))
+	const want = "Hallo, Welt! Dies ist das übersetzte Dokument."
+	s := newStub(t, stubResponse{status: 200, body: want})
 	var buf strings.Builder
-	if err := c.DownloadDocument(context.Background(), docHandle, &buf); err != nil {
+	if err := s.client().DownloadDocument(context.Background(), docHandle, &buf); err != nil {
 		t.Fatal(err)
 	}
-	const want = "Hallo, Welt! Dies ist das übersetzte Dokument."
 	if buf.String() != want {
 		t.Fatalf("downloaded %q, want %q", buf.String(), want)
 	}
+	assertRequest(t, s.only(), "POST", "/v2/document/doc-1234567890/result", "", `{"document_key":"key-abcdef0123456789"}`)
 }
 
 func TestDownloadDocumentToFileAtomic(t *testing.T) {
-	c := stubClient(t, getFixture(t, "document_result"))
+	s := newStub(t, stubResponse{status: 200, body: "Hallo, Welt!"})
 	out := filepath.Join(t.TempDir(), "out.txt")
-	if err := c.DownloadDocumentToFile(context.Background(), docHandle, out); err != nil {
+	if err := s.client().DownloadDocumentToFile(context.Background(), docHandle, out); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(out + ".part"); !os.IsNotExist(err) {
 		t.Error("the .part temp file must be renamed away on success")
 	}
 	b, err := os.ReadFile(out)
-	if err != nil || !strings.HasPrefix(string(b), "Hallo, Welt!") {
+	if err != nil || string(b) != "Hallo, Welt!" {
 		t.Fatalf("output = %q, err %v", b, err)
 	}
 }
@@ -112,11 +136,12 @@ func TestUploadNeverRetriedOn5xx(t *testing.T) {
 	_, err := clientFor(t, server).UploadDocument(context.Background(), deepl.DocumentUpload{
 		Filename: "x.txt", Content: strings.NewReader("hi"), TargetLang: "DE",
 	})
-	if err == nil {
-		t.Fatal("expected an error from a 503 upload")
+	var de *deepl.Error
+	if !errors.As(err, &de) || de.HTTPStatusCode != 503 || de.ShouldRetry {
+		t.Fatalf("got %#v, want *Error with status 503 and ShouldRetry false", err)
 	}
 	if n := atomic.LoadInt32(&hits); n != 1 {
-		t.Errorf("upload was attempted %d times; a billed upload must never be retried", n)
+		t.Errorf("upload was attempted %d times; a create must not be retried after a 5xx", n)
 	}
 }
 
@@ -188,7 +213,7 @@ func TestTranslateDocumentFromFileEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.Status != deepl.DocStatusDone {
+	if st.Status != deepl.DocumentStatusCodeDone {
 		t.Errorf("status = %v, want done", st.Status)
 	}
 	b, err := os.ReadFile(out)

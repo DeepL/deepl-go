@@ -1,11 +1,9 @@
 package deepl
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
+	"errors"
 	"io"
-	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -29,8 +27,8 @@ const (
 	pollWallClock = 10 * time.Minute
 )
 
-// DocumentUpload is the input to [Client.UploadDocument]. Content is streamed,
-// not buffered whole, and is rejected past maxUploadBytes.
+// DocumentUpload is the input to [Client.UploadDocument]. Content is buffered so
+// the upload can be re-sent, and is rejected past the 30 MiB upload limit.
 type DocumentUpload struct {
 	// Filename is sent in the multipart file part; DeepL infers the format from
 	// its extension. It must not contain CR, LF, NUL, or a double-quote.
@@ -65,114 +63,75 @@ type documentKeyBody struct {
 // UploadDocument uploads a document for translation, returning the
 // [DocumentHandle] used to poll and download.
 //
-// This is never retried: DeepL bills on acceptance, so a retried upload could
-// double-bill. The request is issued with a single attempt.
+// DeepL bills on acceptance, so as a create the upload is retried only on 429 and
+// on failures before the request was sent. The content is buffered (up to the
+// upload size limit) so such a retry can re-send it.
 func (c *Client) UploadDocument(ctx context.Context, up DocumentUpload) (DocumentHandle, error) {
 	if err := validateMultipartFilename(up.Filename); err != nil {
 		return DocumentHandle{}, err
 	}
 	if up.Content == nil {
-		return DocumentHandle{}, newConfigError("document content reader must not be nil")
+		return DocumentHandle{}, newArgumentError("document content reader must not be nil")
 	}
-
-	pr, pw := io.Pipe()
-	mw := multipart.NewWriter(pw)
-	go func() {
-		// Closing the pipe with the (possibly nil) error propagates both success
-		// and failure to the reader side consumed by the HTTP client.
-		pw.CloseWithError(writeUploadParts(mw, up))
-	}()
-
-	req, err := c.newRequest(ctx, http.MethodPost, c.baseURL+"/v2/document", pr)
+	fields := []formField{{name: "target_lang", value: up.TargetLang}}
+	if up.SourceLang != "" {
+		fields = append(fields, formField{name: "source_lang", value: up.SourceLang})
+	}
+	if up.Formality != "" {
+		fields = append(fields, formField{name: "formality", value: string(up.Formality)})
+	}
+	body, contentType, err := encodeMultipart(mergeFormFields(fields, nil), multipartFile{
+		field: "file", filename: up.Filename, content: up.Content, maxBytes: maxUploadBytes,
+	})
 	if err != nil {
-		return DocumentHandle{}, err
-	}
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return DocumentHandle{}, newNetworkError(err)
-	}
-	defer drainAndClose(resp)
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return DocumentHandle{}, mapStatus(resp.StatusCode, readErrorBody(resp.Body, maxErrorBodyRead))
-	}
-	b, err := readBytesCapped(resp.Body, maxJSONBody)
-	if err != nil {
+		var ae *ArgumentError
+		if errors.As(err, &ae) {
+			return DocumentHandle{}, ae
+		}
 		return DocumentHandle{}, err
 	}
 	var h DocumentHandle
-	if err := json.Unmarshal(b, &h); err != nil {
-		return DocumentHandle{}, newDecodeError(err.Error())
+	if err := c.doJSON(ctx, apiRequest{
+		method: http.MethodPost, path: "/v2/document", body: body, contentType: contentType, create: true,
+	}, &h); err != nil {
+		return DocumentHandle{}, err
 	}
 	return h, nil
 }
 
-// writeUploadParts streams the form fields and file into mw, bounding the file
-// at maxUploadBytes so an unbounded source is rejected rather than streamed
-// forever. It closes mw (writing the trailer) on success.
-func writeUploadParts(mw *multipart.Writer, up DocumentUpload) error {
-	if err := mw.WriteField("target_lang", up.TargetLang); err != nil {
-		return err
-	}
-	if up.SourceLang != "" {
-		if err := mw.WriteField("source_lang", up.SourceLang); err != nil {
-			return err
-		}
-	}
-	if up.Formality != "" {
-		if err := mw.WriteField("formality", string(up.Formality)); err != nil {
-			return err
-		}
-	}
-	part, err := mw.CreateFormFile("file", up.Filename)
-	if err != nil {
-		return err
-	}
-	n, err := io.CopyN(part, up.Content, maxUploadBytes+1)
-	if err != nil && err != io.EOF {
-		return err
-	}
-	if n > maxUploadBytes {
-		return newConfigError("document exceeds the upload size limit")
-	}
-	return mw.Close()
-}
-
-// GetDocumentStatus fetches the current status of a document translation. It is
-// retried on 429/5xx (status polling is idempotent).
+// GetDocumentStatus fetches the current status of a document translation.
 func (c *Client) GetDocumentStatus(ctx context.Context, handle DocumentHandle) (DocumentStatus, error) {
 	var st DocumentStatus
-	if err := c.sendJSON(ctx, http.MethodPost, "/v2/document/"+handle.DocumentID,
-		documentKeyBody{DocumentKey: handle.DocumentKey}, &st); err != nil {
+	if err := c.sendJSON(ctx, http.MethodPost, "/v2/document/"+escapePath(handle.DocumentID),
+		documentKeyBody{DocumentKey: handle.DocumentKey}, nil, false, &st); err != nil {
 		return DocumentStatus{}, err
 	}
 	return st, nil
 }
 
 // DownloadDocument streams a finished translation to w, one chunk at a time so
-// even large results download with bounded memory. The download is idempotent
-// (it does not re-bill), so a transient 429/5xx is retried.
+// even large results download with bounded memory. Failures before the body
+// starts are retried; the timeout does not cover the body copy.
 func (c *Client) DownloadDocument(ctx context.Context, handle DocumentHandle, w io.Writer) error {
-	payload, err := json.Marshal(documentKeyBody{DocumentKey: handle.DocumentKey})
+	payload, err := encodeJSONBody(documentKeyBody{DocumentKey: handle.DocumentKey}, nil)
 	if err != nil {
-		return newConfigError(err.Error())
+		return newArgumentError(err.Error())
 	}
-	fullURL := c.baseURL + "/v2/document/" + handle.DocumentID + "/result"
-	resp, err := c.execute(ctx, func() (*http.Request, error) {
-		req, err := c.newRequest(ctx, http.MethodPost, fullURL, bytes.NewReader(payload))
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("Content-Type", "application/json")
-		return req, nil
+	resp, err := c.execute(ctx, apiRequest{
+		method:      http.MethodPost,
+		path:        "/v2/document/" + escapePath(handle.DocumentID) + "/result",
+		body:        payload,
+		contentType: "application/json",
 	}, true)
 	if err != nil {
 		return err
 	}
-	defer drainAndClose(resp)
-	if _, err := io.Copy(w, resp.Body); err != nil {
-		return newNetworkError(err)
+	defer func() { _ = resp.stream.Close() }()
+	if _, err := io.Copy(w, resp.stream); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		return connectionError("document download interrupted: "+stripURL(err).Error(), true, stripURL(err))
 	}
 	return nil
 }
@@ -212,7 +171,7 @@ func (c *Client) TranslateDocumentFromFile(ctx context.Context, inputPath, outpu
 		return DocumentStatus{}, err
 	}
 	if fi.Size() > maxUploadBytes {
-		return DocumentStatus{}, newConfigError("document exceeds the upload size limit")
+		return DocumentStatus{}, newArgumentError("document exceeds the upload size limit")
 	}
 	f, err := os.Open(inputPath)
 	if err != nil {
@@ -263,9 +222,9 @@ func (c *Client) pollDocument(ctx context.Context, handle DocumentHandle) (Docum
 			}
 		}
 		switch st.Status {
-		case DocStatusDone:
+		case DocumentStatusCodeDone:
 			return st, nil
-		case DocStatusError:
+		case DocumentStatusCodeError:
 			msg := "document translation failed"
 			if st.ErrorMessage != nil {
 				msg = *st.ErrorMessage

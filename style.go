@@ -42,15 +42,15 @@ func WithStyleCustomInstructions(instructions ...NewCustomInstruction) StyleRule
 	return func(r *createStyleRuleRequest) { r.CustomInstructions = instructions }
 }
 
-// CreateStyleRule creates a style rule list for language. It is not retried: a
-// retried create after a committed-but-5xx response would duplicate the list.
+// CreateStyleRule creates a style rule list for language. As a create, it is
+// retried only on 429 and on failures before the request was sent.
 func (c *Client) CreateStyleRule(ctx context.Context, name, language string, opts ...StyleRuleOption) (StyleRule, error) {
 	req := createStyleRuleRequest{Name: name, Language: language}
 	for _, opt := range opts {
 		opt(&req)
 	}
 	var sr StyleRule
-	if err := c.sendJSONOnce(ctx, http.MethodPost, "/v3/style_rules", req, &sr); err != nil {
+	if err := c.sendJSON(ctx, http.MethodPost, "/v3/style_rules", req, nil, true, &sr); err != nil {
 		return StyleRule{}, err
 	}
 	return sr, nil
@@ -64,7 +64,7 @@ func (c *Client) ListStyleRules(ctx context.Context, detailed bool) ([]StyleRule
 		q = url.Values{"detailed": {"true"}}
 	}
 	var w styleRuleList
-	if err := c.getJSON(ctx, "/v3/style_rules", q, &w); err != nil {
+	if err := c.get(ctx, "/v3/style_rules", q, &w); err != nil {
 		return nil, err
 	}
 	return w.StyleRules, nil
@@ -73,7 +73,7 @@ func (c *Client) ListStyleRules(ctx context.Context, detailed bool) ([]StyleRule
 // GetStyleRule fetches a single style rule list (with full detail) by ID.
 func (c *Client) GetStyleRule(ctx context.Context, styleID string) (StyleRule, error) {
 	var sr StyleRule
-	if err := c.getJSON(ctx, "/v3/style_rules/"+styleID, nil, &sr); err != nil {
+	if err := c.get(ctx, "/v3/style_rules/"+escapePath(styleID), nil, &sr); err != nil {
 		return StyleRule{}, err
 	}
 	return sr, nil
@@ -82,7 +82,7 @@ func (c *Client) GetStyleRule(ctx context.Context, styleID string) (StyleRule, e
 // RenameStyleRule renames a style rule list (a PATCH of just its name).
 func (c *Client) RenameStyleRule(ctx context.Context, styleID, name string) (StyleRule, error) {
 	var sr StyleRule
-	if err := c.sendJSON(ctx, http.MethodPatch, "/v3/style_rules/"+styleID, nameBody{Name: name}, &sr); err != nil {
+	if err := c.sendJSON(ctx, http.MethodPatch, "/v3/style_rules/"+escapePath(styleID), nameBody{Name: name}, nil, false, &sr); err != nil {
 		return StyleRule{}, err
 	}
 	return sr, nil
@@ -90,7 +90,7 @@ func (c *Client) RenameStyleRule(ctx context.Context, styleID, name string) (Sty
 
 // DeleteStyleRule deletes a style rule list by ID.
 func (c *Client) DeleteStyleRule(ctx context.Context, styleID string) error {
-	return c.sendNoContent(ctx, http.MethodDelete, "/v3/style_rules/"+styleID, nil)
+	return c.del(ctx, "/v3/style_rules/"+escapePath(styleID), nil)
 }
 
 // ReplaceConfiguredRules replaces all configured rules of a style rule list,
@@ -98,17 +98,18 @@ func (c *Client) DeleteStyleRule(ctx context.Context, styleID string) error {
 func (c *Client) ReplaceConfiguredRules(ctx context.Context, styleID string, configuredRules json.RawMessage) (StyleRule, error) {
 	var sr StyleRule
 	body := configuredRulesRequest{ConfiguredRules: configuredRules}
-	if err := c.sendJSON(ctx, http.MethodPut, "/v3/style_rules/"+styleID+"/configured_rules", body, &sr); err != nil {
+	if err := c.sendJSON(ctx, http.MethodPut, "/v3/style_rules/"+escapePath(styleID)+"/configured_rules", body, nil, false, &sr); err != nil {
 		return StyleRule{}, err
 	}
 	return sr, nil
 }
 
 // AddCustomInstruction adds a custom instruction to a style rule list, returning
-// the updated list. It is not retried (a non-idempotent create).
+// the updated list. As a create, it is retried only on 429 and on failures
+// before the request was sent.
 func (c *Client) AddCustomInstruction(ctx context.Context, styleID string, instruction NewCustomInstruction) (StyleRule, error) {
 	var sr StyleRule
-	if err := c.sendJSONOnce(ctx, http.MethodPost, "/v3/style_rules/"+styleID+"/custom_instructions", instruction, &sr); err != nil {
+	if err := c.sendJSON(ctx, http.MethodPost, "/v3/style_rules/"+escapePath(styleID)+"/custom_instructions", instruction, nil, true, &sr); err != nil {
 		return StyleRule{}, err
 	}
 	return sr, nil
@@ -117,7 +118,7 @@ func (c *Client) AddCustomInstruction(ctx context.Context, styleID string, instr
 // GetCustomInstruction fetches a single custom instruction by its ID.
 func (c *Client) GetCustomInstruction(ctx context.Context, styleID, instructionID string) (CustomInstruction, error) {
 	var ci CustomInstruction
-	if err := c.getJSON(ctx, "/v3/style_rules/"+styleID+"/custom_instructions/"+instructionID, nil, &ci); err != nil {
+	if err := c.get(ctx, "/v3/style_rules/"+escapePath(styleID)+"/custom_instructions/"+escapePath(instructionID), nil, &ci); err != nil {
 		return CustomInstruction{}, err
 	}
 	return ci, nil
@@ -127,7 +128,7 @@ func (c *Client) GetCustomInstruction(ctx context.Context, styleID, instructionI
 // instruction.
 func (c *Client) ReplaceCustomInstruction(ctx context.Context, styleID, instructionID string, instruction NewCustomInstruction) (CustomInstruction, error) {
 	var ci CustomInstruction
-	if err := c.sendJSON(ctx, http.MethodPut, "/v3/style_rules/"+styleID+"/custom_instructions/"+instructionID, instruction, &ci); err != nil {
+	if err := c.sendJSON(ctx, http.MethodPut, "/v3/style_rules/"+escapePath(styleID)+"/custom_instructions/"+escapePath(instructionID), instruction, nil, false, &ci); err != nil {
 		return CustomInstruction{}, err
 	}
 	return ci, nil
@@ -135,5 +136,5 @@ func (c *Client) ReplaceCustomInstruction(ctx context.Context, styleID, instruct
 
 // DeleteCustomInstruction deletes a custom instruction from a style rule list.
 func (c *Client) DeleteCustomInstruction(ctx context.Context, styleID, instructionID string) error {
-	return c.sendNoContent(ctx, http.MethodDelete, "/v3/style_rules/"+styleID+"/custom_instructions/"+instructionID, nil)
+	return c.del(ctx, "/v3/style_rules/"+escapePath(styleID)+"/custom_instructions/"+escapePath(instructionID), nil)
 }

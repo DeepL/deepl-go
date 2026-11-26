@@ -1,0 +1,308 @@
+package deepl_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	deepl "github.com/DeepLcom/deepl-go"
+)
+
+func discardLogger() *log.Logger { return log.New(io.Discard, "", 0) }
+
+func TestErrorMappingOverHTTP(t *testing.T) {
+	cases := []struct {
+		status      int
+		kind        error
+		attempts    int
+		shouldRetry bool
+	}{
+		{400, nil, 1, false},
+		{401, deepl.ErrAuthorization, 1, false},
+		{403, deepl.ErrAuthorization, 1, false},
+		{404, deepl.ErrNotFound, 1, false},
+		{429, deepl.ErrTooManyRequests, 3, true},
+		{456, deepl.ErrQuotaExceeded, 1, false},
+		{500, nil, 3, true},
+		{529, nil, 3, true},
+	}
+	for _, tc := range cases {
+		s := newStub(t, stubResponse{status: tc.status, body: `{"message":"API says no"}`})
+		_, err := s.client(deepl.WithMaxRetries(2)).GetUsage(context.Background())
+		var de *deepl.Error
+		if !errors.As(err, &de) {
+			t.Fatalf("status %d: got %v, want *Error", tc.status, err)
+		}
+		if de.HTTPStatusCode != tc.status || de.Message != "API says no" || de.ShouldRetry != tc.shouldRetry {
+			t.Errorf("status %d: got %+v", tc.status, de)
+		}
+		if tc.kind != nil && !errors.Is(err, tc.kind) {
+			t.Errorf("status %d: errors.Is(%v) = false", tc.status, tc.kind)
+		}
+		if s.count() != tc.attempts {
+			t.Errorf("status %d: attempts = %d, want %d", tc.status, s.count(), tc.attempts)
+		}
+	}
+}
+
+func TestDefaultMaxRetries(t *testing.T) {
+	s := newStub(t, stubResponse{status: 429})
+	_, err := s.client().GetUsage(context.Background())
+	if !errors.Is(err, deepl.ErrTooManyRequests) {
+		t.Fatalf("got %v", err)
+	}
+	if s.count() != 6 {
+		t.Errorf("attempts = %d, want 6 (5 retries after the first attempt)", s.count())
+	}
+}
+
+func TestMaxRetriesZero(t *testing.T) {
+	s := newStub(t, stubResponse{status: 503})
+	if _, err := s.client(deepl.WithMaxRetries(0)).GetUsage(context.Background()); err == nil {
+		t.Fatal("want an error")
+	}
+	if s.count() != 1 {
+		t.Errorf("attempts = %d, want 1", s.count())
+	}
+}
+
+func TestRetryThenSuccess(t *testing.T) {
+	s := newStub(t, stubResponse{status: 429}, stubResponse{status: 503}, ok(translateOK))
+	out, err := s.client().TranslateText(context.Background(), []string{"Hello"}, "DE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out[0].Text != "Hallo" || s.count() != 3 {
+		t.Fatalf("got %+v after %d attempts", out, s.count())
+	}
+}
+
+// createCalls are the methods that create a resource (B4 creates).
+func createCalls() map[string]func(*deepl.Client) error {
+	ctx := context.Background()
+	return map[string]func(*deepl.Client) error{
+		"CreateGlossary": func(c *deepl.Client) error {
+			_, err := c.CreateGlossary(ctx, "g", nil)
+			return err
+		},
+		"CreateStyleRule": func(c *deepl.Client) error {
+			_, err := c.CreateStyleRule(ctx, "s", "en")
+			return err
+		},
+		"AddCustomInstruction": func(c *deepl.Client) error {
+			_, err := c.AddCustomInstruction(ctx, "id", deepl.NewCustomInstruction{Label: "l", Prompt: "p"})
+			return err
+		},
+	}
+}
+
+func TestCreatesRetryOnlyOn429(t *testing.T) {
+	for name, call := range createCalls() {
+		t.Run(name, func(t *testing.T) {
+			s := newStub(t, stubResponse{status: 503, body: `{"message":"busy"}`})
+			err := call(s.client())
+			var de *deepl.Error
+			if !errors.As(err, &de) || de.HTTPStatusCode != 503 || de.ShouldRetry {
+				t.Fatalf("got %#v, want status 503 with ShouldRetry false", err)
+			}
+			if s.count() != 1 {
+				t.Errorf("attempts after 503 = %d, want 1", s.count())
+			}
+
+			s = newStub(t, stubResponse{status: 429}, ok(`{}`))
+			if err := call(s.client()); err != nil {
+				t.Fatal(err)
+			}
+			if s.count() != 2 {
+				t.Errorf("attempts after 429 = %d, want 2", s.count())
+			}
+		})
+	}
+}
+
+// TestCreateRetriedBeforeRequestWritten fails the first dial: nothing was sent,
+// so a create is retried.
+func TestCreateRetriedBeforeRequestWritten(t *testing.T) {
+	s := newStub(t, ok(glossaryJSON))
+	var dials atomic.Int32
+	transport := &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if dials.Add(1) == 1 {
+			return nil, errors.New("connection refused")
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}}
+	defer transport.CloseIdleConnections()
+	if _, err := s.client(deepl.WithHTTPClient(&http.Client{Transport: transport})).CreateGlossary(context.Background(), "g", nil); err != nil {
+		t.Fatal(err)
+	}
+	if dials.Load() != 2 || s.count() != 1 {
+		t.Errorf("dials = %d, requests = %d, want 2 and 1", dials.Load(), s.count())
+	}
+}
+
+// closingServer reads each request, then drops the connection without answering.
+func closingServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		_, _ = io.ReadAll(r.Body)
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err == nil {
+			_ = conn.Close()
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server, &hits
+}
+
+func TestCreateNotRetriedAfterRequestWritten(t *testing.T) {
+	for name, call := range createCalls() {
+		t.Run(name, func(t *testing.T) {
+			server, hits := closingServer(t)
+			err := call(clientFor(t, server))
+			var de *deepl.Error
+			if !errors.Is(err, deepl.ErrConnection) || !errors.As(err, &de) || de.ShouldRetry {
+				t.Fatalf("got %#v, want ErrConnection with ShouldRetry false", err)
+			}
+			if hits.Load() != 1 {
+				t.Errorf("attempts = %d, want 1", hits.Load())
+			}
+		})
+	}
+}
+
+func TestNonCreateRetriedAfterRequestWritten(t *testing.T) {
+	server, hits := closingServer(t)
+	_, err := clientFor(t, server, deepl.WithMaxRetries(2)).RenameGlossary(context.Background(), "id", "n")
+	var de *deepl.Error
+	if !errors.Is(err, deepl.ErrConnection) || !errors.As(err, &de) || !de.ShouldRetry || de.HTTPStatusCode != 0 {
+		t.Fatalf("got %#v, want ErrConnection with ShouldRetry true", err)
+	}
+	if hits.Load() != 3 {
+		t.Errorf("attempts = %d, want 3", hits.Load())
+	}
+}
+
+// cutOffServer announces a longer body than it sends.
+func cutOffServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Length", "100")
+		_, _ = io.WriteString(w, `{"glossary`)
+	}))
+	server.Config.ErrorLog = discardLogger()
+	t.Cleanup(server.Close)
+	return server, &hits
+}
+
+func TestCutOffBody(t *testing.T) {
+	server, hits := cutOffServer(t)
+	_, err := clientFor(t, server, deepl.WithMaxRetries(2)).GetGlossary(context.Background(), "id")
+	var de *deepl.Error
+	if !errors.Is(err, deepl.ErrConnection) || !errors.As(err, &de) || !de.ShouldRetry {
+		t.Fatalf("read: got %#v, want ErrConnection with ShouldRetry true", err)
+	}
+	if hits.Load() != 3 {
+		t.Errorf("read attempts = %d, want 3", hits.Load())
+	}
+
+	server, hits = cutOffServer(t)
+	_, err = clientFor(t, server, deepl.WithMaxRetries(2)).CreateGlossary(context.Background(), "g", nil)
+	if !errors.Is(err, deepl.ErrConnection) || !errors.As(err, &de) || !de.ShouldRetry {
+		t.Fatalf("create: got %#v, want ErrConnection with ShouldRetry true", err)
+	}
+	if hits.Load() != 1 {
+		t.Errorf("create attempts = %d, want 1", hits.Load())
+	}
+}
+
+// slowServer delays the first `slow` responses by delay.
+func slowServer(t *testing.T, slow int32, delay time.Duration, body string) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) <= slow {
+			select {
+			case <-time.After(delay):
+			case <-r.Context().Done():
+				return
+			}
+		}
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(server.Close)
+	return server, &hits
+}
+
+func TestPerAttemptTimeout(t *testing.T) {
+	const usage = `{"character_count":1,"character_limit":2}`
+	server, hits := slowServer(t, 1, time.Second, usage)
+	c := clientFor(t, server, deepl.WithTimeout(50*time.Millisecond))
+	c.SetInitialBackoffForTest(10 * time.Millisecond)
+	if _, err := c.GetUsage(context.Background()); err != nil {
+		t.Fatalf("timed-out attempt should be retried: %v", err)
+	}
+	if hits.Load() != 2 {
+		t.Errorf("attempts = %d, want 2", hits.Load())
+	}
+
+	server, hits = slowServer(t, 100, time.Second, usage)
+	c = clientFor(t, server, deepl.WithTimeout(50*time.Millisecond), deepl.WithMaxRetries(1))
+	c.SetInitialBackoffForTest(10 * time.Millisecond)
+	_, err := c.GetUsage(context.Background())
+	var de *deepl.Error
+	if !errors.Is(err, deepl.ErrConnection) || !errors.As(err, &de) || !de.ShouldRetry {
+		t.Fatalf("got %#v, want ErrConnection with ShouldRetry true", err)
+	}
+	if hits.Load() != 2 {
+		t.Errorf("attempts = %d, want 2", hits.Load())
+	}
+}
+
+// TestTimeoutExtendsToBackoffDeadline: the effective timeout is
+// max(timeout, time until the backoff deadline).
+func TestTimeoutExtendsToBackoffDeadline(t *testing.T) {
+	server, hits := slowServer(t, 1, 150*time.Millisecond, `{"character_count":1,"character_limit":2}`)
+	c := clientFor(t, server, deepl.WithTimeout(50*time.Millisecond))
+	c.SetInitialBackoffForTest(500 * time.Millisecond)
+	if _, err := c.GetUsage(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if hits.Load() != 1 {
+		t.Errorf("attempts = %d, want 1", hits.Load())
+	}
+}
+
+func TestTimeoutDoesNotCutStreamedDownload(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "first ")
+		w.(http.Flusher).Flush()
+		time.Sleep(200 * time.Millisecond)
+		_, _ = io.WriteString(w, "second")
+	}))
+	defer server.Close()
+	c := clientFor(t, server, deepl.WithTimeout(50*time.Millisecond))
+	c.SetInitialBackoffForTest(10 * time.Millisecond)
+	var buf safeBuffer
+	if err := c.DownloadDocument(context.Background(), docHandle, &buf); err != nil {
+		t.Fatal(err)
+	}
+	if buf.String() != "first second" {
+		t.Errorf("downloaded %q", buf.String())
+	}
+}
+
+type safeBuffer struct{ b []byte }
+
+func (s *safeBuffer) Write(p []byte) (int, error) { s.b = append(s.b, p...); return len(p), nil }
+func (s *safeBuffer) String() string              { return string(s.b) }

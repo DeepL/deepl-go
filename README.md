@@ -10,8 +10,8 @@ A Go client for the [DeepL API](https://developers.deepl.com).
 - **Multilingual glossaries** (v3)
 - **Write / rephrase**, style rules, and translation-memory listing
 - **Languages and usage** lookup
-- **Free/Pro endpoint auto-detection**, automatic retries with full-jitter
-  backoff, a typed error taxonomy, and `context.Context` support throughout
+- **Free/Pro endpoint auto-detection**, automatic retries with exponential
+  backoff, typed errors, and `context.Context` support throughout
 - **Zero third-party dependencies** — only the Go standard library
 
 Realtime voice, admin endpoints, and the legacy glossary v2 API are out of scope.
@@ -127,65 +127,91 @@ if err != nil {
 	}
 	log.Fatal(err)
 }
-fmt.Println(status.Status) // deepl.DocStatusDone
+fmt.Println(status.Status) // deepl.DocumentStatusCodeDone
 ```
 
 ### Errors
 
-All operations return a typed error. The parameterless categories are sentinels
-matched with `errors.Is`; the data-carrying ones are matched with `errors.As`:
+API and connection failures are a `*deepl.Error` with `Message` (the API's
+error message), `HTTPStatusCode` (0 when no response arrived) and `ShouldRetry`.
+Match its kind with `errors.Is`:
 
-| Error | Meaning |
+| Sentinel | Meaning |
 |---|---|
-| `deepl.ErrAuth` | 403 — auth key rejected |
-| `deepl.ErrTooManyRequests` | 429 — rate limited |
-| `deepl.ErrQuota` | 456 — character quota exhausted |
-| `*deepl.APIError` | any other non-success status (`Status`, `Body`) |
-| `*deepl.NetworkError` | transport-level failure |
-| `*deepl.DecodeError` | the response body could not be decoded |
-| `*deepl.DocumentError` | document translation failed; `Handle` retained for recovery |
-| `*deepl.ConfigError` | invalid client configuration |
+| `deepl.ErrAuthorization` | 401 or 403: the auth key is invalid or not authorized |
+| `deepl.ErrNotFound` | 404 |
+| `deepl.ErrTooManyRequests` | 429 after all retries |
+| `deepl.ErrQuotaExceeded` | 456: quota exceeded |
+| `deepl.ErrConnection` | no HTTP response: DNS, connect, timeout, reset, TLS, proxy error |
+
+Any other status (400, 5xx) and an unparseable response are a `*deepl.Error`
+without a kind. Invalid arguments and client options are a `*deepl.ArgumentError`,
+returned before any request. When the `ctx` you pass is cancelled or expires,
+the call returns `ctx.Err()` unwrapped. `*deepl.DocumentError` reports a failed
+document translation and keeps the `Handle` for recovery.
 
 ```go
 results, err := client.TranslateText(ctx, []string{"Hello"}, "DE")
+var deeplErr *deepl.Error
 switch {
-case errors.Is(err, deepl.ErrQuota):
+case errors.Is(err, deepl.ErrQuotaExceeded):
 	// handle quota exhaustion
-case err != nil:
-	var apiErr *deepl.APIError
-	if errors.As(err, &apiErr) {
-		log.Printf("status %d: %s", apiErr.Status, apiErr.Body)
-	}
+case errors.As(err, &deeplErr):
+	log.Printf("status %d, retry may help: %v: %s",
+		deeplErr.HTTPStatusCode, deeplErr.ShouldRetry, deeplErr.Message)
 }
 ```
 
 ### Configuration
 
-`New` is the zero-config constructor; functional options expose the knobs:
+`New` takes the auth key and functional options:
 
 ```go
 client, err := deepl.New("your-key:fx",
-	deepl.WithTimeout(30*time.Second),
-	deepl.WithProxy("http://proxy.internal:8080"),
-	deepl.WithUserAgent("my-app/1.0"),
+	deepl.WithServerURL("https://api.deepl.com"),
+	deepl.WithHeaders(map[string]string{"X-Trace": "1"}),
+	deepl.WithMaxRetries(3),
+	deepl.WithTimeout(20*time.Second),
+	deepl.WithProxy("http://proxy.local:3128"),
+	deepl.WithSendPlatformInfo(false),
+	deepl.WithAppInfo("my-app", "1.2.0"),
 )
 ```
 
-- **Endpoint** — auto-detected from the `:fx` suffix; override with `WithBaseURL`.
-  A non-`https` URL to a non-loopback host is rejected (the auth key would be
-  sent in cleartext).
-- **User-Agent** — defaults to `deepl-go/<version> (<os>; <arch>)`;
-  `WithSendPlatformInfo(false)` drops the suffix, or `WithUserAgent` overrides it.
-- **Timeout / proxy** — `WithTimeout`, `WithProxy`. For full control supply your
-  own `*http.Client` with `WithHTTPClient`.
-- **TLS** — full verification by default; `WithInsecureSkipVerify(true)` disables
-  it (testing only) and emits a warning.
-- **Retries** — automatic on 429/5xx with full-jitter backoff.
+- **`WithServerURL`**: defaults to `https://api-free.deepl.com` for a Free key
+  (`deepl.IsFreeAccountAuthKey`, a `:fx` suffix) and `https://api.deepl.com`
+  otherwise. Any absolute `http` or `https` URL with a host; a path prefix is kept.
+- **`WithHeaders`**: sent with every request. They win over the SDK's headers,
+  `Authorization` and `User-Agent` included; `Content-Type`, `Content-Length`,
+  `Transfer-Encoding` and `Host` keep the SDK's value.
+- **`WithMaxRetries`**: retries after the first attempt, default 5. Retried: 429,
+  5xx and network failures except TLS errors and a proxy's error answer. Waits
+  start at 1 s and grow ×1.6 up to 120 s, with ±23 % jitter. Calls that create
+  a resource (document upload, glossary, style rule and custom instruction
+  creation) retry only on 429 and on failures before the request was sent.
+- **`WithTimeout`**: per attempt, default 10 s; at least the time until the next
+  retry would start. For a document download it covers the time until the
+  response starts, not the body copy.
+- **`WithProxy`**: an `http` or `https` proxy URL. Without it, the standard
+  `HTTPS_PROXY`/`NO_PROXY` environment variables apply.
+- **`WithSendPlatformInfo`**, **`WithAppInfo`**: the User-Agent is
+  `deepl-go/<version> (<os>) go/<go version> <appName>/<appVersion>`; the
+  platform part is on by default, the app part only with `WithAppInfo`.
+
+Additional options and limits of this SDK:
+
+- **`WithHTTPClient`**: use your own `*http.Client`. `WithProxy` and
+  `WithInsecureSkipVerify` do not apply to it; retries and `WithTimeout` do.
+- **`WithInsecureSkipVerify(true)`**: disables TLS certificate verification, for
+  testing only.
+- **Size limits**: JSON responses are read up to 10 MiB, document uploads up to
+  30 MiB.
+- **Error messages**: the API's error message is truncated to 200 characters.
 
 When running examples, export the key rather than inlining it:
 
 ```bash
-export DEEPL_API_KEY=your-key:fx
+export DEEPL_AUTH_KEY=your-key:fx
 go run ./examples/translate
 ```
 
@@ -193,7 +219,7 @@ go run ./examples/translate
 
 ```bash
 go build ./...
-go test ./...          # hermetic; live tests run only when DEEPL_API_KEY is set
+go test ./...          # offline; real-API tests run only when DEEPL_AUTH_KEY is set
 gofmt -l .             # must print nothing
 go vet ./...
 golangci-lint run

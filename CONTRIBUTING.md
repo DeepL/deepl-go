@@ -23,7 +23,7 @@ it's something we'd accept.
 
 ```bash
 go build ./...
-go test ./...                       # hermetic; live tests run when DEEPL_API_KEY is set
+go test ./...                       # offline; real-API tests run when DEEPL_AUTH_KEY is set
 gofmt -l .                          # must print nothing
 go vet ./...
 golangci-lint run
@@ -33,8 +33,9 @@ Practices for this repo:
 
 - **TDD** — write a failing test first, then the minimal code to pass it, then
   refactor. Group tests with the logic they cover.
-- **Tests** — in-process `httptest` stub tests are the required, hermetic CI
-  gate; live tests (gated on `DEEPL_API_KEY`) validate against the real API.
+- **Tests** — in-process `httptest` stub tests are the required, offline CI
+  gate; real-API tests (`TestLive*`, gated on `DEEPL_AUTH_KEY`, optionally
+  `DEEPL_SERVER_URL`) validate against the real API.
 - **Commits** — [Conventional Commits](https://www.conventionalcommits.org/),
   one logical change per commit.
 - **Versioning** — [Semantic Versioning](https://semver.org/). `v0.x` while

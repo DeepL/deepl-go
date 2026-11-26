@@ -5,20 +5,18 @@ import (
 	"time"
 )
 
-// Test-only seams. This file is compiled only into the test binary (it ends in
-// _test.go), so these helpers never reach consumers — the canonical Go way to
-// expose internals to a black-box (deepl_test) test package.
+// Test-only seams, compiled only into the test binary.
 
 // DisableRetrySleepForTest replaces the backoff sleep with a no-op so retry
-// fixtures run without waiting.
+// tests run without waiting.
 func (c *Client) DisableRetrySleepForTest() {
-	c.sleep = func(context.Context, time.Duration) error { return nil }
+	c.sleep = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
 }
 
-// SetClockForTest pins the client's clock, making Retry-After HTTP-date handling
-// deterministic.
-func (c *Client) SetClockForTest(now time.Time) {
-	c.clock = func() time.Time { return now }
+// SetInitialBackoffForTest shortens the first backoff wait. The per-attempt
+// timeout is at least this wait (B5), so timeout tests need it small.
+func (c *Client) SetInitialBackoffForTest(d time.Duration) {
+	c.backoffInitial = d
 }
 
 // PollDocumentForTest drives the internal poll loop directly.
