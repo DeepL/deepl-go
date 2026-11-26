@@ -75,9 +75,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`CreateMultilingualGlossary`, `UpdateMultilingualGlossaryDictionary`,
   `ReplaceMultilingualGlossaryDictionary`) and empty CSV content (update and
   replace from CSV).
-- `RephraseText` (write/rephrase) with `WithRephraseTargetLang`,
-  `WithWritingStyle`, and `WithTone`; writing style and tone are mutually
-  exclusive (an `ArgumentError` when both are set).
+- `RephraseText` and `RephraseTexts` (write/rephrase) with
+  `RephraseTextOptions` (`WritingStyle`, `Tone`, `ExtraBodyParameters`).
+- `CorrectText` and `CorrectTexts` (write/correct) with `CorrectTextOptions`
+  (`ExtraBodyParameters`).
+- The write methods return an `*ArgumentError` without sending a request for an
+  empty text, and an `*Error` when the response has fewer results than texts
+  sent.
 - Style rule lists (v3): `CreateStyleRule`, `ListStyleRules`, `GetStyleRule`,
   `RenameStyleRule`, `DeleteStyleRule`, `ReplaceConfiguredRules`, and
   custom-instruction CRUD (`AddCustomInstruction`, `GetCustomInstruction`,
@@ -172,6 +176,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `Usage.AnyLimitReached` is renamed `AnyCharacterLimitReached`
   and considers only `Character` and `APIKeyCharacter` (documents no longer
   count). `UsageDetail.Count` and `Limit` are `int64` (were `uint64`).
+- **Breaking:** `RephraseText(ctx, text, targetLang, opts)` takes one text and
+  returns one `WriteResult`; `RephraseTexts(ctx, texts, targetLang, opts)`
+  takes a list. The target language is a positional argument (`""` keeps the
+  language of the input text) and options are a `*RephraseTextOptions` struct
+  (`nil` for none) instead of functional options.
+- **Breaking:** setting both writing style and tone is no longer rejected by the
+  SDK; the API decides.
+- **Breaking:** `Tone` is renamed `WritingTone` (constants `WritingToneDefault`,
+  `WritingToneConfident`, …) and `WriteResult.DetectedSourceLang`
+  `DetectedSourceLanguage`.
 
 - Response enums are open: `ModelType`, `TagHandlingVersion` and
   `DocumentStatusCode` (renamed from `DocStatus`) keep unknown API values
@@ -192,6 +206,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `GlossaryDictionary` and `EntriesFormat`, replaced by
   `MultilingualGlossaryDictionaryEntries` and `GlossaryEntries`; use the
   `*FromCSV` methods for CSV entries.
+- `RephraseOption`, `WithRephraseTargetLang`, `WithWritingStyle` and `WithTone`;
+  use the `targetLang` argument and `RephraseTextOptions`.
 - `TranslateOption` and its `With*` functions (`WithSourceLang`,
   `WithGlossaryID`, `WithStyleID`, `WithTranslationMemoryID`,
   `WithShowBilledCharacters`, …); use `TranslateTextOptions`.

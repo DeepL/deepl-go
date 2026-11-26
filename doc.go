@@ -34,8 +34,8 @@
 // ([WithTimeout], default 10 s).
 //
 // In scope: text translation, languages, usage, glossary language pairs,
-// document translation, glossaries v3, write/rephrase, style rules v3 (with
-// custom instructions), and translation-memory listing.
+// document translation, glossaries v3, write (rephrase and correct), style
+// rules v3 (with custom instructions), and translation-memory listing.
 //
 // [DeepL API]: https://developers.deepl.com
 package deepl

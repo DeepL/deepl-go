@@ -66,7 +66,7 @@ const (
 )
 
 // WritingStyle is the desired register of a rephrased text (the `writing_style`
-// rephrase option). Mutually exclusive with [Tone].
+// rephrase option).
 type WritingStyle string
 
 const (
@@ -81,20 +81,20 @@ const (
 	WritingStylePreferCasual   WritingStyle = "prefer_casual"
 )
 
-// Tone is the desired tone of a rephrased text (the `tone` rephrase option).
-// Mutually exclusive with [WritingStyle].
-type Tone string
+// WritingTone is the desired tone of a rephrased text (the `tone` rephrase
+// option).
+type WritingTone string
 
 const (
-	ToneDefault            Tone = "default"
-	ToneEnthusiastic       Tone = "enthusiastic"
-	ToneFriendly           Tone = "friendly"
-	ToneConfident          Tone = "confident"
-	ToneDiplomatic         Tone = "diplomatic"
-	TonePreferEnthusiastic Tone = "prefer_enthusiastic"
-	TonePreferFriendly     Tone = "prefer_friendly"
-	TonePreferConfident    Tone = "prefer_confident"
-	TonePreferDiplomatic   Tone = "prefer_diplomatic"
+	WritingToneDefault            WritingTone = "default"
+	WritingToneEnthusiastic       WritingTone = "enthusiastic"
+	WritingToneFriendly           WritingTone = "friendly"
+	WritingToneConfident          WritingTone = "confident"
+	WritingToneDiplomatic         WritingTone = "diplomatic"
+	WritingTonePreferEnthusiastic WritingTone = "prefer_enthusiastic"
+	WritingTonePreferFriendly     WritingTone = "prefer_friendly"
+	WritingTonePreferConfident    WritingTone = "prefer_confident"
+	WritingTonePreferDiplomatic   WritingTone = "prefer_diplomatic"
 )
 
 // DocumentStatusCode is the lifecycle state of a document translation. Open
@@ -241,14 +241,15 @@ type LanguageSupport struct {
 	Features       map[string]LanguageFeature `json:"features"`
 }
 
-// WriteResult is a single improved text from POST /v2/write/rephrase.
+// WriteResult is a single improved text from POST /v2/write/rephrase or
+// POST /v2/write/correct.
 type WriteResult struct {
-	Text               string `json:"text"`
-	DetectedSourceLang string `json:"detected_source_language"`
-	TargetLanguage     string `json:"target_language"`
+	Text                   string `json:"text"`
+	DetectedSourceLanguage string `json:"detected_source_language"`
+	TargetLanguage         string `json:"target_language"`
 }
 
-type rephraseResponse struct {
+type writeResponse struct {
 	Improvements []WriteResult `json:"improvements"`
 }
 
