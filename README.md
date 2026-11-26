@@ -176,7 +176,9 @@ if err != nil {
 	}
 	log.Fatal(err)
 }
-fmt.Println(status.Done(), *status.BilledCharacters)
+if status.BilledCharacters != nil {
+	fmt.Println("billed characters:", *status.BilledCharacters)
+}
 ```
 
 Or run the steps yourself:
