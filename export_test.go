@@ -44,3 +44,7 @@ func (c *Client) FakeClockForTest() *[]time.Duration {
 	}
 	return &sleeps
 }
+
+// DisableRetrySleepForTest replaces the backoff sleep with a no-op so retry
+// tests run without waiting.
+func (a *AdminClient) DisableRetrySleepForTest() { a.client.DisableRetrySleepForTest() }

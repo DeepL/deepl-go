@@ -29,8 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   starting at 1 s, ×1.6 per retry up to 120 s, ±23 % jitter. TLS errors and a
   proxy's error answer to `CONNECT` are not retried. Calls that create a
   resource (document upload, glossary, style rule, custom instruction, style
-  profile and translation memory import/export creation) retry only on 429 and
-  on failures before the request was sent.
+  profile, translation memory import/export and developer key creation) retry
+  only on 429 and on failures before the request was sent.
 - Per-attempt timeout of 10 s by default, never shorter than the time until the
   next retry and not covering a streamed download's body.
 - Resource ids are escaped in URL paths, and query strings encode a space as
@@ -150,6 +150,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without a kind. The helpers wrap every failure but a missing input file in
   `*TranslationMemoryJobError` (with `JobID`, `Job`, `HTTPStatusCode`,
   `ShouldRetry`).
+- Admin API: `AdminClient`, created with `NewAdminClient(adminKey, opts...)`
+  (the client options of `New`; the server defaults to `https://api.deepl.com`
+  for every key). Developer keys: `CreateDeveloperKey` (with
+  `CreateDeveloperKeyOptions`: `Label`; retried only on 429 and on failures
+  before the request was sent), `ListDeveloperKeys`, `DeactivateDeveloperKey`,
+  `RenameDeveloperKey` and `SetDeveloperKeyUsageLimits`, returning
+  `DeveloperKey` with `DeveloperKeyUsageLimits` (nil = unlimited). Keys are
+  passed as `DeveloperKeyRef`, satisfied by `DeveloperKeyID` and
+  `DeveloperKey`. `DeveloperKeyUsageLimitsUpdate` takes a `UsageLimitUpdate`
+  per limit: zero value = unchanged, `Limit(n)` or `Unlimited()`. Usage
+  analytics: `GetUsageAnalytics`, `GetCustomTagUsageAnalytics` and
+  `GetLanguagePairUsageAnalytics` (with `Get…Options`: `GroupBy`,
+  `AggregateBy`, `Page`), returning `AdminUsageReport`, `CustomTagUsageReport`
+  and `LanguagePairUsageReport`, and the open enums `AdminUsageGroupBy`,
+  `CustomTagUsageAggregateBy` and `LanguagePairUsageGroupBy`. Dates are
+  `time.Time`, sent as the UTC day of that moment. Every method with its own
+  options takes `ExtraBodyParameters`; the key actions return an
+  `*ArgumentError` without sending a request for a nil key or one without an
+  id.
 - `TranslateTexts` translates a list of texts; `TranslateText` now takes and
   returns a single text.
 - `TranslateTextOptions` fields `StyleProfile` (a style profile, sent as

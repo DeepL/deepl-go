@@ -34,8 +34,9 @@ Practices for this repo:
 - **TDD** — write a failing test first, then the minimal code to pass it, then
   refactor. Group tests with the logic they cover.
 - **Tests** — in-process `httptest` stub tests are the required, offline CI
-  gate; real-API tests (`TestLive*`, gated on `DEEPL_AUTH_KEY`, optionally
-  `DEEPL_SERVER_URL`) validate against the real API.
+  gate; real-API tests (`TestLive*`, gated on `DEEPL_AUTH_KEY`, the admin ones
+  on `DEEPL_ADMIN_KEY`, optionally `DEEPL_SERVER_URL`) validate against the
+  real API.
 - **Commits** — [Conventional Commits](https://www.conventionalcommits.org/),
   one logical change per commit.
 - **Versioning** — [Semantic Versioning](https://semver.org/). `v0.x` while

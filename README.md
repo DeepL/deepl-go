@@ -12,11 +12,12 @@ A Go client for the [DeepL API](https://developers.deepl.com).
   profiles, spoken terms, and translation memories (management, segments,
   import and export of TMX files)
 - **Languages and usage** lookup
+- **Admin API** — developer keys and usage analytics (`AdminClient`)
 - **Free/Pro endpoint auto-detection**, automatic retries with exponential
   backoff, typed errors, and `context.Context` support throughout
 - **Zero third-party dependencies** — only the Go standard library
 
-Realtime voice, admin endpoints, and the legacy glossary v2 API are out of scope.
+Realtime voice and the legacy glossary v2 API are out of scope.
 
 ## Getting an authentication key
 
@@ -611,6 +612,71 @@ The methods return an `*ArgumentError` without sending a request for a `nil`
 translation memory or job or one without an id, an empty `fileName`, a
 `contentLength` that is not positive, or an empty upload URL.
 
+### Admin API
+
+`AdminClient` manages the developer keys of an organization and reads its usage
+analytics. It needs an admin key, which cannot translate. `NewAdminClient`
+takes the same options as `New` (see Configuration); without `WithServerURL` it
+uses `https://api.deepl.com` for every key.
+
+```go
+admin, err := deepl.NewAdminClient(os.Getenv("DEEPL_ADMIN_KEY"))
+
+key, err := admin.CreateDeveloperKey(ctx, &deepl.CreateDeveloperKeyOptions{Label: "staging"})
+keys, err := admin.ListDeveloperKeys(ctx)
+key, err = admin.RenameDeveloperKey(ctx, key, "staging (EU)", nil)
+key, err = admin.SetDeveloperKeyUsageLimits(ctx, deepl.DeveloperKeyID(key.KeyID),
+	deepl.DeveloperKeyUsageLimitsUpdate{
+		Characters:               deepl.Limit(500000), // 0 blocks that usage
+		SpeechToTextMilliseconds: deepl.Unlimited(),   // sent as null
+		// SpeechToSpeechMilliseconds not set: unchanged
+	}, nil)
+key, err = admin.DeactivateDeveloperKey(ctx, key, nil) // permanent
+
+start := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+end := time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC)
+report, err := admin.GetUsageAnalytics(ctx, start, end,
+	&deepl.GetUsageAnalyticsOptions{GroupBy: deepl.AdminUsageGroupByKeyAndDay})
+tags, err := admin.GetCustomTagUsageAnalytics(ctx, start, end,
+	&deepl.GetCustomTagUsageAnalyticsOptions{AggregateBy: deepl.CustomTagUsageAggregateByDay})
+pairs, err := admin.GetLanguagePairUsageAnalytics(ctx, start, end,
+	&deepl.GetLanguagePairUsageAnalyticsOptions{GroupBy: deepl.LanguagePairUsageGroupByKey})
+```
+
+- **Developer keys**: every method that takes a key accepts
+  `deepl.DeveloperKeyID("…")` or a `deepl.DeveloperKey`, and returns an
+  `*ArgumentError` without sending a request for a `nil` key or one without an
+  id. `DeveloperKey` has `KeyID`, `IsDeactivated` and, `nil` when absent,
+  `Label`, `CreationTime`, `DeactivatedTime` and `UsageLimits`; in
+  `DeveloperKeyUsageLimits` a `nil` limit means unlimited.
+  `CreateDeveloperKey` is retried only on 429 and on failures before the
+  request was sent, so a retry never creates a second key.
+- **`SetDeveloperKeyUsageLimits`**: each field of
+  `DeveloperKeyUsageLimitsUpdate` is a `UsageLimitUpdate`; the zero value is not
+  sent and keeps the current limit, `deepl.Limit(n)` sets it and
+  `deepl.Unlimited()` removes it.
+- **Dates**: `startDate` and `endDate` are `time.Time` and go out as the UTC
+  calendar day of that moment, so local midnight in UTC+2
+  (`2026-10-20T00:00+02:00`) is sent as `2026-10-19`. Use UTC midnight for a
+  calendar day. Both days are included; the API requires `endDate` after
+  `startDate` and at most 366 days later. Report dates are UTC midnight.
+- **Options**: `GetUsageAnalyticsOptions.GroupBy` (`AdminUsageGroupByKey`,
+  `AdminUsageGroupByKeyAndDay`); `GetCustomTagUsageAnalyticsOptions` with
+  `AggregateBy` (`CustomTagUsageAggregateByPeriod`, the API default, or
+  `…Day`) and `Page`; `GetLanguagePairUsageAnalyticsOptions` with `GroupBy`
+  (`LanguagePairUsageGroupByKey`), `AggregateBy` and `Page`. Pass a report's
+  `NextPage` as `Page` for the following page; it is `nil` on the last one.
+  The enums are open: any other string is sent as given, and reports return
+  the API's value as is (`GetUsageAnalytics` reports the key-and-day grouping
+  as `keyAndDay`). `CreateDeveloperKeyOptions` (`Label`) and the options of the
+  three key actions take `ExtraBodyParameters`.
+- **Reports**: `AdminUsageReport` (`TotalUsage`, `StartDate`, `EndDate`,
+  `GroupBy`, `KeyUsages`, `KeyAndDayUsages`), `CustomTagUsageReport`
+  (`AggregateBy`, `StartDate`, `EndDate`, `NextPage`, `Usage`) and
+  `LanguagePairUsageReport` (`GroupBy`, `AggregateBy`, `StartDate`, `EndDate`,
+  `NextPage`, `LanguagePairUsages`, empty for accounts without language
+  pair-level data). Optional fields are pointers, `nil` when absent.
+
 ### Document translation
 
 `TranslateDocument` uploads a file, waits until it is translated and downloads
@@ -712,7 +778,8 @@ case errors.As(err, &deeplErr):
 
 ### Configuration
 
-`New` takes the auth key and functional options:
+`New` takes the auth key and functional options; `NewAdminClient` takes the
+same options:
 
 ```go
 client, err := deepl.New("your-key:fx",
@@ -738,8 +805,8 @@ client, err := deepl.New("your-key:fx",
   5xx and network failures except TLS errors and a proxy's error answer. Waits
   start at 1 s and grow ×1.6 up to 120 s, with ±23 % jitter. Calls that create
   a resource (document upload, glossary, style rule, custom instruction, style
-  profile and translation memory import/export creation) retry only on 429 and
-  on failures before the request was sent.
+  profile, translation memory import/export and developer key creation) retry
+  only on 429 and on failures before the request was sent.
 - **`WithTimeout`**: per attempt, default 10 s; at least the time until the next
   retry would start. For a document download it covers the time until the
   response starts, not the body copy; while a request body is being sent, it
@@ -773,7 +840,7 @@ go run ./examples/translate
 
 ```bash
 go build ./...
-go test ./...          # offline; real-API tests run only when DEEPL_AUTH_KEY is set
+go test ./...          # offline; real-API tests run only when DEEPL_AUTH_KEY (admin: DEEPL_ADMIN_KEY) is set
 gofmt -l .             # must print nothing
 go vet ./...
 golangci-lint run

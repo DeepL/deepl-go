@@ -37,6 +37,8 @@
 // document translation, glossaries v3, write (rephrase and correct), style
 // rules v3 (with custom instructions), style profiles, spoken terms, and
 // translation memories (management, segments, import and export of TMX files).
+// [AdminClient], created with [NewAdminClient] and an admin key, manages
+// developer keys and reads usage analytics.
 //
 // [DeepL API]: https://developers.deepl.com
 package deepl
