@@ -14,6 +14,20 @@
 //	}
 //	fmt.Println(result.Text) // "Hallo, Welt!"
 //
+// # Conventions
+//
+// Optional arguments are fields of a per-method options struct, passed as a
+// trailing pointer (nil for none). Unset fields are not sent: empty strings, nil
+// slices and nil pointers; set pointer fields with [Ptr]. Every options struct of
+// a method with a JSON or form body has ExtraBodyParameters, added to it last.
+// Methods that accept one text or a list come in pairs: [Client.TranslateText]
+// and [Client.TranslateTexts], [Client.RephraseText] and [Client.RephraseTexts],
+// [Client.CorrectText] and [Client.CorrectTexts]. A resource argument is an
+// interface such as [MultilingualGlossaryRef], satisfied by the id type
+// ([GlossaryID]) and by the resource itself ([MultilingualGlossaryInfo]). Enum
+// types are named strings: any other value is sent as given, and unknown values
+// in responses are kept.
+//
 // # Errors
 //
 // API and connection failures are an [*Error] carrying the API's message, the

@@ -2,6 +2,8 @@
 //
 //	export DEEPL_AUTH_KEY=your-key:fx
 //	go run ./examples/rephrase
+//
+// DEEPL_SERVER_URL, if set, overrides the server URL.
 package main
 
 import (
@@ -19,7 +21,11 @@ func main() {
 		log.Fatal("set DEEPL_AUTH_KEY in the environment")
 	}
 
-	client, err := deepl.New(key)
+	var opts []deepl.Option
+	if u := os.Getenv("DEEPL_SERVER_URL"); u != "" {
+		opts = append(opts, deepl.WithServerURL(u))
+	}
+	client, err := deepl.New(key, opts...)
 	if err != nil {
 		log.Fatal(err)
 	}

@@ -6,7 +6,8 @@ import (
 	"time"
 )
 
-// Ptr returns a pointer to v, for optional *bool and *int option fields.
+// Ptr returns a pointer to v, for the optional pointer fields of the option
+// structs (*bool, *int, *string, *time.Duration): deepl.Ptr(true).
 func Ptr[T any](v T) *T { return &v }
 
 // Formality is the target-language formality preference (the `formality`

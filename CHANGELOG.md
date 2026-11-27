@@ -35,11 +35,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   next retry and not covering a streamed download's body.
 - Resource ids are escaped in URL paths, and query strings encode a space as
   `%20`.
-- `Ptr` helper for optional `*bool` and `*int` fields.
-- `TranslateText` with the full option set (source/target language, context,
-  formality, model type, sentence splitting, formatting, tag handling and
-  version, single/multiple glossaries, style ID, translation memory, custom
-  instructions, and billed-character reporting).
+- `Ptr` helper for the optional pointer fields of the option structs.
+- `TranslateText` (one text) and `TranslateTexts` (a list) with
+  `TranslateTextOptions`: context, formality, model type, sentence splitting,
+  formatting, tag handling and version, a glossary or up to five glossaries,
+  style rule, translation memory and threshold, and custom instructions. Billed
+  characters are always reported.
 - Read endpoints: `GetSourceLanguages`, `GetTargetLanguages`, `GetUsage`, and
   `GetGlossaryLanguages`.
 - `Usage.APIKeyCharacter`, `SpeechToTextMinutes` and `SpeechToSpeechMinutes`
@@ -169,8 +170,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   options takes `ExtraBodyParameters`; the key actions return an
   `*ArgumentError` without sending a request for a nil key or one without an
   id.
-- `TranslateTexts` translates a list of texts; `TranslateText` now takes and
-  returns a single text.
 - `TranslateTextOptions` fields `StyleProfile` (a style profile, sent as
   `style_profile_id`) and `ExtraBodyParameters` (added to the request body
   last).
@@ -199,6 +198,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GlossaryIDs`, more than five `GlossaryIDs`, a glossary without a source
   language, or a `TranslationMemoryThreshold` without `TranslationMemory` or
   outside 0..100.
+- Examples for text translation, rephrasing, glossaries and document
+  translation in `examples/`. They read the key from `DEEPL_AUTH_KEY` and, if
+  set, the server URL from `DEEPL_SERVER_URL`.
 
 ### Changed
 
@@ -298,7 +300,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `TranslationMemory` is renamed `TranslationMemoryInfo`; `SegmentCount` is an
   `int` (was `uint64`), and it has `CreationTime` and `UpdatedTime`
   (`*time.Time`, `nil` when absent).
-
 - Response enums are open: `ModelType`, `TagHandlingVersion` and
   `DocumentStatusCode` (renamed from `DocStatus`) keep unknown API values
   instead of failing the call. Constants follow the type name
