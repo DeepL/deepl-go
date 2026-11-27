@@ -525,7 +525,9 @@ type UploadTranslationMemoryFileOptions struct {
 //
 // A non-2xx answer is an [*Error] without a kind (a 403 does not match
 // [ErrAuthorization]) with HTTPStatusCode set; ShouldRetry is true for 429 and
-// 5xx, which are retried like any other request. It returns an
+// 5xx, which are retried like any other request. An upload URL that is not an
+// absolute http or https URL is such an [*Error] too, returned without a
+// request or retry. It returns an
 // [*ArgumentError] without sending a request for an empty upload URL.
 func (c *Client) UploadTranslationMemoryFile(ctx context.Context, translationMemoryImport TranslationMemoryImportRef, content []byte, opts *UploadTranslationMemoryFileOptions) error {
 	if p, isPtr := translationMemoryImport.(*TranslationMemoryImport); isPtr && p == nil {

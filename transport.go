@@ -92,6 +92,9 @@ func (c *Client) retryLater(ctx context.Context, st *retryState) (bool, error) {
 func (c *Client) executeWith(ctx context.Context, r apiRequest, stream bool, st *retryState) (*response, error) {
 	fullURL := c.serverURL + r.path
 	if r.storageURL != "" {
+		if err := checkStorageURL(r.storageURL); err != nil {
+			return nil, err
+		}
 		fullURL = r.storageURL
 	}
 	if len(r.query) > 0 {
@@ -352,6 +355,17 @@ func (c *Client) setHeaders(req *http.Request, contentType string) {
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
+}
+
+// checkStorageURL rejects a storage URL that is not an absolute http or https
+// URL with a host: no retry could make it work. The message leaves out the URL,
+// which carries its signature.
+func checkStorageURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return &Error{Message: "pre-signed storage URL is not an absolute http or https URL"}
+	}
+	return nil
 }
 
 // setStorageHeaders sets the headers of a pre-signed storage request: only the

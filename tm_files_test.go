@@ -735,3 +735,38 @@ func TestTranslationMemoryJobErrorMessageOnce(t *testing.T) {
 		t.Errorf("Error() = %q, want one prefix and the cause's message", msg)
 	}
 }
+
+// TestStorageURLNotHTTP checks that a storage URL that can never work fails on
+// the first attempt, not retried and without the URL in the message.
+func TestStorageURLNotHTTP(t *testing.T) {
+	for _, u := range []string{"not-a-url", "ftp://x/y?" + signedQuery, "http://%zz?" + signedQuery} {
+		calls := map[string]func(*deepl.Client) error{
+			"upload": func(c *deepl.Client) error {
+				return c.UploadTranslationMemoryFile(context.Background(), deepl.TranslationMemoryUploadURL(u), []byte("x"), nil)
+			},
+			"download": func(c *deepl.Client) error {
+				return c.DownloadTranslationMemoryExportToWriter(context.Background(), completedExport(u), io.Discard)
+			},
+		}
+		for name, call := range calls {
+			t.Run(name+" "+u, func(t *testing.T) {
+				c, err := deepl.New(testAuthKey)
+				if err != nil {
+					t.Fatal(err)
+				}
+				sleeps := c.RecordSleepsForTest(0.5)
+				err = call(c)
+				var de *deepl.Error
+				if !errors.As(err, &de) || de.ShouldRetry || de.HTTPStatusCode != 0 {
+					t.Fatalf("got %#v, want a non-retryable *Error", err)
+				}
+				if errors.Is(err, deepl.ErrConnection) || strings.Contains(err.Error(), "X-Amz-Signature") {
+					t.Errorf("err = %v, want no kind and no URL", err)
+				}
+				if len(*sleeps) != 0 {
+					t.Errorf("sleeps = %v, want one attempt", *sleeps)
+				}
+			})
+		}
+	}
+}

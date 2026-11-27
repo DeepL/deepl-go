@@ -576,7 +576,9 @@ The upload and download URLs are storage outside the DeepL API: those requests
 carry neither the auth key nor the `WithHeaders` headers, only the User-Agent
 (a `User-Agent` set with `WithHeaders` included). A non-2xx answer from them is
 an `*Error` without a kind (a 403 does not match `ErrAuthorization`) with
-`HTTPStatusCode` set; 429 and 5xx are retried and have `ShouldRetry` set.
+`HTTPStatusCode` set; 429 and 5xx are retried and have `ShouldRetry` set. A
+URL that is not an absolute `http` or `https` URL is an `*Error` without a kind,
+returned at once without a retry.
 
 The file helpers return an `*ArgumentError` only for a missing input file.
 Every other failure is a `*deepl.TranslationMemoryJobError`: an input file that
