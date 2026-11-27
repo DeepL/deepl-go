@@ -34,6 +34,9 @@ type recordedRequest struct {
 	RawQuery string
 	Header   http.Header
 	Body     []byte
+	// ContentLength is -1 for a chunked body; TransferEncoding lists its codings.
+	ContentLength    int64
+	TransferEncoding []string
 }
 
 type stubResponse struct {
@@ -62,6 +65,7 @@ func newStub(t *testing.T, responses ...stubResponse) *stub {
 		n := len(s.requests)
 		s.requests = append(s.requests, recordedRequest{
 			Method: r.Method, Path: r.URL.EscapedPath(), RawQuery: r.URL.RawQuery, Header: r.Header.Clone(), Body: body,
+			ContentLength: r.ContentLength, TransferEncoding: r.TransferEncoding,
 		})
 		s.mu.Unlock()
 		resp := stubResponse{status: http.StatusNoContent}

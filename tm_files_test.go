@@ -80,6 +80,10 @@ func TestUploadTranslationMemoryFile(t *testing.T) {
 			if string(r.Body) != liveLikeTMX {
 				t.Errorf("body = %q, want the file", r.Body)
 			}
+			// Pre-signed PUTs reject a chunked body.
+			if r.ContentLength != int64(len(liveLikeTMX)) || len(r.TransferEncoding) != 0 {
+				t.Errorf("Content-Length = %d, Transfer-Encoding = %v, want %d and none", r.ContentLength, r.TransferEncoding, len(liveLikeTMX))
+			}
 			if ct := r.Header.Get("Content-Type"); ct != tc.wantType {
 				t.Errorf("Content-Type = %q, want %q", ct, tc.wantType)
 			}
