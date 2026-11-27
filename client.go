@@ -167,9 +167,20 @@ func IsFreeAccountAuthKey(authKey string) bool {
 // https://api.deepl.com. It returns an [*ArgumentError] for an empty auth key,
 // an invalid server or proxy URL, or an invalid option value.
 func New(rawAuthKey string, opts ...Option) (*Client, error) {
-	key := strings.TrimSpace(rawAuthKey)
+	return newClient(rawAuthKey, "auth key", func(key string) string {
+		if IsFreeAccountAuthKey(key) {
+			return freeServerURL
+		}
+		return proServerURL
+	}, opts)
+}
+
+// newClient builds a client; defaultServer picks the server URL from the
+// trimmed key when [WithServerURL] is not given. keyName names the key in errors.
+func newClient(rawKey, keyName string, defaultServer func(key string) string, opts []Option) (*Client, error) {
+	key := strings.TrimSpace(rawKey)
 	if key == "" {
-		return nil, newArgumentError("auth key must not be empty")
+		return nil, newArgumentError(keyName + " must not be empty")
 	}
 	cfg := clientConfig{maxRetries: defaultMaxRetries, timeout: defaultTimeout, sendPlatformInfo: true}
 	for _, opt := range opts {
@@ -180,10 +191,7 @@ func New(rawAuthKey string, opts ...Option) (*Client, error) {
 
 	serverURL := cfg.serverURL
 	if serverURL == "" {
-		serverURL = proServerURL
-		if IsFreeAccountAuthKey(key) {
-			serverURL = freeServerURL
-		}
+		serverURL = defaultServer(key)
 	} else if _, err := parseAbsoluteURL(serverURL, "server URL"); err != nil {
 		return nil, err
 	}
