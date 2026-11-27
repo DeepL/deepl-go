@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - First release of the DeepL Go client library, module `github.com/DeepL/deepl-go`, Go 1.23+.
+  The README lists every method and option.
 - Clients: `New` (`*Client`) and `NewAdminClient` (`*AdminClient`) with the options
   `WithServerURL`, `WithHeaders`, `WithMaxRetries`, `WithTimeout`, `WithProxy`,
   `WithSendPlatformInfo`, `WithAppInfo`, `WithHTTPClient`, `WithInsecureSkipVerify`.
@@ -27,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Retries with exponential backoff (5 by default, 1 s to 120 s, with jitter) on 429, 5xx
   and connection failures other than TLS errors; calls that create a resource retry only on
   429 or before the request was sent. Each attempt times out after 10 s by default.
-- Failures are a `*deepl.Error` matching `ErrAuthorization`, `ErrNotFound`,
-  `ErrTooManyRequests`, `ErrQuotaExceeded`, `ErrConnection` or `ErrDocumentNotReady` with
-  `errors.Is`; invalid arguments return an `*ArgumentError` before any request is sent.
+- API and connection failures are a `*deepl.Error`; `errors.Is` matches it against
+  `ErrAuthorization`, `ErrNotFound`, `ErrTooManyRequests`, `ErrQuotaExceeded`,
+  `ErrConnection` or `ErrDocumentNotReady`, and other statuses have no kind.
+  `TranslateDocument` and the translation memory file helpers wrap their failures in
+  `*DocumentTranslationError` and `*TranslationMemoryJobError`. Invalid arguments return an
+  `*ArgumentError` before any request is sent.
