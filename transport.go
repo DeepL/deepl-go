@@ -42,6 +42,10 @@ type apiRequest struct {
 	create bool
 	// documentDownload maps a final 503 to ErrDocumentNotReady.
 	documentDownload bool
+	// storageURL is an absolute pre-signed storage URL that replaces the server
+	// URL and path. It gets no Authorization and no caller headers, and a non-2xx
+	// answer is an [*Error] without a kind.
+	storageURL string
 }
 
 // response is a successful (2xx) answer. For buffered calls body holds the
@@ -87,6 +91,12 @@ func (c *Client) retryLater(ctx context.Context, st *retryState) (bool, error) {
 
 func (c *Client) executeWith(ctx context.Context, r apiRequest, stream bool, st *retryState) (*response, error) {
 	fullURL := c.serverURL + r.path
+	if r.storageURL != "" {
+		if err := checkStorageURL(r.storageURL); err != nil {
+			return nil, err
+		}
+		fullURL = r.storageURL
+	}
 	if len(r.query) > 0 {
 		fullURL += "?" + encodeQuery(r.query)
 	}
@@ -169,7 +179,8 @@ func (c *Client) attempt(ctx context.Context, r apiRequest, fullURL string, time
 	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(actx, trace), r.method, fullURL, nil)
 	if err != nil {
 		release()
-		return nil, newArgumentError("cannot build request: " + err.Error())
+		// Without the URL: a pre-signed one carries its signature.
+		return nil, newArgumentError("cannot build request: " + stripURL(err).Error())
 	}
 	if len(r.body) > 0 {
 		// Each chunk the transport takes restarts the timer, so the timeout never
@@ -181,7 +192,11 @@ func (c *Client) attempt(ctx context.Context, r apiRequest, fullURL string, time
 		req.ContentLength = int64(len(r.body))
 		req.GetBody = func() (io.ReadCloser, error) { return newBody(), nil } // for transport-level re-sends
 	}
-	c.setHeaders(req, r.contentType)
+	if r.storageURL != "" {
+		c.setStorageHeaders(req, r.contentType)
+	} else {
+		c.setHeaders(req, r.contentType)
+	}
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -198,6 +213,11 @@ func (c *Client) attempt(ctx context.Context, r apiRequest, fullURL string, time
 			retry = resp.StatusCode == http.StatusTooManyRequests
 		}
 		e := statusError(resp.StatusCode, b, retry)
+		if r.storageURL != "" {
+			// Not a DeepL API answer: the API's status mapping does not apply.
+			e.kind = nil
+			e.Message = "pre-signed storage URL returned an error: " + e.Message
+		}
 		if r.documentDownload && resp.StatusCode == http.StatusServiceUnavailable {
 			e.kind = ErrDocumentNotReady
 		}
@@ -331,6 +351,32 @@ func (c *Client) setHeaders(req *http.Request, contentType string) {
 			continue
 		}
 		req.Header.Set(k, v)
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+}
+
+// checkStorageURL rejects a storage URL that is not an absolute http or https
+// URL with a host: no retry could make it work. The message leaves out the URL,
+// which carries its signature.
+func checkStorageURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return &Error{Message: "pre-signed storage URL is not an absolute http or https URL"}
+	}
+	return nil
+}
+
+// setStorageHeaders sets the headers of a pre-signed storage request: only the
+// User-Agent of API requests (the caller's, if set) and the body's type. The
+// auth key and the caller's other headers never reach storage.
+func (c *Client) setStorageHeaders(req *http.Request, contentType string) {
+	req.Header.Set("User-Agent", c.userAgent)
+	for k, v := range c.headers {
+		if http.CanonicalHeaderKey(k) == "User-Agent" {
+			req.Header.Set("User-Agent", v)
+		}
 	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)

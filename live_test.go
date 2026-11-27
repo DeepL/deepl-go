@@ -334,47 +334,9 @@ const liveTMX = `<?xml version="1.0" encoding="UTF-8"?>
 <tmx version="1.4"><header creationtool="deepl-go-tests" creationtoolversion="1" segtype="sentence" o-tmf="plain" adminlang="en" srclang="en" datatype="plaintext"/><body><tu><tuv xml:lang="en"><seg>Segment number 1</seg></tuv><tuv xml:lang="de"><seg>Segment Nummer 1</seg></tuv></tu></body></tmx>
 `
 
-// liveUploadTMX PUTs the file to an import's pre-signed URL. Test-only: the
-// SDK has no upload method yet.
-func liveUploadTMX(ctx context.Context, t *testing.T, imp deepl.TranslationMemoryImport) {
-	t.Helper()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, imp.UploadURL, strings.NewReader(liveTMX))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Content-Type", "application/xml")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("upload: %v", err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		t.Fatalf("upload: status %d", resp.StatusCode)
-	}
-}
-
-// liveWaitTMJob polls a job until it has finished. Test-only: the SDK has no
-// wait method yet.
-func liveWaitTMJob(ctx context.Context, t *testing.T, c *deepl.Client, id string) deepl.TranslationMemoryJob {
-	t.Helper()
-	deadline := time.Now().Add(3 * time.Minute)
-	for {
-		job, err := c.GetTranslationMemoryJob(ctx, deepl.TranslationMemoryJobID(id))
-		if err != nil {
-			t.Fatalf("get job: %v", err)
-		}
-		if job.Done() || !job.OK() {
-			return job
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("job %s not finished after 3 min: %+v", id, job)
-		}
-		time.Sleep(5 * time.Second)
-	}
-}
-
 // TestLiveTranslationMemory imports a translation memory, then reads, lists,
-// exports and deletes it.
+// exports and deletes it. The file helpers chain the same calls and are
+// covered offline; a download URL works only once, so one export is used.
 func TestLiveTranslationMemory(t *testing.T) {
 	c := liveClient(t)
 	ctx := context.Background()
@@ -390,7 +352,17 @@ func TestLiveTranslationMemory(t *testing.T) {
 	var tmID string
 	t.Cleanup(func() {
 		if tmID == "" {
-			return
+			// The test stopped before reading the job's result; the job may still
+			// create the translation memory, so look it up (bounded) and delete it.
+			job, err := c.WaitUntilTranslationMemoryJobDone(ctx, deepl.TranslationMemoryJobID(imp.JobID),
+				&deepl.WaitOptions{Timeout: deepl.Ptr(time.Minute)})
+			if err != nil {
+				job, err = c.GetTranslationMemoryJob(ctx, deepl.TranslationMemoryJobID(imp.JobID))
+			}
+			if err != nil || job.Result == nil || job.Result.TranslationMemoryID == nil {
+				return
+			}
+			tmID = *job.Result.TranslationMemoryID
 		}
 		if err := c.DeleteTranslationMemory(ctx, deepl.TranslationMemoryID(tmID)); err != nil && !errors.Is(err, deepl.ErrNotFound) {
 			t.Errorf("cleanup: %v", err)
@@ -402,8 +374,14 @@ func TestLiveTranslationMemory(t *testing.T) {
 		t.Fatalf("get job: %+v, %v", pending, err)
 	}
 
-	liveUploadTMX(ctx, t, imp)
-	job := liveWaitTMJob(ctx, t, c, imp.JobID)
+	if err := c.UploadTranslationMemoryFile(ctx, imp, []byte(liveTMX), nil); err != nil {
+		t.Fatalf("upload: %v", err)
+	}
+	wait := &deepl.WaitOptions{Timeout: deepl.Ptr(3 * time.Minute)}
+	job, err := c.WaitUntilTranslationMemoryJobDone(ctx, pending, wait)
+	if err != nil {
+		t.Fatalf("wait for import: %v", err)
+	}
 	if !job.Done() || job.Result == nil || job.Result.TranslationMemoryID == nil {
 		t.Fatalf("import job: %+v", job)
 	}
@@ -440,9 +418,16 @@ func TestLiveTranslationMemory(t *testing.T) {
 	if err != nil || exp.JobID == "" {
 		t.Fatalf("create export: %+v, %v", exp, err)
 	}
-	exportJob := liveWaitTMJob(ctx, t, c, exp.JobID)
-	if !exportJob.Done() || exportJob.Operation != "export" || exportJob.Result.DownloadURL == nil {
-		t.Fatalf("export job: %+v", exportJob)
+	exportJob, err := c.WaitUntilTranslationMemoryJobDone(ctx, deepl.TranslationMemoryJobID(exp.JobID), wait)
+	if err != nil || !exportJob.Done() || exportJob.Operation != "export" || exportJob.Result.DownloadURL == nil {
+		t.Fatalf("export job: %+v, %v", exportJob, err)
+	}
+	out := filepath.Join(t.TempDir(), "export.tmx")
+	if err := c.DownloadTranslationMemoryExport(ctx, exportJob, out); err != nil {
+		t.Fatalf("download: %v", err)
+	}
+	if b, err := os.ReadFile(out); err != nil || !strings.Contains(string(b), "<tmx") {
+		t.Fatalf("exported file: %q, %v", b, err)
 	}
 
 	if err := c.DeleteTranslationMemory(ctx, tm); err != nil {

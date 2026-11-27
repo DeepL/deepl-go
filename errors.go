@@ -118,6 +118,47 @@ func newDocumentTranslationError(handle *DocumentHandle, cause error) *DocumentT
 	return e
 }
 
+// TranslationMemoryJobError is any failure of
+// [Client.ImportTranslationMemoryFromFilepath] and
+// [Client.ExportTranslationMemoryToFilepath]. JobID is set once the job was
+// created and Job once its status was fetched, so the caller can resume with
+// [Client.WaitUntilTranslationMemoryJobDone] instead of starting over.
+// HTTPStatusCode and ShouldRetry are copied from an [*Error] cause; [errors.Is]
+// and [errors.As] reach the cause through Unwrap.
+type TranslationMemoryJobError struct {
+	// JobID identifies the job, or is "" if the failure came before it was
+	// created.
+	JobID string
+	// Job is the last status fetched, or nil before the first status request.
+	Job *TranslationMemoryJob
+	// Message describes the failure.
+	Message string
+	// HTTPStatusCode is the cause's status, or 0.
+	HTTPStatusCode int
+	// ShouldRetry is the cause's retry flag, or false.
+	ShouldRetry bool
+
+	err error
+}
+
+func (e *TranslationMemoryJobError) Error() string {
+	return "deepl: translation memory job failed: " + e.Message
+}
+
+// Unwrap returns the cause.
+func (e *TranslationMemoryJobError) Unwrap() error { return e.err }
+
+func newTranslationMemoryJobError(jobID string, job *TranslationMemoryJob, cause error) *TranslationMemoryJobError {
+	msg := strings.TrimPrefix(strings.TrimPrefix(cause.Error(), "deepl: "), "error: ")
+	e := &TranslationMemoryJobError{JobID: jobID, Job: job, Message: msg, err: cause}
+	var de *Error
+	if errors.As(cause, &de) {
+		e.HTTPStatusCode = de.HTTPStatusCode
+		e.ShouldRetry = de.ShouldRetry
+	}
+	return e
+}
+
 // statusError maps a non-success HTTP status to an [*Error] (B7). shouldRetry is
 // decided by the caller, since creates and other requests differ (B4).
 func statusError(status int, body []byte, shouldRetry bool) *Error {

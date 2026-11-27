@@ -61,10 +61,12 @@ type TranslateDocumentOptions struct {
 	ExtraBodyParameters map[string]any
 }
 
-// WaitOptions configure [Client.TranslateDocumentWaitUntilDone].
+// WaitOptions configure [Client.TranslateDocumentWaitUntilDone],
+// [Client.WaitUntilTranslationMemoryJobDone] and
+// [Client.ExportTranslationMemoryToFilepath].
 type WaitOptions struct {
 	// Timeout limits the wait; nil waits without limit. Zero or negative makes
-	// one status request, then fails if the document is not done.
+	// one status request, then fails unless the document or job is done.
 	Timeout *time.Duration
 }
 
@@ -115,7 +117,7 @@ func (c *Client) TranslateDocument(ctx context.Context, inputPath, outputPath, s
 	if err != nil {
 		return fail(err)
 	}
-	if err := c.downloadToFile(ctx, h, out); err != nil {
+	if err := c.downloadToFile(ctx, documentResultRequest(h), out); err != nil {
 		return fail(err)
 	}
 	if err := out.Close(); err != nil {
@@ -314,7 +316,7 @@ func (c *Client) TranslateDocumentDownload(ctx context.Context, handle DocumentH
 	if err != nil {
 		return err
 	}
-	err = c.downloadToFile(ctx, handle, f)
+	err = c.downloadToFile(ctx, documentResultRequest(handle), f)
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}
@@ -326,8 +328,8 @@ func (c *Client) TranslateDocumentDownload(ctx context.Context, handle DocumentH
 
 // downloadToFile downloads into f, truncating it before each retry of a cut-off
 // body.
-func (c *Client) downloadToFile(ctx context.Context, handle DocumentHandle, f *os.File) error {
-	return c.download(ctx, handle, f, func() error {
+func (c *Client) downloadToFile(ctx context.Context, req apiRequest, f *os.File) error {
+	return c.download(ctx, req, f, func() error {
 		if err := f.Truncate(0); err != nil {
 			return err
 		}
@@ -342,23 +344,23 @@ func (c *Client) downloadToFile(ctx context.Context, handle DocumentHandle, f *o
 // before anything was written to w is retried within the retry budget; once
 // bytes reached w, the cut is returned as an [*Error] matching [ErrConnection].
 func (c *Client) TranslateDocumentDownloadToWriter(ctx context.Context, handle DocumentHandle, w io.Writer) error {
-	return c.download(ctx, handle, w, nil)
+	return c.download(ctx, documentResultRequest(handle), w, nil)
 }
 
-// download streams the result to w. After a cut-off body it re-requests (B4)
-// if reset is set (and succeeds) or nothing was written yet.
-func (c *Client) download(ctx context.Context, handle DocumentHandle, w io.Writer, reset func() error) error {
-	payload, err := encodeJSONBody(documentKeyBody{DocumentKey: handle.DocumentKey}, nil)
-	if err != nil {
-		return newArgumentError(err.Error())
-	}
-	req := apiRequest{
+func documentResultRequest(handle DocumentHandle) apiRequest {
+	payload, _ := encodeJSONBody(documentKeyBody{DocumentKey: handle.DocumentKey}, nil) // a string field cannot fail
+	return apiRequest{
 		method:           http.MethodPost,
 		path:             "/v2/document/" + escapePath(handle.DocumentID) + "/result",
 		body:             payload,
 		contentType:      "application/json",
 		documentDownload: true,
 	}
+}
+
+// download streams the response of req to w. After a cut-off body it
+// re-requests (B4) if reset is set (and succeeds) or nothing was written yet.
+func (c *Client) download(ctx context.Context, req apiRequest, w io.Writer, reset func() error) error {
 	st := c.newRetryState()
 	for {
 		resp, err := c.executeWith(ctx, req, true, st)
@@ -377,7 +379,7 @@ func (c *Client) download(ctx context.Context, handle DocumentHandle, w io.Write
 		if ew.err != nil {
 			return ew.err // the caller's writer failed, not the connection
 		}
-		cut := connectionError("document download interrupted: "+stripURL(err).Error(), true, stripURL(err))
+		cut := connectionError("download interrupted: "+stripURL(err).Error(), true, stripURL(err))
 		if reset == nil && ew.written > 0 {
 			return cut
 		}
