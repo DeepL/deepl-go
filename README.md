@@ -730,9 +730,10 @@ client, err := deepl.New("your-key:fx",
   (`deepl.IsFreeAccountAuthKey`, a `:fx` suffix) and `https://api.deepl.com`
   otherwise. Any absolute `http` or `https` URL with a host; a path prefix is kept.
 - **`WithHeaders`**: sent with every DeepL API request (not to the translation
-  memory upload and download URLs, which get only a `User-Agent`). They win over the SDK's headers,
-  `Authorization` and `User-Agent` included; `Content-Type`, `Content-Length`,
-  `Transfer-Encoding` and `Host` keep the SDK's value.
+  memory upload and download URLs, which get only a `User-Agent`). They win
+  over the SDK's headers, `Authorization` and `User-Agent` included;
+  `Content-Type`, `Content-Length`, `Transfer-Encoding` and `Host` keep the
+  SDK's value.
 - **`WithMaxRetries`**: retries after the first attempt, default 5. Retried: 429,
   5xx and network failures except TLS errors and a proxy's error answer. Waits
   start at 1 s and grow ×1.6 up to 120 s, with ±23 % jitter. Calls that create

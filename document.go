@@ -66,7 +66,7 @@ type TranslateDocumentOptions struct {
 // [Client.ExportTranslationMemoryToFilepath].
 type WaitOptions struct {
 	// Timeout limits the wait; nil waits without limit. Zero or negative makes
-	// one status request, then fails if the document is not done.
+	// one status request, then fails unless the document or job is done.
 	Timeout *time.Duration
 }
 
