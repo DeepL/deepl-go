@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	deepl "github.com/DeepLcom/deepl-go"
+	deepl "github.com/DeepL/deepl-go"
 )
 
 // runID prefixes every resource a real-API run creates, so runs never collide.

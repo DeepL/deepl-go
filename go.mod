@@ -1,3 +1,3 @@
-module github.com/DeepLcom/deepl-go
+module github.com/DeepL/deepl-go
 
 go 1.23

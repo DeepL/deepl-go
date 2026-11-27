@@ -30,7 +30,7 @@ client auto-detects whether to use the Free (`api-free.deepl.com`) or Pro
 ## Installation
 
 ```bash
-go get github.com/DeepLcom/deepl-go
+go get github.com/DeepL/deepl-go
 ```
 
 Minimum supported Go version: **1.23**.
@@ -47,7 +47,7 @@ import (
 	"fmt"
 	"log"
 
-	deepl "github.com/DeepLcom/deepl-go"
+	deepl "github.com/DeepL/deepl-go"
 )
 
 func main() {
