@@ -544,11 +544,11 @@ Methods:
   still available, the API returns that job and `ReusedExisting` is `true`.
   Retried like a create.
 - `GetTranslationMemoryJob(ctx, job)`: the state of an import or export job.
-- `UploadTranslationMemoryFile(ctx, translationMemoryImport, content,
-  contentType)`: `PUT`s the file to the import's pre-signed upload URL, given
-  as the `TranslationMemoryImport` or as `deepl.TranslationMemoryUploadURL("…")`.
-  `contentType` `""` means `application/xml` and must match the one declared on
-  the job. The API notices the upload asynchronously, so the job keeps
+- `UploadTranslationMemoryFile(ctx, translationMemoryImport, content, opts)`:
+  `PUT`s the file to the import's pre-signed upload URL, given as the
+  `TranslationMemoryImport` or as `deepl.TranslationMemoryUploadURL("…")`.
+  `UploadTranslationMemoryFileOptions` has `ContentType` (`""` means
+  `application/xml`); it must match the one declared on the job. The API notices the upload asynchronously, so the job keeps
   reporting `awaiting_input` for a while.
 - `WaitUntilTranslationMemoryJobDone(ctx, job, opts)`: polls the job every 5 s
   and returns it once `completed`. A `failed` or `expired` job (with the job's

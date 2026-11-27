@@ -139,7 +139,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   content length that is not positive.
 - Translation memory files: `UploadTranslationMemoryFile` (to an import's
   pre-signed upload URL, given as `TranslationMemoryImport` or
-  `TranslationMemoryUploadURL`), `WaitUntilTranslationMemoryJobDone` (polls
+  `TranslationMemoryUploadURL`, with `UploadTranslationMemoryFileOptions`:
+  `ContentType`), `WaitUntilTranslationMemoryJobDone` (polls
   every 5 s, with `WaitOptions`), `DownloadTranslationMemoryExport` and
   `DownloadTranslationMemoryExportToWriter`, and the file helpers
   `ImportTranslationMemoryFromFilepath` (with `ImportTranslationMemoryOptions`:

@@ -507,9 +507,17 @@ type ImportTranslationMemoryOptions struct {
 	ExtraBodyParameters map[string]any
 }
 
+// UploadTranslationMemoryFileOptions are the optional parameters of
+// [Client.UploadTranslationMemoryFile].
+type UploadTranslationMemoryFileOptions struct {
+	// ContentType is the file's content type; "" means application/xml. It must
+	// match the one declared on the job.
+	ContentType string
+}
+
 // UploadTranslationMemoryFile PUTs content to the pre-signed upload URL of an
-// import job created by [Client.CreateTranslationMemoryImport]. contentType ""
-// means application/xml; it must match the one declared on the job. The URL
+// import job created by [Client.CreateTranslationMemoryImport]. See
+// [UploadTranslationMemoryFileOptions]; opts may be nil. The URL
 // is storage outside the DeepL API: the request carries no auth key and none
 // of the [WithHeaders] headers, only the User-Agent (the one set with
 // WithHeaders, if any). The API notices the upload asynchronously, so the job
@@ -519,15 +527,16 @@ type ImportTranslationMemoryOptions struct {
 // [ErrAuthorization]) with HTTPStatusCode set; ShouldRetry is true for 429 and
 // 5xx, which are retried like any other request. It returns an
 // [*ArgumentError] without sending a request for an empty upload URL.
-func (c *Client) UploadTranslationMemoryFile(ctx context.Context, translationMemoryImport TranslationMemoryImportRef, content []byte, contentType string) error {
+func (c *Client) UploadTranslationMemoryFile(ctx context.Context, translationMemoryImport TranslationMemoryImportRef, content []byte, opts *UploadTranslationMemoryFileOptions) error {
 	if p, isPtr := translationMemoryImport.(*TranslationMemoryImport); isPtr && p == nil {
 		translationMemoryImport = nil
 	}
 	if translationMemoryImport == nil || translationMemoryImport.translationMemoryUploadURL() == "" {
 		return newArgumentError("the upload URL must not be empty")
 	}
-	if contentType == "" {
-		contentType = defaultTMContentType
+	contentType := defaultTMContentType
+	if opts != nil && opts.ContentType != "" {
+		contentType = opts.ContentType
 	}
 	_, err := c.execute(ctx, apiRequest{
 		method:      http.MethodPut,
@@ -687,7 +696,7 @@ func (c *Client) ImportTranslationMemoryFromFilepath(ctx context.Context, inputP
 		return fail(err)
 	}
 	jobID = imp.JobID
-	if err := c.UploadTranslationMemoryFile(ctx, imp, content, o.ContentType); err != nil {
+	if err := c.UploadTranslationMemoryFile(ctx, imp, content, &UploadTranslationMemoryFileOptions{ContentType: o.ContentType}); err != nil {
 		return fail(err)
 	}
 	job, err := c.waitForTranslationMemoryJob(ctx, TranslationMemoryJobID(imp.JobID), &WaitOptions{Timeout: o.Timeout},

@@ -364,7 +364,7 @@ func TestLiveTranslationMemory(t *testing.T) {
 		t.Fatalf("get job: %+v, %v", pending, err)
 	}
 
-	if err := c.UploadTranslationMemoryFile(ctx, imp, []byte(liveTMX), ""); err != nil {
+	if err := c.UploadTranslationMemoryFile(ctx, imp, []byte(liveTMX), nil); err != nil {
 		t.Fatalf("upload: %v", err)
 	}
 	wait := &deepl.WaitOptions{Timeout: deepl.Ptr(3 * time.Minute)}

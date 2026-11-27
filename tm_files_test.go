@@ -50,26 +50,26 @@ func assertStorageHeaders(t *testing.T, r recordedRequest, userAgent string) {
 
 func TestUploadTranslationMemoryFile(t *testing.T) {
 	cases := []struct {
-		name        string
-		ref         func(url string) deepl.TranslationMemoryImportRef
-		contentType string
-		wantType    string
+		name     string
+		ref      func(url string) deepl.TranslationMemoryImportRef
+		opts     *deepl.UploadTranslationMemoryFileOptions
+		wantType string
 	}{
 		{"import object, default type", func(u string) deepl.TranslationMemoryImportRef {
 			return deepl.TranslationMemoryImport{JobID: tmJobID, UploadURL: u}
-		}, "", "application/xml"},
+		}, nil, "application/xml"},
 		{"import pointer", func(u string) deepl.TranslationMemoryImportRef {
 			return &deepl.TranslationMemoryImport{JobID: tmJobID, UploadURL: u}
-		}, "", "application/xml"},
+		}, &deepl.UploadTranslationMemoryFileOptions{}, "application/xml"},
 		{"URL, custom type", func(u string) deepl.TranslationMemoryImportRef {
 			return deepl.TranslationMemoryUploadURL(u)
-		}, "application/x-tmx+xml", "application/x-tmx+xml"},
+		}, &deepl.UploadTranslationMemoryFileOptions{ContentType: "application/x-tmx+xml"}, "application/x-tmx+xml"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newStub(t, ok(""))
 			c := s.client(deepl.WithHeaders(map[string]string{"X-Trace": "1"}))
-			err := c.UploadTranslationMemoryFile(context.Background(), tc.ref(s.server.URL+"/upload/a%2Fb?"+signedQuery), []byte(liveLikeTMX), tc.contentType)
+			err := c.UploadTranslationMemoryFile(context.Background(), tc.ref(s.server.URL+"/upload/a%2Fb?"+signedQuery), []byte(liveLikeTMX), tc.opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -91,7 +91,7 @@ func TestUploadTranslationMemoryFile(t *testing.T) {
 func TestUploadTranslationMemoryFileSendsCallersUserAgent(t *testing.T) {
 	s := newStub(t, ok(""))
 	c := s.client(deepl.WithHeaders(map[string]string{"user-agent": "my-app/1.0", "X-Trace": "1"}))
-	if err := c.UploadTranslationMemoryFile(context.Background(), deepl.TranslationMemoryUploadURL(s.server.URL+"/upload"), []byte("x"), ""); err != nil {
+	if err := c.UploadTranslationMemoryFile(context.Background(), deepl.TranslationMemoryUploadURL(s.server.URL+"/upload"), []byte("x"), nil); err != nil {
 		t.Fatal(err)
 	}
 	assertStorageHeaders(t, s.only(), "my-app/1.0")
@@ -117,7 +117,7 @@ func TestStorageErrors(t *testing.T) {
 	}
 	calls := map[string]func(*deepl.Client, string) error{
 		"upload": func(c *deepl.Client, u string) error {
-			return c.UploadTranslationMemoryFile(context.Background(), deepl.TranslationMemoryUploadURL(u), []byte("x"), "")
+			return c.UploadTranslationMemoryFile(context.Background(), deepl.TranslationMemoryUploadURL(u), []byte("x"), nil)
 		},
 		"download": func(c *deepl.Client, u string) error {
 			return c.DownloadTranslationMemoryExportToWriter(context.Background(), exportJob(u), io.Discard)
@@ -155,7 +155,7 @@ func TestStorageConnectionErrorHidesURL(t *testing.T) {
 	s := newStub(t)
 	s.server.Close()
 	err := s.client(deepl.WithMaxRetries(0)).UploadTranslationMemoryFile(context.Background(),
-		deepl.TranslationMemoryUploadURL(s.server.URL+"/upload?"+signedQuery), []byte("x"), "")
+		deepl.TranslationMemoryUploadURL(s.server.URL+"/upload?"+signedQuery), []byte("x"), nil)
 	if !errors.Is(err, deepl.ErrConnection) || strings.Contains(err.Error(), "X-Amz-Signature") {
 		t.Fatalf("got %v, want ErrConnection without the pre-signed URL", err)
 	}

@@ -342,7 +342,7 @@ func TestTranslationMemoryArgumentErrors(t *testing.T) {
 		return func(c *deepl.Client) error { _, err := c.GetTranslationMemoryJob(ctx, r); return err }
 	}
 	upload := func(r deepl.TranslationMemoryImportRef) call {
-		return func(c *deepl.Client) error { return c.UploadTranslationMemoryFile(ctx, r, []byte("x"), "") }
+		return func(c *deepl.Client) error { return c.UploadTranslationMemoryFile(ctx, r, []byte("x"), nil) }
 	}
 	wait := func(r deepl.TranslationMemoryJobRef) call {
 		return func(c *deepl.Client) error { _, err := c.WaitUntilTranslationMemoryJobDone(ctx, r, nil); return err }
