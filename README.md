@@ -718,7 +718,9 @@ err = client.TranslateDocumentDownload(ctx, handle, "output.docx")
   sent, so it is never billed twice.
 - **`TranslateDocumentGetStatus`**: a `DocumentStatus` with `DocumentID`,
   `Status`, `SecondsRemaining`, `BilledCharacters` and `ErrorMessage`; `OK()` is
-  false once the translation failed, `Done()` true once it succeeded.
+  false once the translation failed, `Done()` true once it succeeded. `Status`
+  is a `DocumentStatusCode`: `DocumentStatusCodeQueued`, `…Translating`,
+  `…Done`, `…Error`, or any other value the API returns.
 - **`TranslateDocumentWaitUntilDone`**: polls every 5 s. `WaitOptions.Timeout`
   limits the wait (nil: no limit; zero or negative: one status request). A
   failed translation or an expired timeout is a `*deepl.Error`.
@@ -829,7 +831,8 @@ Additional options and limits of this SDK:
   30 MiB.
 - **Error messages**: the API's error message is truncated to 200 characters.
 
-When running examples, export the key rather than inlining it:
+Runnable examples are in `examples/`: `translate`, `rephrase`, `glossary` and
+`document`. When running them, export the key rather than inlining it:
 
 ```bash
 export DEEPL_AUTH_KEY=your-key:fx
@@ -840,10 +843,22 @@ go run ./examples/translate
 
 ```bash
 go build ./...
-go test ./...          # offline; real-API tests run only when DEEPL_AUTH_KEY (admin: DEEPL_ADMIN_KEY) is set
+go test -race ./...    # offline tests; the real-API tests skip without a key
 gofmt -l .             # must print nothing
 go vet ./...
 golangci-lint run
+govulncheck ./...
+bash ci/clean-repo-lint.sh
+```
+
+The real-API tests (`TestLive*`) run against the DeepL API when
+`DEEPL_AUTH_KEY` is set, and the Admin API tests when `DEEPL_ADMIN_KEY` is set.
+`DEEPL_SERVER_URL` overrides the server URL. They create and delete resources
+on that account:
+
+```bash
+export DEEPL_AUTH_KEY=your-key:fx
+go test -run '^TestLive' -v ./...
 ```
 
 This project follows TDD, [Conventional Commits][conv], and [Keep a
