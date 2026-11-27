@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Initial standalone Go module (`github.com/DeepLcom/deepl-go`).
+- Initial standalone Go module (`github.com/DeepL/deepl-go`).
 - `Client` with functional options (`New`): `WithServerURL`, `WithHeaders`,
   `WithMaxRetries`, `WithTimeout`, `WithProxy`, `WithSendPlatformInfo`,
   `WithAppInfo`, `WithHTTPClient` and `WithInsecureSkipVerify`. Free/Pro server

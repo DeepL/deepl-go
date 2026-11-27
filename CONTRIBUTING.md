@@ -45,7 +45,7 @@ Practices for this repo:
   Changelog](https://keepachangelog.com/) entry under `[Unreleased]`, using only
   the standard categories (Added/Changed/Deprecated/Removed/Fixed/Security).
 - **Docs** — exported identifiers carry doc comments; behavior is verified
-  against the official [OpenAPI spec](https://github.com/DeepLcom/openapi).
+  against the official [OpenAPI spec](https://github.com/DeepL/openapi).
 
 ## Licensing
 

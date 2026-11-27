@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	deepl "github.com/DeepLcom/deepl-go"
+	deepl "github.com/DeepL/deepl-go"
 )
 
 const writeOK = `{"improvements":[{"detected_source_language":"en","target_language":"en-US","text":"How are you doing today?"}]}`

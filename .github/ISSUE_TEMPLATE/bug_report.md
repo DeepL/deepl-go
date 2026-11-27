@@ -20,7 +20,7 @@ Steps to reproduce the behavior, ideally a minimal Go program:
 A clear and concise description of what you expected to happen.
 
 **Environment (please complete the following information):**
- - deepl-go module version: [e.g. v1.0.0, from `go list -m github.com/DeepLcom/deepl-go`]
+ - deepl-go module version: [e.g. v1.0.0, from `go list -m github.com/DeepL/deepl-go`]
  - Go version: [output of `go version`]
  - OS: [e.g. Ubuntu 24.04, macOS 15, Windows 11]
 

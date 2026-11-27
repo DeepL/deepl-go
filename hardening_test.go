@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	deepl "github.com/DeepLcom/deepl-go"
+	deepl "github.com/DeepL/deepl-go"
 )
 
 func TestMalformedBodyIsErrorWithoutKind(t *testing.T) {
