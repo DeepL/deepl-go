@@ -352,7 +352,17 @@ func TestLiveTranslationMemory(t *testing.T) {
 	var tmID string
 	t.Cleanup(func() {
 		if tmID == "" {
-			return
+			// The test stopped before reading the job's result; the job may still
+			// create the translation memory, so look it up (bounded) and delete it.
+			job, err := c.WaitUntilTranslationMemoryJobDone(ctx, deepl.TranslationMemoryJobID(imp.JobID),
+				&deepl.WaitOptions{Timeout: deepl.Ptr(time.Minute)})
+			if err != nil {
+				job, err = c.GetTranslationMemoryJob(ctx, deepl.TranslationMemoryJobID(imp.JobID))
+			}
+			if err != nil || job.Result == nil || job.Result.TranslationMemoryID == nil {
+				return
+			}
+			tmID = *job.Result.TranslationMemoryID
 		}
 		if err := c.DeleteTranslationMemory(ctx, deepl.TranslationMemoryID(tmID)); err != nil && !errors.Is(err, deepl.ErrNotFound) {
 			t.Errorf("cleanup: %v", err)
