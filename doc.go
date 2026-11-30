@@ -1,4 +1,4 @@
-// Package deepl is a Go client for the [DeepL API].
+// Package deepl is the official Go client library for the [DeepL API].
 //
 // Create a [Client] with [New]; it auto-detects the Free vs Pro endpoint from
 // the auth key (a ":fx" suffix denotes a Free-tier key). Every network method
