@@ -38,7 +38,7 @@ func main() {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	status, err := client.TranslateDocument(ctx, inputPath, outputPath, "", targetLang, nil)
+	status, err := client.TranslateDocumentFile(ctx, inputPath, outputPath, targetLang, nil)
 	if err != nil {
 		var docErr *deepl.DocumentTranslationError
 		if errors.As(err, &docErr) {
@@ -48,7 +48,5 @@ func main() {
 		log.Fatal(err)
 	}
 	fmt.Println("translated to", outputPath)
-	if status.BilledCharacters != nil {
-		fmt.Println("billed characters:", *status.BilledCharacters)
-	}
+	fmt.Println("billed characters:", status.BilledCharacters)
 }

@@ -6,10 +6,13 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	deepl "github.com/DeepL/deepl-go/v2"
 )
 
 // TestLiveDocumentRoundTrip calls each document operation once in one flow;
-// TranslateDocument chains the same calls and is covered offline.
+// TranslateDocument and TranslateDocumentFile chain the same calls and are
+// covered offline.
 func TestLiveDocumentRoundTrip(t *testing.T) {
 	c := liveClient(t)
 	ctx := context.Background()
@@ -18,16 +21,16 @@ func TestLiveDocumentRoundTrip(t *testing.T) {
 	if err := os.WriteFile(in, []byte("Hello, world! This is a small document."), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	handle, err := c.TranslateDocumentUpload(ctx, in, "EN", "DE", nil)
+	handle, err := c.UploadDocumentFile(ctx, in, "DE", &deepl.TranslateDocumentOptions{SourceLang: "EN"})
 	if err != nil {
 		t.Fatalf("upload: %v", err)
 	}
-	if _, err := c.TranslateDocumentGetStatus(ctx, handle); err != nil {
+	if _, err := c.GetDocumentStatus(ctx, handle); err != nil {
 		t.Fatalf("get status: %v", err)
 	}
 	waitCtx, cancelWait := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancelWait()
-	status, err := c.TranslateDocumentWaitUntilDone(waitCtx, handle)
+	status, err := c.WaitForDocument(waitCtx, handle)
 	if err != nil {
 		t.Fatalf("wait: %v", err)
 	}
@@ -35,7 +38,7 @@ func TestLiveDocumentRoundTrip(t *testing.T) {
 		t.Fatalf("status = %+v, want done with an id", status)
 	}
 	out := filepath.Join(dir, "out.txt")
-	if err := c.TranslateDocumentDownload(ctx, handle, out); err != nil {
+	if err := c.DownloadDocumentFile(ctx, handle, out); err != nil {
 		t.Fatalf("download: %v", err)
 	}
 	if b, err := os.ReadFile(out); err != nil || len(b) == 0 {

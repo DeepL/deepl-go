@@ -19,10 +19,14 @@ import (
 type DocumentStatusCode string
 
 const (
-	DocumentStatusCodeQueued      DocumentStatusCode = "queued"
+	// DocumentStatusCodeQueued means the document waits to be translated.
+	DocumentStatusCodeQueued DocumentStatusCode = "queued"
+	// DocumentStatusCodeTranslating means the translation is running.
 	DocumentStatusCodeTranslating DocumentStatusCode = "translating"
-	DocumentStatusCodeDone        DocumentStatusCode = "done"
-	DocumentStatusCodeError       DocumentStatusCode = "error"
+	// DocumentStatusCodeDone means the translated document can be downloaded.
+	DocumentStatusCodeDone DocumentStatusCode = "done"
+	// DocumentStatusCodeError means the translation failed.
+	DocumentStatusCodeError DocumentStatusCode = "error"
 )
 
 // DocumentHandle identifies an in-progress document translation. Both fields are
@@ -33,27 +37,33 @@ const (
 // fmt verbs, even though it is retained (exported) for recovery. ID stays
 // visible.
 type DocumentHandle struct {
-	ID  string `json:"document_id"`
+	// ID identifies the document.
+	ID string `json:"document_id"`
+	// Key authorizes status and download requests for the document.
 	Key string `json:"document_key"`
 }
 
+// String returns the handle with Key redacted.
 func (h DocumentHandle) String() string {
 	return fmt.Sprintf("DocumentHandle{ID:%q, Key:<redacted>}", h.ID)
 }
 
+// GoString returns the same redacted form as [DocumentHandle.String].
 func (h DocumentHandle) GoString() string { return h.String() }
 
 // DocumentStatus is the status of a document translation.
 type DocumentStatus struct {
 	// ID identifies the document.
-	ID     string             `json:"document_id"`
+	ID string `json:"document_id"`
+	// Status is the lifecycle state.
 	Status DocumentStatusCode `json:"status"`
-	// SecondsRemaining is the estimated time to completion, when translating.
-	SecondsRemaining *int `json:"seconds_remaining"`
-	// BilledCharacters is present once done.
-	BilledCharacters *int64 `json:"billed_characters"`
-	// ErrorMessage is present when Status is DocumentStatusCodeError.
-	ErrorMessage *string `json:"error_message"`
+	// SecondsRemaining is the estimated time to completion while translating,
+	// 0 when not reported.
+	SecondsRemaining int `json:"seconds_remaining"`
+	// BilledCharacters is reported once the translation is done, 0 before.
+	BilledCharacters int64 `json:"billed_characters"`
+	// ErrorMessage is set when Status is [DocumentStatusCodeError].
+	ErrorMessage string `json:"error_message"`
 }
 
 // OK reports whether the translation has not failed (Status is not error); it
@@ -64,22 +74,25 @@ func (s DocumentStatus) OK() bool { return s.Status != DocumentStatusCodeError }
 func (s DocumentStatus) Done() bool { return s.Status == DocumentStatusCodeDone }
 
 const (
-	// maxUploadBytes guards against exhausting memory on a huge or unbounded
-	// input (e.g. /dev/zero): an upload larger than this is rejected.
-	maxUploadBytes = 30 * 1024 * 1024
+	// maxUploadBytes is the largest document size the API documents for any
+	// format and plan (100 MB). It only guards memory, because uploads are
+	// buffered for retries; the API enforces the limit of the format and plan.
+	maxUploadBytes = 100 * 1024 * 1024
 	// pollInterval is the wait between two status requests of a waiting helper.
 	pollInterval = 5 * time.Second
 )
 
 // TranslateDocumentOptions are the optional parameters of
-// [Client.TranslateDocument] and the upload methods. Empty strings, nil slices
-// and nil pointers are unset and not sent.
+// [Client.TranslateDocument], [Client.TranslateDocumentFile] and the upload
+// methods. Empty strings, nil slices and nil pointers are unset and not sent.
 type TranslateDocumentOptions struct {
+	// SourceLang is the language of the document; "" lets DeepL detect it.
+	SourceLang string
 	// GlossaryID is a single glossary. Mutually exclusive with GlossaryIDs;
-	// requires a source language.
+	// requires SourceLang.
 	GlossaryID GlossaryID
 	// GlossaryIDs are up to five glossaries. Mutually exclusive with
-	// GlossaryID; requires a source language.
+	// GlossaryID; requires SourceLang.
 	GlossaryIDs []GlossaryID
 	// StyleRuleID is a style rule list.
 	StyleRuleID StyleRuleID
@@ -92,10 +105,6 @@ type TranslateDocumentOptions struct {
 	TranslationMemoryThreshold *int
 	// Formality is the target-language formality.
 	Formality Formality
-	// Filename is sent with the upload; DeepL infers the format from its
-	// extension. It defaults to the input path's base name and is required by
-	// [Client.TranslateDocumentUploadFromReader].
-	Filename string
 	// OutputFormat is the file extension of the output format, e.g. "docx".
 	OutputFormat string
 	// EnableWatermark adds a watermark to the translated document.
@@ -106,128 +115,158 @@ type documentKeyBody struct {
 	DocumentKey string `json:"document_key"`
 }
 
-// TranslateDocument uploads the document at inputPath, waits until it is
-// translated and downloads the result to outputPath, which must not exist.
-// sourceLang "" lets DeepL detect the source language. See
-// [TranslateDocumentOptions]; opts may be nil. The deadline of ctx bounds the
-// whole call.
+// TranslateDocument uploads the document read from r, waits until it is
+// translated and streams the result to w. filename is sent with the upload and
+// DeepL infers the format from its extension. targetLang is required; see
+// [TranslateDocumentOptions] for the rest, opts may be nil. The deadline of ctx
+// bounds the whole call.
 //
-// A missing input file is an [*ArgumentError], and an existing or uncreatable
-// outputPath is the [*fs.PathError] from os, both before any request. Once the
-// upload succeeded, every failure is a [*DocumentTranslationError], ctx errors
-// included. Its Handle lets the caller resume with
-// [Client.TranslateDocumentWaitUntilDone] and [Client.TranslateDocumentDownload]
-// without uploading (and paying) again. On failure, the output file is removed.
-func (c *Client) TranslateDocument(ctx context.Context, inputPath, outputPath, sourceLang, targetLang string, opts *TranslateDocumentOptions, reqOpts ...RequestOption) (DocumentStatus, error) {
+// It returns an [*ArgumentError] without sending a request for a nil r or w, an
+// empty filename or targetLang, or invalid options. Once the upload succeeded,
+// every failure is a [*DocumentTranslationError], ctx errors included. Its
+// Handle lets the caller resume with [Client.WaitForDocument] and
+// [Client.DownloadDocument] without uploading (and paying) again. The last
+// status read is returned with the error. After a failure w may hold part of
+// the result: a body cut off after bytes reached w is not retried.
+func (c *Client) TranslateDocument(ctx context.Context, r io.Reader, filename string, w io.Writer, targetLang string, opts *TranslateDocumentOptions, reqOpts ...RequestOption) (DocumentStatus, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return DocumentStatus{}, err
 	}
-	if _, err := os.Stat(inputPath); errors.Is(err, fs.ErrNotExist) {
-		return DocumentStatus{}, newArgumentError("input file does not exist: " + inputPath)
-	}
-	fields, err := documentUploadFields(rc, sourceLang, targetLang, opts)
+	fields, err := documentUploadFields(rc, targetLang, opts)
 	if err != nil {
 		return DocumentStatus{}, err
 	}
+	if w == nil {
+		return DocumentStatus{}, newArgumentError("document writer must not be nil")
+	}
+	return c.translateDocument(ctx, rc, r, filename, fields, func(h DocumentHandle) error {
+		return c.downloadDocument(ctx, rc, h, w)
+	})
+}
+
+// TranslateDocumentFile uploads the document at inputPath, waits until it is
+// translated and downloads the result to outputPath, which must not exist. The
+// upload's filename is the base name of inputPath. See [TranslateDocumentOptions];
+// opts may be nil. The deadline of ctx bounds the whole call.
+//
+// A missing input file is an [*ArgumentError], and an unreadable input, an
+// existing or uncreatable outputPath is the [*fs.PathError] from os, all before
+// any request. Once the upload succeeded, every failure is a
+// [*DocumentTranslationError], ctx errors included, and the last status read is
+// returned with it. Its Handle lets the caller resume with
+// [Client.WaitForDocument] and [Client.DownloadDocumentFile] without uploading
+// (and paying) again. On failure, the output file is removed.
+func (c *Client) TranslateDocumentFile(ctx context.Context, inputPath, outputPath, targetLang string, opts *TranslateDocumentOptions, reqOpts ...RequestOption) (DocumentStatus, error) {
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return DocumentStatus{}, err
+	}
+	fields, err := documentUploadFields(rc, targetLang, opts)
+	if err != nil {
+		return DocumentStatus{}, err
+	}
+	in, err := openInputFile(inputPath)
+	if err != nil {
+		return DocumentStatus{}, err
+	}
+	defer func() { _ = in.Close() }()
 	out, err := createOutputFile(outputPath)
 	if err != nil {
 		return DocumentStatus{}, err
 	}
-	remove := func() {
+	status, err := c.translateDocument(ctx, rc, in, filepath.Base(inputPath), fields, func(h DocumentHandle) error {
+		err := c.downloadDocumentToFile(ctx, rc, h, out)
+		if closeErr := out.Close(); err == nil {
+			err = closeErr
+		}
+		return err
+	})
+	if err != nil {
 		_ = out.Close()
 		_ = os.Remove(outputPath)
 	}
+	return status, err
+}
 
-	h, err := c.uploadDocumentFile(ctx, rc, inputPath, fields, opts)
+// translateDocument uploads r, waits for the translation and calls download.
+// Every error after the upload is wrapped with the handle.
+func (c *Client) translateDocument(ctx context.Context, rc *requestConfig, r io.Reader, filename string, fields []formField, download func(DocumentHandle) error) (DocumentStatus, error) {
+	h, err := c.uploadDocument(ctx, rc, r, filename, fields)
 	if err != nil {
-		remove()
 		return DocumentStatus{}, err
 	}
 	// The extra body parameters belong to the upload only.
 	rc = rc.withoutExtra()
-	fail := func(status DocumentStatus, err error) (DocumentStatus, error) {
-		remove()
-		return status, &DocumentTranslationError{Handle: h, Err: err}
-	}
 	status, err := c.waitForDocument(ctx, rc, h)
+	if err == nil {
+		err = download(h)
+	}
 	if err != nil {
-		return fail(status, err)
-	}
-	if err := c.downloadDocumentToFile(ctx, rc, h, out); err != nil {
-		return fail(status, err)
-	}
-	if err := out.Close(); err != nil {
-		return fail(status, err)
+		return status, &DocumentTranslationError{Handle: h, Err: err}
 	}
 	return status, nil
 }
 
-// TranslateDocumentUpload uploads the document at inputPath for translation
-// into targetLang and returns the [DocumentHandle] used to poll and download.
-// sourceLang "" lets DeepL detect the source language. See
-// [TranslateDocumentOptions]; opts may be nil.
+// UploadDocument uploads the document read from r for translation into
+// targetLang and returns the [DocumentHandle] used to poll and download.
+// filename is sent with the upload and DeepL infers the format from its
+// extension. See [TranslateDocumentOptions]; opts may be nil.
 //
-// It returns an [*ArgumentError] without sending a request for a missing input
-// file, an empty targetLang, Glossary together with GlossaryIDs, more than five
-// GlossaryIDs, a glossary without sourceLang, or a TranslationMemoryThreshold
-// without TranslationMemory or outside 0..100. An input file that cannot be
-// read is the [*fs.PathError] from os. Uploads are limited to 30 MiB.
+// It returns an [*ArgumentError] without sending a request for a nil r, an
+// empty filename or targetLang, Glossary together with GlossaryIDs, more than
+// five GlossaryIDs, a glossary without SourceLang, or a TranslationMemoryThreshold
+// without TranslationMemoryID or outside 0..100. The document is buffered in
+// memory so the request can be retried, and one larger than 100 MB, the largest
+// size the API accepts for any format, is an [*ArgumentError] too.
 //
 // DeepL bills on acceptance, so the upload is retried only on 429 and on
 // failures before the request was sent.
-func (c *Client) TranslateDocumentUpload(ctx context.Context, inputPath, sourceLang, targetLang string, opts *TranslateDocumentOptions, reqOpts ...RequestOption) (DocumentHandle, error) {
+func (c *Client) UploadDocument(ctx context.Context, r io.Reader, filename, targetLang string, opts *TranslateDocumentOptions, reqOpts ...RequestOption) (DocumentHandle, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return DocumentHandle{}, err
 	}
-	fields, err := documentUploadFields(rc, sourceLang, targetLang, opts)
+	fields, err := documentUploadFields(rc, targetLang, opts)
 	if err != nil {
 		return DocumentHandle{}, err
 	}
-	return c.uploadDocumentFile(ctx, rc, inputPath, fields, opts)
+	return c.uploadDocument(ctx, rc, r, filename, fields)
 }
 
-// uploadDocumentFile uploads the file at inputPath with the checked form fields.
-func (c *Client) uploadDocumentFile(ctx context.Context, rc *requestConfig, inputPath string, fields []formField, opts *TranslateDocumentOptions) (DocumentHandle, error) {
-	f, err := os.Open(inputPath)
-	if errors.Is(err, fs.ErrNotExist) {
-		return DocumentHandle{}, newArgumentError("input file does not exist: " + inputPath)
+// UploadDocumentFile works like [Client.UploadDocument] but reads the document
+// from inputPath and sends its base name as the filename. A missing input file
+// is an [*ArgumentError]; one that cannot be read is the [*fs.PathError] from
+// os.
+func (c *Client) UploadDocumentFile(ctx context.Context, inputPath, targetLang string, opts *TranslateDocumentOptions, reqOpts ...RequestOption) (DocumentHandle, error) {
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return DocumentHandle{}, err
 	}
+	fields, err := documentUploadFields(rc, targetLang, opts)
+	if err != nil {
+		return DocumentHandle{}, err
+	}
+	f, err := openInputFile(inputPath)
 	if err != nil {
 		return DocumentHandle{}, err
 	}
 	defer func() { _ = f.Close() }()
-	filename := filepath.Base(inputPath)
-	if opts != nil && opts.Filename != "" {
-		filename = opts.Filename
-	}
-	return c.uploadDocument(ctx, rc, f, filename, fields)
+	return c.uploadDocument(ctx, rc, f, filepath.Base(inputPath), fields)
 }
 
-// TranslateDocumentUploadFromReader works like [Client.TranslateDocumentUpload]
-// but reads the document from r. opts.Filename is required.
-func (c *Client) TranslateDocumentUploadFromReader(ctx context.Context, r io.Reader, sourceLang, targetLang string, opts *TranslateDocumentOptions, reqOpts ...RequestOption) (DocumentHandle, error) {
-	rc, err := c.newRequestConfig(reqOpts)
-	if err != nil {
-		return DocumentHandle{}, err
+// openInputFile opens path, mapping a missing file to an [*ArgumentError].
+func openInputFile(path string) (*os.File, error) {
+	f, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, newArgumentError("input file does not exist: " + path)
 	}
-	fields, err := documentUploadFields(rc, sourceLang, targetLang, opts)
-	if err != nil {
-		return DocumentHandle{}, err
-	}
-	if r == nil {
-		return DocumentHandle{}, newArgumentError("document reader must not be nil")
-	}
-	if opts == nil || opts.Filename == "" {
-		return DocumentHandle{}, newArgumentError("Filename must be set when uploading from a reader")
-	}
-	return c.uploadDocument(ctx, rc, r, opts.Filename, fields)
+	return f, err
 }
 
 // documentUploadFields checks the upload arguments and builds the multipart
 // form fields, with the call's extra body parameters merged last.
-func documentUploadFields(rc *requestConfig, sourceLang, targetLang string, o *TranslateDocumentOptions) ([]formField, error) {
+func documentUploadFields(rc *requestConfig, targetLang string, o *TranslateDocumentOptions) ([]formField, error) {
 	if targetLang == "" {
 		return nil, newArgumentError("targetLang must not be empty")
 	}
@@ -237,8 +276,8 @@ func documentUploadFields(rc *requestConfig, sourceLang, targetLang string, o *T
 	if err := checkResourceOptions(o.GlossaryID, o.GlossaryIDs, o.TranslationMemoryID, o.TranslationMemoryThreshold); err != nil {
 		return nil, err
 	}
-	if (o.GlossaryID != "" || len(o.GlossaryIDs) > 0) && sourceLang == "" {
-		return nil, newArgumentError("sourceLang is required when using a glossary")
+	if (o.GlossaryID != "" || len(o.GlossaryIDs) > 0) && o.SourceLang == "" {
+		return nil, newArgumentError("SourceLang is required when using a glossary")
 	}
 	fields := []formField{{name: "target_lang", value: targetLang}}
 	add := func(name, value string) {
@@ -246,7 +285,7 @@ func documentUploadFields(rc *requestConfig, sourceLang, targetLang string, o *T
 			fields = append(fields, formField{name: name, value: value})
 		}
 	}
-	add("source_lang", sourceLang)
+	add("source_lang", o.SourceLang)
 	add("formality", string(o.Formality))
 	add("glossary_id", string(o.GlossaryID))
 	if len(o.GlossaryIDs) > 0 {
@@ -270,6 +309,9 @@ func documentUploadFields(rc *requestConfig, sourceLang, targetLang string, o *T
 }
 
 func (c *Client) uploadDocument(ctx context.Context, rc *requestConfig, content io.Reader, filename string, fields []formField) (DocumentHandle, error) {
+	if content == nil {
+		return DocumentHandle{}, newArgumentError("document reader must not be nil")
+	}
 	if err := validateMultipartFilename(filename); err != nil {
 		return DocumentHandle{}, err
 	}
@@ -288,9 +330,8 @@ func (c *Client) uploadDocument(ctx context.Context, rc *requestConfig, content 
 	return h, nil
 }
 
-// TranslateDocumentGetStatus fetches the current status of a document
-// translation.
-func (c *Client) TranslateDocumentGetStatus(ctx context.Context, handle DocumentHandle, reqOpts ...RequestOption) (DocumentStatus, error) {
+// GetDocumentStatus fetches the current status of a document translation.
+func (c *Client) GetDocumentStatus(ctx context.Context, handle DocumentHandle, reqOpts ...RequestOption) (DocumentStatus, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return DocumentStatus{}, err
@@ -310,14 +351,14 @@ func (c *Client) documentStatus(ctx context.Context, rc *requestConfig, handle D
 	return st, nil
 }
 
-// TranslateDocumentWaitUntilDone polls the status every 5 seconds until the
+// WaitForDocument polls the status every 5 seconds until the
 // translation is done and returns that status. Only ctx bounds the wait.
 //
 // A translation that fails is an [*Error] matching
 // [ErrDocumentTranslationFailed] with the API's error message; the last status
 // is returned alongside it. Unknown statuses keep polling. A cancelled or
 // expired ctx is returned as ctx.Err().
-func (c *Client) TranslateDocumentWaitUntilDone(ctx context.Context, handle DocumentHandle, reqOpts ...RequestOption) (DocumentStatus, error) {
+func (c *Client) WaitForDocument(ctx context.Context, handle DocumentHandle, reqOpts ...RequestOption) (DocumentStatus, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return DocumentStatus{}, err
@@ -334,9 +375,9 @@ func (c *Client) waitForDocument(ctx context.Context, rc *requestConfig, handle 
 		}
 		last = st
 		if !st.OK() {
-			msg := "unknown error"
-			if st.ErrorMessage != nil && *st.ErrorMessage != "" {
-				msg = *st.ErrorMessage
+			msg := st.ErrorMessage
+			if msg == "" {
+				msg = "unknown error"
 			}
 			return st, &Error{Message: msg, kind: ErrDocumentTranslationFailed}
 		}
@@ -349,13 +390,13 @@ func (c *Client) waitForDocument(ctx context.Context, rc *requestConfig, handle 
 	}
 }
 
-// TranslateDocumentDownload downloads a finished translation to outputPath,
+// DownloadDocumentFile downloads a finished translation to outputPath,
 // which must not exist. The file is created before any request; an existing or
 // uncreatable path is the [*fs.PathError] from os. On failure the file is
 // removed. A translation that is not done yet (HTTP 503, after retries) is an
 // [*Error] matching [ErrDocumentNotReady]. A body cut off mid-download is
 // retried from the start, within the retry budget.
-func (c *Client) TranslateDocumentDownload(ctx context.Context, handle DocumentHandle, outputPath string, reqOpts ...RequestOption) error {
+func (c *Client) DownloadDocumentFile(ctx context.Context, handle DocumentHandle, outputPath string, reqOpts ...RequestOption) error {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return err
@@ -399,16 +440,23 @@ func (c *Client) downloadToFile(ctx context.Context, rc *requestConfig, req apiR
 	})
 }
 
-// TranslateDocumentDownloadToWriter works like [Client.TranslateDocumentDownload]
-// but streams the result to w with bounded memory. The per-attempt timeout
-// covers the time until the response starts, not the body copy. A body cut off
-// before anything was written to w is retried within the retry budget; once
-// bytes reached w, the cut is returned as an [*Error] matching [ErrConnection].
-func (c *Client) TranslateDocumentDownloadToWriter(ctx context.Context, handle DocumentHandle, w io.Writer, reqOpts ...RequestOption) error {
+// DownloadDocument works like [Client.DownloadDocumentFile] but streams the
+// result to w with bounded memory. The per-attempt timeout covers the time until
+// the response starts, not the body copy. A body cut off before anything was
+// written to w is retried within the retry budget; once bytes reached w, the cut
+// is returned as an [*Error] matching [ErrConnection].
+func (c *Client) DownloadDocument(ctx context.Context, handle DocumentHandle, w io.Writer, reqOpts ...RequestOption) error {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return err
 	}
+	if w == nil {
+		return newArgumentError("document writer must not be nil")
+	}
+	return c.downloadDocument(ctx, rc, handle, w)
+}
+
+func (c *Client) downloadDocument(ctx context.Context, rc *requestConfig, handle DocumentHandle, w io.Writer) error {
 	req, err := documentResultRequest(handle, rc)
 	if err != nil {
 		return err

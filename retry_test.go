@@ -111,8 +111,8 @@ func createCalls() map[string]func(*deepl.Client) error {
 			_, err := c.CreateTranslationMemoryExport(ctx, deepl.TranslationMemoryID("id"))
 			return err
 		},
-		"TranslateDocumentUpload": func(c *deepl.Client) error {
-			_, err := c.TranslateDocumentUploadFromReader(ctx, strings.NewReader("hi"), "", "DE", &deepl.TranslateDocumentOptions{Filename: "a.txt"})
+		"UploadDocument": func(c *deepl.Client) error {
+			_, err := c.UploadDocument(ctx, strings.NewReader("hi"), "a.txt", "DE", nil)
 			return err
 		},
 		"CreateStyleRuleCustomInstruction": func(c *deepl.Client) error {
@@ -343,7 +343,7 @@ func TestTimeoutDoesNotCutStreamedDownload(t *testing.T) {
 	c := clientFor(t, server, deepl.WithTimeout(50*time.Millisecond))
 	c.SetInitialBackoffForTest(10 * time.Millisecond)
 	var buf safeBuffer
-	if err := c.TranslateDocumentDownloadToWriter(context.Background(), docHandle, &buf); err != nil {
+	if err := c.DownloadDocument(context.Background(), docHandle, &buf); err != nil {
 		t.Fatal(err)
 	}
 	if buf.String() != "first second" {
