@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	deepl "github.com/DeepL/deepl-go"
+	deepl "github.com/DeepL/deepl-go/v2"
 )
 
 const (

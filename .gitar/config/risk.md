@@ -8,8 +8,8 @@
 
 An MR is **High** risk when it does any of the following:
 
-- Breaks the public API of the module `github.com/DeepL/deepl-go` (package `deepl`, the non-test
-  `.go` files in the repository root): it removes or renames an exported type, function, method,
+- Breaks the public API of the module `github.com/DeepL/deepl-go/v2` (package `deepl`, the
+  non-test `.go` files in the repository root): it removes or renames an exported type, function, method,
   field, constant, option (`With*`) or error (`ErrAuthorization`, `*Error`, `*ArgumentError` and
   the others in `errors.go`), changes a signature, field type or default value, or changes the
   behavior of an existing exported function.

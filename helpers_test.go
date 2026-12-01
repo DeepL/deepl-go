@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	deepl "github.com/DeepL/deepl-go"
+	deepl "github.com/DeepL/deepl-go/v2"
 )
 
 // testAuthKey is the key every offline client uses.

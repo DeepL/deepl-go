@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	deepl "github.com/DeepL/deepl-go"
+	deepl "github.com/DeepL/deepl-go/v2"
 )
 
 const translateOK = `{"translations":[{"detected_source_language":"EN","text":"Hallo","billed_characters":5}]}`

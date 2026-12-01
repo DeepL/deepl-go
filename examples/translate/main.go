@@ -15,7 +15,7 @@ import (
 	"log"
 	"os"
 
-	deepl "github.com/DeepL/deepl-go"
+	deepl "github.com/DeepL/deepl-go/v2"
 )
 
 func main() {

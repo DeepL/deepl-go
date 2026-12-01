@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	deepl "github.com/DeepL/deepl-go"
+	deepl "github.com/DeepL/deepl-go/v2"
 )
 
 func discardLogger() *log.Logger { return log.New(io.Discard, "", 0) }
