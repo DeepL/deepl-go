@@ -1,5 +1,8 @@
 # DeepL Go Library
 
+[![Go Reference](https://pkg.go.dev/badge/github.com/DeepL/deepl-go/v2.svg)](https://pkg.go.dev/github.com/DeepL/deepl-go/v2)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blueviolet.svg)](https://github.com/DeepL/deepl-go/blob/main/LICENSE)
+
 The official Go client library for the DeepL API.
 
 The [DeepL API][api-docs] is a language AI API that allows other computer programs
@@ -15,18 +18,18 @@ new features may be added to the library after they're added to the API.
 
 ## Features
 
-- **Text translation** with the full option set — formality, glossaries,
+- **Text translation** with the full option set: formality, glossaries,
   context, model selection, and tag handling
-- **Document translation** — one call, or upload, status, wait and a streamed download
+- **Document translation**: one call, or upload, status, wait and a streamed download
 - **Multilingual glossaries** (v3)
 - **Write** (rephrase and correct), style rules with custom instructions, style
   profiles, spoken terms, and translation memories (management, segments,
   import and export of TMX files)
 - **Languages and usage** lookup
-- **Admin API** — developer keys and usage analytics (`AdminClient`)
+- **Admin API**: developer keys and usage analytics (`AdminClient`)
 - **Free/Pro endpoint auto-detection**, automatic retries with exponential
-  backoff, typed errors, and `context.Context` support throughout
-- **Zero third-party dependencies** — only the Go standard library
+  backoff, typed errors, per-request options, and `context.Context` support throughout
+- **Zero third-party dependencies**: only the Go standard library
 
 Realtime voice and the legacy glossary v2 API are out of scope.
 
@@ -41,14 +44,21 @@ client auto-detects whether to use the Free (`api-free.deepl.com`) or Pro
 ## Installation
 
 ```bash
-go get github.com/DeepL/deepl-go
+go get github.com/DeepL/deepl-go/v2
+```
+
+```go
+import deepl "github.com/DeepL/deepl-go/v2"
 ```
 
 Minimum supported Go version: **1.23**.
 
+If you are upgrading from version 1.x, see [Migrating from v1](#migrating-from-v1)
+for the breaking changes and how to adapt your code.
+
 ## Usage
 
-### Translating text
+### Quick start
 
 ```go
 package main
@@ -57,18 +67,18 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
 
-	deepl "github.com/DeepL/deepl-go"
+	deepl "github.com/DeepL/deepl-go/v2"
 )
 
 func main() {
-	client, err := deepl.New("your-key:fx") // :fx => Free endpoint
+	client, err := deepl.New(os.Getenv("DEEPL_AUTH_KEY")) // a ":fx" key selects the Free endpoint
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	// "" as the source language lets DeepL detect it; nil means no options.
-	result, err := client.TranslateText(context.Background(), "Hello, world!", "", "DE", nil)
+	result, err := client.TranslateText(context.Background(), "Hello, world!", "DE", nil)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -78,73 +88,108 @@ func main() {
 }
 ```
 
-`TranslateText` translates one text and returns one `TextResult`;
-`TranslateTexts` takes a `[]string` and returns a `[]TextResult` in the same
-order. Both take the source language (`""` to auto-detect), the target language
-and an optional `*deepl.TranslateTextOptions` (`nil` for none):
+The other snippets in this README assume a `ctx` (`context.Context`) and a
+`client` (`*deepl.Client`) in scope. A `Client` is safe for concurrent use:
+create one and share it.
+
+### Conventions
+
+- Every network method takes a `context.Context` first and returns a typed
+  value and an error.
+- Required values are positional. Optional values are fields of a per-method
+  options struct, passed as a trailing pointer: `nil` for none. Unset fields are
+  not sent: empty strings, `nil` slices and `nil` pointers. `deepl.Ptr` makes a
+  pointer for the optional `*bool` and `*int` fields: `deepl.Ptr(true)`.
+- Every network method ends in `...deepl.RequestOption` for settings of one call,
+  see [Per-request options](#per-request-options).
+- Resources are referred to by typed ids (`deepl.GlossaryID`, `deepl.StyleRuleID`,
+  …), which the resource's own `ID` field holds, so `client.GetGlossary(ctx, glossary.ID)`.
+- Enum types (`deepl.Formality`, `deepl.ModelType`, …) are named strings. Any
+  other value is sent as given, and unknown values in responses are kept.
+- Methods that take one text or a list come in pairs: `TranslateText` and
+  `TranslateTexts`, `RephraseText` and `RephraseTexts`, `CorrectText` and
+  `CorrectTexts`. The list variants return one result per text, in order.
+- Result fields are plain values. A zero value means "absent" (an empty string, a
+  zero `time.Time`: check `IsZero`). A pointer is used only where zero is a valid
+  value of its own, such as `Usage.Character` or a developer key's usage limits.
+- Invalid arguments (an empty id, name or text, conflicting options, …) are an
+  `*deepl.ArgumentError` returned before any request is sent.
+
+### Translating text
+
+`TranslateText` translates one text and returns a `TextResult`; `TranslateTexts`
+takes a `[]string` and returns a `[]TextResult` in the same order. Both take the
+target language and an optional `*deepl.TranslateTextOptions` (`nil` for none):
 
 ```go
-results, err := client.TranslateTexts(ctx, []string{"Hello", "World"}, "EN", "DE",
+results, err := client.TranslateTexts(ctx, []string{"Hello", "World"}, "DE",
 	&deepl.TranslateTextOptions{
+		SourceLang:         "EN", // "" lets DeepL detect it
 		Formality:          deepl.FormalityMore,
 		PreserveFormatting: deepl.Ptr(true),
-		Glossary:           deepl.GlossaryID(glossaryID), // or a deepl.MultilingualGlossaryInfo
+		GlossaryID:         deepl.GlossaryID("a74d88fb-…"),
 	})
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(results[0].Text, results[1].Text)
 ```
 
 Each `TextResult` has `Text`, `DetectedSourceLang`, `BilledCharacters` (always
-set), and `ModelTypeUsed` and `TagHandlingVersion` (`nil` when the API does not
-return them).
+set), and `ModelTypeUsed` and `TagHandlingVersion` (empty when the request set no
+model type or tag handling).
 
-`TranslateTextOptions` fields (empty strings, `nil` slices and `nil` pointers
-are not sent):
+`TranslateTextOptions` fields:
 
-- `Glossary`: a glossary, as `deepl.GlossaryID("…")` or a
-  `deepl.MultilingualGlossaryInfo`.
-- `GlossaryIDs`: up to five glossaries, by id or object. Not together with
-  `Glossary`.
-- `StyleRule`: a style rule list, as `deepl.StyleRuleID("…")` or a
-  `deepl.StyleRuleInfo`.
-- `StyleProfile`: a style profile, as `deepl.StyleProfileID("…")` or a
-  `deepl.StyleProfile`.
-- `TranslationMemory`: a translation memory, as `deepl.TranslationMemoryID("…")`
-  or a `deepl.TranslationMemoryInfo`.
+- `SourceLang`: the language of the text; `""` auto-detects.
+- `GlossaryID`: a glossary (`deepl.GlossaryID("…")`, or a `Glossary`'s `ID`).
+- `GlossaryIDs`: up to five glossaries. Not together with `GlossaryID`.
+- `StyleRuleID`: a style rule list (`deepl.StyleRuleID`).
+- `StyleProfileID`: a style profile (`deepl.StyleProfileID`).
+- `TranslationMemoryID`: a translation memory (`deepl.TranslationMemoryID`).
 - `TranslationMemoryThreshold`: minimum match percentage, 0 to 100
-  (`deepl.Ptr(80)`). Requires `TranslationMemory`.
+  (`deepl.Ptr(80)`). Requires `TranslationMemoryID`.
 - `Formality`: `deepl.FormalityLess`, `FormalityMore`, `FormalityPreferLess`,
   `FormalityPreferMore` or `FormalityDefault`.
 - `SplitSentences`: `deepl.SentenceSplittingModeAll`, `SentenceSplittingModeOff`
   or `SentenceSplittingModeNoNewlines`.
 - `PreserveFormatting`, `OutlineDetection`: `*bool`.
-- `Context`: text that influences the translation but is not translated.
+- `Context`: text that influences the translation but is not translated or billed.
 - `TagHandling`: `deepl.TagHandlingModeHTML` or `TagHandlingModeXML`.
 - `TagHandlingVersion`: `deepl.TagHandlingVersionV1` or `TagHandlingVersionV2`.
 - `SplittingTags`, `NonSplittingTags`, `IgnoreTags`: XML tag names.
 - `ModelType`: `deepl.ModelTypeQualityOptimized`,
   `ModelTypePreferQualityOptimized` or `ModelTypeLatencyOptimized`.
-- `CustomInstructions`: instructions that customize the translation.
-- `ExtraBodyParameters`: extra request body fields, added last; they replace a
-  field with the same key, and a `nil` value is sent as JSON `null`.
+- `CustomInstructions`: instructions (`[]string`) that customize the translation.
 
-Enum fields also accept any string, e.g. `deepl.Formality("new_value")`.
-
-An empty text or target language, `Glossary` together with `GlossaryIDs`, more
-than five `GlossaryIDs`, or a `TranslationMemoryThreshold` without
-`TranslationMemory` or outside 0..100 returns a `*deepl.ArgumentError` without
-sending a request. `billed_characters` is always requested.
+An empty text or target language, an empty text list, `GlossaryID` together with
+`GlossaryIDs`, more than five `GlossaryIDs`, or a `TranslationMemoryThreshold`
+without `TranslationMemoryID` or outside 0..100 is an `*ArgumentError`.
+`billed_characters` is always requested. A response with fewer or more results
+than texts sent is an `*Error`.
 
 ### Languages and usage
 
 ```go
 targets, err := client.GetTargetLanguages(ctx) // also GetSourceLanguages
+if err != nil {
+	log.Fatal(err)
+}
 for _, lang := range targets {
 	// SupportsFormality is set on target languages, nil on source languages.
 	fmt.Printf("%s (%s) formality=%v\n", lang.Code, lang.Name, *lang.SupportsFormality)
 }
 
 pairs, err := client.GetGlossaryLanguages(ctx) // source/target pairs usable in glossaries
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(len(pairs), pairs[0].SourceLang, pairs[0].TargetLang)
 
 usage, err := client.GetUsage(ctx)
+if err != nil {
+	log.Fatal(err)
+}
 if usage.AnyCharacterLimitReached() {
 	log.Println("a character limit has been reached this billing period")
 }
@@ -155,11 +200,11 @@ if c := usage.Character; c != nil {
 
 `GetUsage` groups the API's count/limit pairs into `UsageDetail`s (`Count`,
 `Limit`, `LimitReached()`): `Character` (account-wide), `APIKeyCharacter` (this
-API key), `SpeechToTextMinutes` and `SpeechToSpeechMinutes`. It also returns the
-per-product usage (`Products`) and the billing period (`StartTime`, `EndTime`).
-Every field is nil when the account does not have it; a start or end time
-that is not an RFC 3339 time is nil too.
-`AnyCharacterLimitReached` considers only `Character` and `APIKeyCharacter`.
+API key), `SpeechToTextMinutes` and `SpeechToSpeechMinutes`. A detail is `nil`
+when the account does not have it. It also returns the per-product usage
+(`Products`) and the billing period (`StartTime`, `EndTime`, zero when absent; a
+malformed time is an `*Error`). `AnyCharacterLimitReached` considers only `Character` and
+`APIKeyCharacter`.
 
 `GetSourceLanguages` and `GetTargetLanguages` return upper-case codes (`EN`,
 `PT-BR`), like `TextResult.DetectedSourceLang`; `GetGlossaryLanguages` returns
@@ -172,12 +217,14 @@ needs support from the source and/or target language.
 the API sends them, their status, whether each is usable as source and target,
 and their features. `GetLanguagesForResourceOptions.Include` adds beta
 languages and features (`deepl.LanguageIncludeBeta`) or ones relying on
-external providers (`deepl.LanguageIncludeExternal`). Both resource names and
-include values accept any string. An empty resource returns an
-`*ArgumentError` without sending a request.
+external providers (`deepl.LanguageIncludeExternal`). Resource names and
+include values accept any string. An empty resource is an `*ArgumentError`.
 
 ```go
 resources, err := client.GetLanguageResources(ctx)
+if err != nil {
+	log.Fatal(err)
+}
 for _, r := range resources {
 	if f, ok := r.Features["formality"]; ok && f.NeedsTargetSupport {
 		fmt.Println(r.Name, "needs a target language that supports formality")
@@ -186,6 +233,9 @@ for _, r := range resources {
 
 langs, err := client.GetLanguagesForResource(ctx, deepl.LanguageResourceNameWrite,
 	&deepl.GetLanguagesForResourceOptions{Include: []deepl.LanguageInclude{deepl.LanguageIncludeBeta}})
+if err != nil {
+	log.Fatal(err)
+}
 for _, l := range langs {
 	_, tone := l.Features["tone"]
 	fmt.Println(l.Code, l.Name, l.Status, l.UsableAsSource, l.UsableAsTarget, tone)
@@ -195,50 +245,58 @@ for _, l := range langs {
 ### Improving text (write)
 
 `RephraseText` rewrites a text, optionally in a writing style or tone;
-`CorrectText` only fixes spelling and grammar. Both take the target language as
-the second argument (`""` keeps the language of the input text) and options as a
-pointer (`nil` for none). `RephraseTexts` and `CorrectTexts` take a list and
-return one result per text, in order.
+`CorrectText` only fixes spelling and grammar. `RephraseTexts` and
+`CorrectTexts` take a list and return one result per text, in order.
 
 ```go
-improved, err := client.RephraseText(ctx, "How are you?", "en-US",
-	&deepl.RephraseTextOptions{WritingStyle: deepl.WritingStyleBusiness}) // or Tone: deepl.WritingToneConfident
+improved, err := client.RephraseText(ctx, "How are you?", &deepl.RephraseTextOptions{
+	TargetLang:   "en-US", // "" keeps the language of the input
+	WritingStyle: deepl.WritingStyleBusiness,
+}) // or Tone: deepl.WritingToneConfident
 if err != nil {
 	log.Fatal(err)
 }
-fmt.Println(improved.Text, improved.DetectedSourceLanguage, improved.TargetLanguage)
+fmt.Println(improved.Text, improved.DetectedSourceLang, improved.TargetLang)
 
-corrected, err := client.CorrectTexts(ctx, []string{"this is a example", "an other one"}, "", nil)
+corrected, err := client.CorrectTexts(ctx, []string{"this is a example", "an other one"}, nil)
 if err != nil {
 	log.Fatal(err)
 }
 fmt.Println(corrected[0].Text, corrected[1].Text)
 ```
 
-`RephraseTextOptions` has `WritingStyle`, `Tone` and `ExtraBodyParameters`;
-`CorrectTextOptions` has `ExtraBodyParameters`. Whether a writing style and a
-tone can be combined is decided by the API. An empty text is an
-`*ArgumentError` (no request is sent), and a response with fewer results than
-texts sent is an `*Error`.
+`RephraseTextOptions` has `TargetLang`, `WritingStyle` and `Tone`;
+`CorrectTextOptions` has `TargetLang`. Whether a writing style and a tone can be
+combined is decided by the API. An empty text or text list is an
+`*ArgumentError`, and a response with fewer or more results than texts sent is an
+`*Error`.
 
 ### Glossaries
 
 Glossaries are multilingual (v3): one glossary holds a dictionary per language
-pair. Every method that takes a glossary accepts `deepl.GlossaryID("…")` or a
-`deepl.MultilingualGlossaryInfo`.
+pair. Every method that takes a glossary takes its `deepl.GlossaryID`.
 
 ```go
-glossary, err := client.CreateMultilingualGlossary(ctx, "My Glossary",
-	[]deepl.MultilingualGlossaryDictionaryEntries{{
+glossary, err := client.CreateGlossary(ctx, "My Glossary",
+	[]deepl.GlossaryDictionaryEntries{{
 		SourceLang: "en",
 		TargetLang: "de",
 		Entries:    deepl.GlossaryEntries{"Hello": "Guten Tag"},
 	}}, nil)
+if err != nil {
+	log.Fatal(err)
+}
 
-dict, err := client.GetMultilingualGlossaryDictionaryEntries(ctx, glossary, "en", "de")
+pair := deepl.LanguagePair{SourceLang: "en", TargetLang: "de"}
+dict, err := client.GetGlossaryDictionaryEntries(ctx, glossary.ID, pair)
+if err != nil {
+	log.Fatal(err)
+}
 fmt.Println(dict.Entries["Hello"]) // "Guten Tag"
 
-err = client.DeleteMultilingualGlossary(ctx, glossary)
+if err := client.DeleteGlossary(ctx, glossary.ID); err != nil {
+	log.Fatal(err)
+}
 ```
 
 `GlossaryEntries` is a `map[string]string` from source to target term. Entries
@@ -247,74 +305,74 @@ term that is empty after trimming or contains a control character (C0, C1,
 U+2028, U+2029); `GlossaryEntriesFromTSV` parses TSV (one `source<TAB>target`
 pair per line). Every method checks the entries before sending a request.
 
+A `GlossaryDictionaryEntries` carries either `Entries` or `CSV` (source term,
+target term per row, sent as given); setting neither or both is an
+`*ArgumentError`. `GetGlossaryDictionaryEntries` always returns `Entries`.
+
 Methods:
 
-- `CreateMultilingualGlossary(ctx, name, dictionaries, opts)` and
-  `CreateMultilingualGlossaryFromCSV(ctx, name, sourceLang, targetLang, csv,
-  opts)`. Like every create, they are retried only on 429 and on failures
-  before the request was sent.
-- `ListMultilingualGlossaries(ctx)` and `GetMultilingualGlossary(ctx,
-  glossary)`: metadata (`GlossaryID`, `Name`, `Dictionaries` with
-  `EntryCount`, `CreationTime` as a `time.Time`), without entries.
-- `UpdateMultilingualGlossary(ctx, glossary, opts)`: changes the name and merges
-  `UpdateMultilingualGlossaryOptions.Dictionaries` into the glossary; only the
-  fields set are sent.
-- `UpdateMultilingualGlossaryName(ctx, glossary, name, opts)`.
-- `UpdateMultilingualGlossaryDictionary(ctx, glossary, dictionary, opts)` and
-  `UpdateMultilingualGlossaryDictionaryFromCSV(ctx, glossary, sourceLang,
-  targetLang, csv, opts)`: merge entries into one dictionary, creating it if
-  missing.
-- `ReplaceMultilingualGlossaryDictionary(ctx, glossary, dictionary, opts)` and
-  `ReplaceMultilingualGlossaryDictionaryFromCSV(ctx, glossary, sourceLang,
-  targetLang, csv, opts)`: replace one dictionary's entries.
-- `GetMultilingualGlossaryDictionaryEntries(ctx, glossary, sourceLang,
-  targetLang)`: one dictionary's entries; `ErrNotFound` if it does not exist.
-- `DeleteMultilingualGlossaryDictionary(ctx, glossary, sourceLang, targetLang)`
-  and `DeleteMultilingualGlossary(ctx, glossary)`.
+- `CreateGlossary(ctx, name, dictionaries, opts)`. Like every create, it is
+  retried only on 429 and on failures before the request was sent.
+- `ListGlossaries(ctx, opts)` and `GetGlossary(ctx, id)`: metadata (`ID`, `Name`,
+  `Dictionaries` with `EntryCount`, `CreationTime` as a `time.Time`), without entries.
+- `UpdateGlossary(ctx, id, opts)`: changes the name and merges
+  `UpdateGlossaryOptions.Dictionaries` into the glossary; only the fields set
+  are sent.
+- `UpdateGlossaryName(ctx, id, name, opts)`.
+- `UpdateGlossaryDictionary(ctx, id, dictionary, opts)`: merges entries into one
+  dictionary, creating it if missing.
+- `ReplaceGlossaryDictionary(ctx, id, dictionary, opts)`: replaces one
+  dictionary's entries.
+- `GetGlossaryDictionaryEntries(ctx, id, pair)`: one dictionary's entries;
+  `ErrNotFound` if it does not exist.
+- `DeleteGlossaryDictionary(ctx, id, pair)` and `DeleteGlossary(ctx, id)`.
 
-The options (`CreateMultilingualGlossaryOptions`,
-`UpdateMultilingualGlossaryOptions`, `ReplaceMultilingualGlossaryDictionaryOptions`,
-`BaseRequestOptions`; `nil` for none) carry `ExtraBodyParameters`, added to the
-request body last.
+Methods that send a body take an options struct (`CreateGlossaryOptions`,
+`UpdateGlossaryOptions`, …; `nil` for none), which also leaves room for new API
+parameters.
 
-These return an `*ArgumentError` without sending a request:
-
-- every method that takes a glossary: a `nil` glossary or one without an id;
-- every method that takes a language pair, directly or in a dictionary: an
-  empty source or target language;
-- every method that sends `GlossaryEntries`: an invalid term;
-- `CreateMultilingualGlossary`, `CreateMultilingualGlossaryFromCSV` and
-  `UpdateMultilingualGlossaryName`: an empty name;
-- `CreateMultilingualGlossary`: no dictionaries;
-- `CreateMultilingualGlossary`, `UpdateMultilingualGlossaryDictionary` and
-  `ReplaceMultilingualGlossaryDictionary`: a dictionary without entries;
-- `UpdateMultilingualGlossaryDictionaryFromCSV` and
-  `ReplaceMultilingualGlossaryDictionaryFromCSV`: empty CSV content.
-
-`UpdateMultilingualGlossary` sends a dictionary without entries as given, and
-treats an empty `Name` as unset.
+An empty id, language or name, no dictionaries on create, and an invalid term are
+an `*ArgumentError`. `UpdateGlossary` sends a dictionary without entries as
+given, and treats an empty `Name` as unset.
 
 ### Style rules
 
 A style rule list holds configured rules and custom instructions for one
-language and is applied with the `StyleRule` option of `TranslateTextOptions`
-and `TranslateDocumentOptions`. Every method that takes a style rule accepts
-`deepl.StyleRuleID("…")` or a `deepl.StyleRuleInfo`; every method that takes a
-custom instruction accepts `deepl.CustomInstructionID("…")` or a
-`deepl.CustomInstruction`.
+language and is applied with the `StyleRuleID` option of `TranslateTextOptions`
+and `TranslateDocumentOptions`. Every method that takes a style rule takes its
+`deepl.StyleRuleID`; every method that takes a custom instruction takes its
+`deepl.CustomInstructionID`.
 
 ```go
-rule, err := client.CreateStyleRule(ctx, "My Style", "de",
-	deepl.ConfiguredRules{"punctuation": {"apostrophe": "use_curly_apostrophes"}},
-	[]deepl.CustomInstructionInput{{Label: "Tone", Prompt: "Use a warm tone."}}, nil)
+rule, err := client.CreateStyleRule(ctx, "My Style", "de", &deepl.CreateStyleRuleOptions{
+	ConfiguredRules:    deepl.ConfiguredRules{"punctuation": {"apostrophe": "use_curly_apostrophes"}},
+	CustomInstructions: []deepl.CustomInstructionInput{{Label: "Tone", Prompt: "Use a warm tone."}},
+})
+if err != nil {
+	log.Fatal(err)
+}
 
-instruction, err := client.CreateStyleRuleCustomInstruction(ctx, rule,
-	"Currency", "Put currency symbols before the amount.", "en", nil)
+instruction, err := client.CreateStyleRuleCustomInstruction(ctx, rule.ID,
+	deepl.CustomInstructionInput{
+		Label:      "Currency",
+		Prompt:     "Put currency symbols before the amount.",
+		SourceLang: "en",
+	}, nil)
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(instruction.ID)
 
-res, err := client.TranslateText(ctx, "It costs 100 dollars.", "EN", "DE",
-	&deepl.TranslateTextOptions{StyleRule: rule})
+res, err := client.TranslateText(ctx, "It costs 100 dollars.", "DE",
+	&deepl.TranslateTextOptions{SourceLang: "EN", StyleRuleID: rule.ID})
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(res.Text)
 
-err = client.DeleteStyleRule(ctx, rule)
+if err := client.DeleteStyleRule(ctx, rule.ID); err != nil {
+	log.Fatal(err)
+}
 ```
 
 `ConfiguredRules` is a `map[string]map[string]string` (category to rule to
@@ -322,126 +380,128 @@ value, in the API's snake_case), sent and returned as given.
 
 Methods:
 
-- `CreateStyleRule(ctx, name, language, configuredRules, customInstructions,
-  opts)`: `nil` configured rules or custom instructions are not sent. Like every
+- `CreateStyleRule(ctx, name, lang, opts)`: `CreateStyleRuleOptions` has
+  `ConfiguredRules` and `CustomInstructions`; unset ones are not sent. Like every
   create, it is retried only on 429 and on failures before the request was sent.
-- `GetAllStyleRules(ctx, opts)`: one page of style rule lists.
-  `GetAllStyleRulesOptions` has `Page` (0-based, API default 0), `PageSize` (API
+- `ListStyleRules(ctx, opts)`: one page, a `StyleRulesPage`.
+  `ListStyleRulesOptions` has `Page` (0-based, API default 0), `PageSize` (API
   default 10) and `Detailed` (include configured rules and custom
   instructions); all are pointers, `nil` is not sent.
-- `GetStyleRule(ctx, styleRule)`: one list with its rules and instructions.
-- `UpdateStyleRuleName(ctx, styleRule, name, opts)`.
-- `UpdateStyleRuleConfiguredRules(ctx, styleRule, configuredRules, opts)`:
-  replaces all configured rules; the request body is the map itself.
-- `DeleteStyleRule(ctx, styleRule)`.
-- `CreateStyleRuleCustomInstruction(ctx, styleRule, label, prompt,
-  sourceLanguage, opts)`: returns the new `CustomInstruction`; retried like a
-  create. `sourceLanguage` `""` is not sent.
-- `GetStyleRuleCustomInstruction(ctx, styleRule, instruction)`.
-- `UpdateStyleRuleCustomInstruction(ctx, styleRule, instruction, label, prompt,
-  sourceLanguage, opts)`: `sourceLanguage` `""` is not sent.
-- `DeleteStyleRuleCustomInstruction(ctx, styleRule, instruction)`.
+- `GetStyleRule(ctx, id)`: one list with its rules and instructions.
+- `UpdateStyleRuleName(ctx, id, name, opts)`.
+- `UpdateStyleRuleConfiguredRules(ctx, id, configuredRules, opts)`: replaces all
+  configured rules; the request body is the map itself.
+- `DeleteStyleRule(ctx, id)`.
+- `CreateStyleRuleCustomInstruction(ctx, id, input, opts)`: returns the new
+  `CustomInstruction`; retried like a create.
+- `GetStyleRuleCustomInstruction(ctx, id, instructionID)`.
+- `UpdateStyleRuleCustomInstruction(ctx, id, instructionID, input, opts)`:
+  replaces label, prompt and source language.
+- `DeleteStyleRuleCustomInstruction(ctx, id, instructionID)`.
 
-`StyleRuleInfo` has `StyleID`, `Name`, `CreationTime` and `UpdatedTime`
-(`time.Time`), `Language`, `Version`, and `ConfiguredRules` and
-`CustomInstructions` (`nil` when the response leaves them out).
-`CustomInstruction.SourceLanguage` is a `*string`, `nil` when absent.
+`CustomInstructionInput` has `Label`, `Prompt` and `SourceLang` (`""` is not
+sent). `StyleRule` has `ID`, `Name`, `CreationTime` and `UpdatedTime`
+(`time.Time`), `Lang`, `Version`, and `ConfiguredRules` and `CustomInstructions`
+(`nil` when the response leaves them out, as in a list without `Detailed`).
 
-The options (`CreateStyleRuleOptions`, `UpdateStyleRuleNameOptions`,
-`UpdateStyleRuleConfiguredRulesOptions`,
-`CreateStyleRuleCustomInstructionOptions`,
-`UpdateStyleRuleCustomInstructionOptions`; `nil` for none) carry
-`ExtraBodyParameters`, added to the request body last. For
-`UpdateStyleRuleConfiguredRules` they become further keys of the
-configured-rules map.
-
-These return an `*ArgumentError` without sending a request:
-
-- every method that takes a style rule: a `nil` style rule or one without an id;
-- every method that takes a custom instruction: a `nil` instruction or one
-  without an id;
-- `CreateStyleRule`: an empty name or language;
-- `UpdateStyleRuleName`: an empty name;
-- `CreateStyleRuleCustomInstruction` and `UpdateStyleRuleCustomInstruction`: an
-  empty label or prompt.
+An empty id, name, language, label or prompt is an `*ArgumentError`.
 
 ### Style profiles
 
 A style profile links glossaries, style rule lists and translation memories
-under one id and is applied with the `StyleProfile` option of
+under one id and is applied with the `StyleProfileID` option of
 `TranslateTextOptions` and `TranslateDocumentOptions`. Every method that takes a
-style profile accepts `deepl.StyleProfileID("…")` or a `deepl.StyleProfile`.
+style profile takes its `deepl.StyleProfileID`.
 
 ```go
 profile, err := client.CreateStyleProfile(ctx, "Legal, German",
 	&deepl.CreateStyleProfileOptions{
-		Industry:     deepl.Ptr("Legal"),
-		GlossaryIDs:  []deepl.MultilingualGlossaryRef{glossary},
-		StyleRuleIDs: []deepl.StyleRuleRef{rule},
+		Industry:     "Legal",
+		GlossaryIDs:  []deepl.GlossaryID{"a74d88fb-…"},
+		StyleRuleIDs: []deepl.StyleRuleID{"b2c5e1f0-…"},
 	})
+if err != nil {
+	log.Fatal(err)
+}
 
-res, err := client.TranslateText(ctx, "The parties agree as follows.", "EN", "DE",
-	&deepl.TranslateTextOptions{StyleProfile: profile})
+res, err := client.TranslateText(ctx, "The parties agree as follows.", "DE",
+	&deepl.TranslateTextOptions{SourceLang: "EN", StyleProfileID: profile.ID})
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(res.Text)
 
-profile, err = client.UpdateStyleProfile(ctx, profile,
+profile, err = client.UpdateStyleProfile(ctx, profile.ID,
 	&deepl.UpdateStyleProfileOptions{Description: deepl.Ptr("")}) // clears it
+if err != nil {
+	log.Fatal(err)
+}
 
-err = client.DeleteStyleProfile(ctx, profile)
+if err := client.DeleteStyleProfile(ctx, profile.ID); err != nil {
+	log.Fatal(err)
+}
 ```
 
 Methods:
 
-- `ListStyleProfiles(ctx, opts)`: one page of the style profiles available to
-  the account, newest first, shared ones included. `ListStyleProfilesOptions`
-  has `Page` (0-based, API default 0) and `PageSize` (API default 10, at most
-  100); both are pointers, `nil` is not sent.
+- `ListStyleProfiles(ctx, opts)`: one page, a `StyleProfilesPage` with
+  `StyleProfiles` and `TotalCount`, of the style profiles available to the
+  account, newest first, shared ones included. `ListStyleProfilesOptions` has
+  `Page` (0-based, API default 0) and `PageSize` (API default 10, at most 100);
+  both are pointers, `nil` is not sent.
 - `CreateStyleProfile(ctx, name, opts)`: only `name` is required. If a linked id
   cannot be used, the API rejects the request and creates nothing. Like every
   create, it is retried only on 429 and on failures before the request was sent.
-- `GetStyleProfile(ctx, styleProfile)`.
-- `UpdateStyleProfile(ctx, styleProfile, opts)`: sends only the fields set; with
-  `nil` options the body is `{}`.
-- `DeleteStyleProfile(ctx, styleProfile)`: the linked components are not
-  deleted.
+- `GetStyleProfile(ctx, id)`.
+- `UpdateStyleProfile(ctx, id, opts)`: sends only the fields set; with `nil`
+  options the body is `{}`.
+- `DeleteStyleProfile(ctx, id)`: the linked components are not deleted.
 
-`CreateStyleProfileOptions` has `Description` and `Industry` (`*string`),
-`GlossaryIDs` (`[]MultilingualGlossaryRef`, highest priority first),
-`StyleRuleIDs` (`[]StyleRuleRef`), `TranslationMemoryIDs`
-(`[]TranslationMemoryRef`), `GlossaryPriorityOrderEnabled` (`*bool`) and
-`ExtraBodyParameters`. `nil` fields are not sent; `""` and an empty non-nil slice
-are sent as given. List elements are sent as given (a `nil` element as `""`) and
-validated by the API. `UpdateStyleProfileOptions` has the same fields plus
-`Name` (`""` leaves it unchanged); there `Description` or `Industry` `""` clears
-it, and a non-nil slice replaces the linked components of that kind in full, an
-empty one unlinks all of them.
+`CreateStyleProfileOptions` has `Description` and `Industry` (`string`),
+`GlossaryIDs` (highest priority first), `StyleRuleIDs`, `TranslationMemoryIDs`,
+and `GlossaryPriorityOrderEnabled` (`*bool`). Unset fields are not sent; an empty
+non-nil slice is sent as given. List elements are validated by the API.
+`UpdateStyleProfileOptions` has the same fields plus `Name` (`""` leaves it
+unchanged); there `Description` and `Industry` are `*string`, and `deepl.Ptr("")`
+clears one. A non-nil slice replaces the linked components of that kind in full;
+an empty one unlinks all of them.
 
-`StyleProfile` has `StyleProfileID`, `Name`, `Description` and `Industry`
-(`*string`, `nil` when absent), `GlossaryIDs`, `StyleRuleIDs`,
-`TranslationMemoryIDs` (`[]string`), `GlossaryPriorityOrderEnabled`, and
-`CreationTime` and `UpdatedTime` (`time.Time`).
+`StyleProfile` has `ID`, `Name`, `Description` and `Industry` (`""` when
+absent), `GlossaryIDs`, `StyleRuleIDs`, `TranslationMemoryIDs`,
+`GlossaryPriorityOrderEnabled`, and `CreationTime` and `UpdatedTime`
+(`time.Time`).
 
-`GetStyleProfile`, `UpdateStyleProfile` and `DeleteStyleProfile` return an
-`*ArgumentError` without sending a request for a `nil` style profile or one
-without an id.
+An empty id or name is an `*ArgumentError`.
 
 ### Spoken terms
 
 A spoken terms collection holds terms, one list per language, that speech
-recognition should recognize. Every method that takes a collection accepts
-`deepl.SpokenTermsID("…")` or a `deepl.SpokenTerms`.
+recognition should recognize. Every method that takes a collection takes its
+`deepl.SpokenTermsID`.
 
 ```go
 terms, err := client.CreateSpokenTerms(ctx, "Technical Terms",
 	[]deepl.SpokenTermsEntries{{Lang: "en", Entries: []string{"DeepL", "webhook"}}}, nil)
+if err != nil {
+	log.Fatal(err)
+}
 
-terms, err = client.UpdateSpokenTerms(ctx, terms, &deepl.UpdateSpokenTermsOptions{
+terms, err = client.UpdateSpokenTerms(ctx, terms.ID, &deepl.UpdateSpokenTermsOptions{
 	TermLists: []deepl.SpokenTermsEntries{{Lang: "en", Entries: []string{"endpoint"}}},
 }) // merges "endpoint" into the English list
+if err != nil {
+	log.Fatal(err)
+}
 
-entries, err := client.GetSpokenTermsEntries(ctx, terms, "en")
+entries, err := client.GetSpokenTermsEntries(ctx, terms.ID, "en")
+if err != nil {
+	log.Fatal(err)
+}
 fmt.Println(entries.Entries) // [DeepL endpoint webhook]
 
-err = client.DeleteSpokenTerms(ctx, terms)
+if err := client.DeleteSpokenTerms(ctx, terms.ID); err != nil {
+	log.Fatal(err)
+}
 ```
 
 Methods:
@@ -449,315 +509,429 @@ Methods:
 - `CreateSpokenTerms(ctx, name, termLists, opts)`: one `SpokenTermsEntries` per
   language. Like every create, it is retried only on 429 and on failures before
   the request was sent.
-- `ListSpokenTerms(ctx)`: every collection of the account, without the terms.
-- `GetSpokenTerms(ctx, spokenTerms)`: one collection, without the terms.
-- `UpdateSpokenTerms(ctx, spokenTerms, opts)`: sends only the fields set; with
-  `nil` options the body is `{}`. `UpdateSpokenTermsOptions` has `Name` (`""`
-  leaves it unchanged) and `TermLists`, whose terms are merged into the list of
-  the same language (created if missing); `nil` is not sent.
-- `DeleteSpokenTerms(ctx, spokenTerms)`.
-- `GetSpokenTermsEntries(ctx, spokenTerms, lang)`: the terms of one language.
-- `ReplaceSpokenTermsList(ctx, spokenTerms, entries, opts)`: replaces the list of
+- `ListSpokenTerms(ctx, opts)`: every collection of the account, without the terms.
+- `GetSpokenTerms(ctx, id)`: one collection, without the terms.
+- `UpdateSpokenTerms(ctx, id, opts)`: sends only the fields set; with `nil`
+  options the body is `{}`. `UpdateSpokenTermsOptions` has `Name` (`""` leaves it
+  unchanged) and `TermLists`, whose terms are merged into the list of the same
+  language (created if missing); `nil` is not sent.
+- `DeleteSpokenTerms(ctx, id)`.
+- `GetSpokenTermsEntries(ctx, id, lang)`: the terms of one language.
+- `ReplaceSpokenTermsList(ctx, id, entries, opts)`: replaces the list of
   `entries.Lang`, or adds it; returns its `SpokenTermsList`.
-- `DeleteSpokenTermsList(ctx, spokenTerms, lang)`.
+- `DeleteSpokenTermsList(ctx, id, lang)`.
 
-`CreateSpokenTermsOptions`, `UpdateSpokenTermsOptions` and
-`ReplaceSpokenTermsListOptions` have `ExtraBodyParameters`.
-
-`SpokenTerms` has `SpokenTermsID`, `Name`, `CreationTime` (`time.Time`) and
-`TermLists` (`[]SpokenTermsList`, each with `Lang` and `EntryCount`).
-`SpokenTermsEntries` has `Lang` and `Entries` (`[]string`).
+`SpokenTerms` has `ID`, `Name`, `CreationTime` (`time.Time`) and `TermLists`
+(`[]SpokenTermsList`, each with `Lang` and `EntryCount`). `SpokenTermsEntries`
+has `Lang` and `Entries` (`[]string`).
 
 Each term is trimmed of surrounding white space and sent trimmed, one per line.
-The methods return an `*ArgumentError` without sending a request for a `nil`
-collection or one without an id, an empty language, or a term that is empty
-after trimming or contains a C0 or C1 control character (a tab or newline
-included), U+2028 or U+2029.
+An empty id, name or language, and a term that is empty after trimming or
+contains a C0 or C1 control character (a tab or newline included), U+2028 or
+U+2029, is an `*ArgumentError`.
 
 ### Translation memories
 
 A translation memory holds source segments with their translations and is
-applied with the `TranslationMemory` option of `TranslateTextOptions` and
-`TranslateDocumentOptions`. Every method that takes a translation memory accepts
-`deepl.TranslationMemoryID("…")` or a `deepl.TranslationMemoryInfo`; every
-method that takes a job accepts `deepl.TranslationMemoryJobID("…")` or a
-`deepl.TranslationMemoryJob`.
+applied with the `TranslationMemoryID` option of `TranslateTextOptions` and
+`TranslateDocumentOptions`. Every method that takes a translation memory takes
+its `deepl.TranslationMemoryID`; the job methods take a
+`deepl.TranslationMemoryJobID`.
 
 ```go
 tms, err := client.ListTranslationMemories(ctx,
 	&deepl.ListTranslationMemoriesOptions{Page: deepl.Ptr(0), PageSize: deepl.Ptr(25)})
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(tms.TotalCount, len(tms.TranslationMemories))
 
-tm, err := client.GetTranslationMemory(ctx, deepl.TranslationMemoryID("a74d88fb-…"))
+id := deepl.TranslationMemoryID("a74d88fb-…")
+tm, err := client.GetTranslationMemory(ctx, id)
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(tm.Name, tm.SegmentCount)
 
 // Page through the segments.
-opts := &deepl.TranslationMemorySegmentsOptions{PageSize: deepl.Ptr(100)}
+segOpts := &deepl.ListTranslationMemorySegmentsOptions{PageSize: deepl.Ptr(100)}
 for {
-	page, err := client.ListTranslationMemorySegments(ctx, tm, opts)
+	page, err := client.ListTranslationMemorySegments(ctx, id, segOpts)
 	if err != nil {
-		return err
+		log.Fatal(err)
 	}
 	for _, seg := range page.Segments {
 		fmt.Println(seg.SourceText, len(seg.Targets))
 	}
-	if page.NextPageCursor == nil {
+	if page.NextPageCursor == "" {
 		break
 	}
-	opts.PageCursor = *page.NextPageCursor
+	segOpts.PageCursor = page.NextPageCursor
 }
+
+if err := client.DeleteTranslationMemory(ctx, id); err != nil {
+	log.Fatal(err)
+}
+```
+
+Import and export of TMX files wait for a job; the deadline of `ctx` bounds the
+whole call, so set one:
+
+```go
+ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+defer cancel()
 
 // Import a TMX file: create the job, upload the file, wait for the job.
-wait := &deepl.WaitOptions{Timeout: deepl.Ptr(5 * time.Minute)}
-job, err := client.ImportTranslationMemoryFromFilepath(ctx, "legal.tmx",
-	&deepl.ImportTranslationMemoryOptions{DisplayName: "Legal", Timeout: wait.Timeout})
-var jobErr *deepl.TranslationMemoryJobError
-if errors.As(err, &jobErr) && jobErr.JobID != "" {
-	// The job exists: resume with WaitUntilTranslationMemoryJobDone.
+job, err := client.ImportTranslationMemoryFile(ctx, "legal.tmx",
+	&deepl.ImportTranslationMemoryOptions{DisplayName: "Legal"})
+if err != nil {
+	var jobErr *deepl.TranslationMemoryJobError
+	if errors.As(err, &jobErr) {
+		// The job exists: resume with client.WaitForTranslationMemoryJob(ctx, jobErr.JobID).
+		log.Fatalf("job %s: %v", jobErr.JobID, err)
+	}
+	log.Fatal(err)
 }
-imported := deepl.TranslationMemoryID(*job.Result.TranslationMemoryID)
+imported := job.Results[0].TranslationMemoryID
 
 // Export to a TMX file: create the job, wait for it, download the file.
-job, err = client.ExportTranslationMemoryToFilepath(ctx, imported, "legal-export.tmx", wait)
+if _, err := client.ExportTranslationMemoryFile(ctx, imported, "legal-export.tmx", nil); err != nil {
+	log.Fatal(err)
+}
+```
 
-// The same export step by step.
-export, err := client.CreateTranslationMemoryExport(ctx, tm)
-job, err = client.WaitUntilTranslationMemoryJobDone(ctx, deepl.TranslationMemoryJobID(export.JobID), wait)
-err = client.DownloadTranslationMemoryExport(ctx, job, "export.tmx")
+The same import step by step, from any `io.Reader`:
 
-err = client.DeleteTranslationMemory(ctx, tm)
+```go
+f, err := os.Open("legal.tmx")
+if err != nil {
+	log.Fatal(err)
+}
+defer f.Close()
+info, err := f.Stat()
+if err != nil {
+	log.Fatal(err)
+}
+
+imp, err := client.CreateTranslationMemoryImport(ctx, "legal.tmx", info.Size(),
+	&deepl.CreateTranslationMemoryImportOptions{DisplayName: "Legal"})
+if err != nil {
+	log.Fatal(err)
+}
+if err := client.UploadTranslationMemoryImport(ctx, imp, f, nil); err != nil {
+	log.Fatal(err)
+}
+job, err := client.WaitForTranslationMemoryJob(ctx, imp.JobID)
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(job.Results[0].TranslationMemoryID)
 ```
 
 Methods:
 
-- `ListTranslationMemories(ctx, opts)`: one page of the account's translation
-  memories. `ListTranslationMemoriesOptions` has `Page` (0-based, API default 0)
-  and `PageSize` (API default 10, at most 100); both are pointers, `nil` is not
-  sent. The total count is not returned.
-- `GetTranslationMemory(ctx, translationMemory)`.
-- `DeleteTranslationMemory(ctx, translationMemory)`: deletes it with all its
-  segments.
-- `ListTranslationMemorySegments(ctx, translationMemory, opts)`: one page of
-  segments, each a source segment with its `Targets`. Pages are cursor-based:
-  pass the page's `NextPageCursor` as `PageCursor`; it is `nil` on the last
-  page. `TranslationMemorySegmentsOptions` has `PageSize` (`*int`, 1..100, API
-  default 50), `PageCursor`, `FilterText` (segments whose source or a
-  translation contains it, at least 2 characters) and `FilterCaseSensitive`
-  (`*bool`, API default `false`); unset fields are not sent. `SegmentCount` is
-  the translation memory's total and is not reduced by `FilterText`.
-- `CreateTranslationMemoryImport(ctx, fileName, contentLength, opts)`: creates
-  an import job for a TMX file of `contentLength` bytes and returns its `JobID`,
-  the pre-signed `UploadURL` to `PUT` the file to (without the DeepL auth
-  header), and `ExpiresAt`. `CreateTranslationMemoryImportOptions` has
-  `ContentType` (`""` is not sent; the API uses `application/xml`),
-  `DisplayName` (the new translation memory's name) and `ExtraBodyParameters`.
-  Like every create, it is retried only on 429 and on failures before the
+- `ListTranslationMemories(ctx, opts)`: one page, a `TranslationMemoriesPage` with
+  `TranslationMemories` and `TotalCount`. `ListTranslationMemoriesOptions` has
+  `Page` (0-based, API default 0) and `PageSize` (API default 10, at most 100);
+  both are pointers, `nil` is not sent.
+- `GetTranslationMemory(ctx, id)`.
+- `DeleteTranslationMemory(ctx, id)`: deletes it with all its segments.
+- `ListTranslationMemorySegments(ctx, id, opts)`: one page of segments, each a
+  source segment with its `Targets`. Pages are cursor-based: pass the page's
+  `NextPageCursor` as `PageCursor`; it is `""` on the last page.
+  `ListTranslationMemorySegmentsOptions` has `PageSize` (`*int`, 1..100, API
+  default 50), `PageCursor`, `FilterText` (segments whose source or a translation
+  contains it, at least 2 characters) and `FilterCaseSensitive` (`*bool`, API
+  default `false`); unset fields are not sent. `TotalCount` is the translation
+  memory's total and is not reduced by `FilterText`.
+- `CreateTranslationMemoryImport(ctx, filename, contentLength, opts)`: creates an
+  import job for a TMX file of `contentLength` bytes and returns its `JobID`, the
+  pre-signed `UploadURL` and `ExpiresAt`.
+  `CreateTranslationMemoryImportOptions` has `ContentType` (`""` is not sent; the
+  API uses `application/xml`) and `DisplayName` (the new translation memory's
+  name). Like every create, it is retried only on 429 and on failures before the
   request was sent.
-- `CreateTranslationMemoryExport(ctx, translationMemory)`: creates an export
-  job and returns its `JobID` and `TranslationMemoryID`. If a recent export is
-  still available, the API returns that job and `ReusedExisting` is `true`.
-  Retried like a create.
-- `GetTranslationMemoryJob(ctx, job)`: the state of an import or export job.
-- `UploadTranslationMemoryFile(ctx, translationMemoryImport, content, opts)`:
-  `PUT`s the file to the import's pre-signed upload URL, given as the
-  `TranslationMemoryImport` or as `deepl.TranslationMemoryUploadURL("…")`.
-  `UploadTranslationMemoryFileOptions` has `ContentType` (`""` means
-  `application/xml`); it must match the one declared on the job. The API notices the upload asynchronously, so the job keeps
-  reporting `awaiting_input` for a while.
-- `WaitUntilTranslationMemoryJobDone(ctx, job, opts)`: polls the job every 5 s
-  and returns it once `completed`. A `failed` or `expired` job (with the job's
-  error message) and an expired `WaitOptions.Timeout` are an `*Error`; without
-  a timeout it waits without limit, and the last sleep is cut so it never runs
-  past the timeout. Unknown statuses keep polling. An import whose file is
-  never uploaded does not finish on its own, so set a timeout.
-- `DownloadTranslationMemoryExport(ctx, job, outputPath)`: downloads a
+- `CreateTranslationMemoryExport(ctx, id, opts)`: creates an export job and
+  returns its `JobID` and `TranslationMemoryID`. If a recent export is still
+  available, the API returns that job and `ReusedExisting` is `true`. Retried
+  like a create.
+- `GetTranslationMemoryJob(ctx, jobID)`: the state of an import or export job.
+- `UploadTranslationMemoryImport(ctx, imp, r, opts)`: `PUT`s the content of `r`
+  (non-empty, at most 1 GiB, buffered in memory) to the import's pre-signed upload
+  URL. `UploadTranslationMemoryImportOptions` has `ContentType` (`""` means
+  `application/xml`); it must match the one declared on the job. The API notices
+  the upload asynchronously, so the job keeps reporting `awaiting_input` for a
+  while.
+- `WaitForTranslationMemoryJob(ctx, jobID)`: polls the job every 5 s and returns
+  it once `completed`. A `failed` or `expired` job is an `*Error` matching
+  `ErrTranslationMemoryJobFailed` with the job's error message. Only `ctx`
+  bounds the wait: an import whose file is never uploaded does not finish on its
+  own. Unknown statuses keep polling.
+- `DownloadTranslationMemoryExportFile(ctx, job, outputPath)`: downloads a
   completed export's TMX file to `outputPath`, which must not exist (checked
   before any request; the `*fs.PathError` from `os`). The file is removed on
-  failure. A job without a download URL is an `*Error`. The download URL works
-  only once, also when `CreateTranslationMemoryExport` reuses the job.
-  `DownloadTranslationMemoryExportToWriter(ctx, job, w)` streams it to an
-  `io.Writer` instead.
-- `ImportTranslationMemoryFromFilepath(ctx, inputPath, opts)`: creates the
-  import job (with the file's base name), uploads the file and waits until the
-  job is completed; `Result.TranslationMemoryID` is the new translation memory.
-  `ImportTranslationMemoryOptions` has `DisplayName`, `ContentType` (`""` means
-  `application/xml`), `Timeout` and `ExtraBodyParameters`.
-- `ExportTranslationMemoryToFilepath(ctx, translationMemory, outputPath,
-  opts)`: creates the export job, waits until it is completed and downloads the
-  file to `outputPath`, which must not exist. `opts` is a `*WaitOptions`.
+  failure. A job without a download URL is an `*ArgumentError`.
+  `DownloadTranslationMemoryExport(ctx, job, w)` streams it to an `io.Writer`
+  instead.
+- `ImportTranslationMemory(ctx, r, filename, opts)` and
+  `ImportTranslationMemoryFile(ctx, inputPath, opts)`: create the import job,
+  upload the file and wait until the job is completed;
+  `Results[0].TranslationMemoryID` is the new translation memory.
+  `ImportTranslationMemoryOptions` has `DisplayName` and `ContentType`.
+- `ExportTranslationMemory(ctx, id, w, opts)` and
+  `ExportTranslationMemoryFile(ctx, id, outputPath, opts)`: create the export
+  job, wait until it is completed and download the file.
 
 The upload and download URLs are storage outside the DeepL API: those requests
 carry neither the auth key nor the `WithHeaders` headers, only the User-Agent
 (a `User-Agent` set with `WithHeaders` included). A non-2xx answer from them is
 an `*Error` without a kind (a 403 does not match `ErrAuthorization`) with
-`HTTPStatusCode` set; 429 and 5xx are retried and have `ShouldRetry` set. A
-URL that is not an absolute `http` or `https` URL is an `*Error` without a kind,
-returned at once without a retry.
+`StatusCode` set; 429 and 5xx are retried and have `ShouldRetry` set.
 
-The file helpers return an `*ArgumentError` only for a missing input file.
-Every other failure is a `*deepl.TranslationMemoryJobError`: an input file that
-is empty or cannot be read, or an output path that exists or cannot be created
-(all before any request), and any failure of the job creation, upload, wait or
-download. Its `JobID` is set once the job was created and `Job` holds the last
-status fetched, so you can resume without starting over; `HTTPStatusCode` and
-`ShouldRetry` are copied from an `*Error` cause, which `errors.Is` and
-`errors.As` reach. A cancelled `ctx` is returned as `ctx.Err()`.
+The import and export helpers return an `*ArgumentError` for invalid arguments
+and a `*fs.PathError` for an input file that cannot be opened or an output path
+that exists or cannot be created, all before any request. Once the job was
+created, every failure, a cancelled or expired `ctx` included, is a
+`*deepl.TranslationMemoryJobError`: `JobID` is set and `Job` holds the last
+status fetched (`nil` before the first status request), so you can resume with
+`WaitForTranslationMemoryJob` instead of starting over.
 
-`TranslationMemoryInfo` has `TranslationMemoryID`, `Name`, `SourceLanguage`,
-`TargetLanguages`, `SegmentCount`, and `CreationTime` and `UpdatedTime`
-(`*time.Time`, `nil` when absent). Segment times (`CreationTime`,
-`UpdatedTime`, `LastUsedTime`) are also `*time.Time`.
+`TranslationMemory` has `ID`, `Name`, `SourceLang`, `TargetLangs`,
+`SegmentCount`, and `CreationTime` and `UpdatedTime` (`time.Time`, zero when
+absent). Segment times (`CreationTime`, `UpdatedTime`, `LastUsedTime`) are also
+zero when absent.
 
-`TranslationMemoryJob` flattens the API's nested objects: `JobID`, `Operation`
-(`"import"` or `"export"`), `Product`, `Results`, `CreationTime`,
-`UpdatedTime`, and, `nil` when absent, `TranslationMemoryID` (export),
-`DisplayName`, `SourceContentType` and `SourceContentLength` (import). `Result`
-is the first entry of `Results` (the API returns one) and `Status` its status.
-Each `TranslationMemoryJobResult` has `Status` and, `nil` when absent,
+`TranslationMemoryJob` flattens the API's nested objects: `ID`, `Operation`
+(`"import"` or `"export"`), `Product`, `Results`, `CreationTime`, `UpdatedTime`,
+and, empty when absent, `TranslationMemoryID` (export), `DisplayName`,
+`SourceContentType` and `SourceContentLength` (import). The API returns one
+entry in `Results`; `Status()` is its status and `Done()` reports `completed`.
+Each `TranslationMemoryJobResult` has `Status` and, empty when absent,
 `RequiredAction`, `DownloadURL`, `ExpiresAt`, `ErrorMessage`,
 `TranslationMemoryID` (the one an import created) and `SkippedSegmentCount`.
-`Done()` reports `completed`; `OK()` reports that the status is neither `failed`
-nor `expired` (also `true` while pending). `TranslationMemoryJobStatus` is an
-open enum: `TranslationMemoryJobStatusAwaitingInput`, `…Processing`,
-`…Completed`, `…Failed`, `…Expired`, or any other value the API returns.
-
-The methods return an `*ArgumentError` without sending a request for a `nil`
-translation memory or job or one without an id, an empty `fileName`, a
-`contentLength` that is not positive, or an empty upload URL.
+`TranslationMemoryJobStatus` is an open enum:
+`TranslationMemoryJobStatusAwaitingInput`, `…Processing`, `…Completed`,
+`…Failed`, `…Expired`, or any other value the API returns.
 
 ### Admin API
 
 `AdminClient` manages the developer keys of an organization and reads its usage
 analytics. It needs an admin key, which cannot translate. `NewAdminClient`
-takes the same options as `New` (see Configuration); without `WithServerURL` it
-uses `https://api.deepl.com` for every key.
+takes the same options as `New` (see [Configuration](#configuration)); without
+`WithServerURL` it uses `https://api.deepl.com` for every key.
 
 ```go
 admin, err := deepl.NewAdminClient(os.Getenv("DEEPL_ADMIN_KEY"))
+if err != nil {
+	log.Fatal(err)
+}
 
 key, err := admin.CreateDeveloperKey(ctx, &deepl.CreateDeveloperKeyOptions{Label: "staging"})
-keys, err := admin.ListDeveloperKeys(ctx)
-key, err = admin.RenameDeveloperKey(ctx, key, "staging (EU)", nil)
-key, err = admin.SetDeveloperKeyUsageLimits(ctx, deepl.DeveloperKeyID(key.KeyID),
+if err != nil {
+	log.Fatal(err)
+}
+keys, err := admin.ListDeveloperKeys(ctx, nil)
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(len(keys))
+
+key, err = admin.RenameDeveloperKey(ctx, key.ID, "staging (EU)", nil)
+if err != nil {
+	log.Fatal(err)
+}
+key, err = admin.SetDeveloperKeyUsageLimits(ctx, key.ID,
 	deepl.DeveloperKeyUsageLimitsUpdate{
-		Characters:               deepl.Limit(500000), // 0 blocks that usage
-		SpeechToTextMilliseconds: deepl.Unlimited(),   // sent as null
+		Characters:               deepl.UsageLimit(500000), // 0 blocks that usage
+		SpeechToTextMilliseconds: deepl.NoUsageLimit(),     // sent as null
 		// SpeechToSpeechMilliseconds not set: unchanged
 	}, nil)
-key, err = admin.DeactivateDeveloperKey(ctx, key, nil) // permanent
+if err != nil {
+	log.Fatal(err)
+}
+key, err = admin.DeactivateDeveloperKey(ctx, key.ID, nil) // permanent
+if err != nil {
+	log.Fatal(err)
+}
 
 start := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 end := time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC)
 report, err := admin.GetUsageAnalytics(ctx, start, end,
 	&deepl.GetUsageAnalyticsOptions{GroupBy: deepl.AdminUsageGroupByKeyAndDay})
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(report.TotalUsage.TotalCharacters)
+
 tags, err := admin.GetCustomTagUsageAnalytics(ctx, start, end,
-	&deepl.GetCustomTagUsageAnalyticsOptions{AggregateBy: deepl.CustomTagUsageAggregateByDay})
+	&deepl.GetCustomTagUsageAnalyticsOptions{AggregateBy: deepl.UsageAggregateByDay})
+if err != nil {
+	log.Fatal(err)
+}
 pairs, err := admin.GetLanguagePairUsageAnalytics(ctx, start, end,
 	&deepl.GetLanguagePairUsageAnalyticsOptions{GroupBy: deepl.LanguagePairUsageGroupByKey})
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(len(tags.Usage), len(pairs.LanguagePairUsages))
 ```
 
-- **Developer keys**: every method that takes a key accepts
-  `deepl.DeveloperKeyID("…")` or a `deepl.DeveloperKey`, and returns an
-  `*ArgumentError` without sending a request for a `nil` key or one without an
-  id. `DeveloperKey` has `KeyID`, `IsDeactivated` and, `nil` when absent,
-  `Label`, `CreationTime`, `DeactivatedTime` and `UsageLimits`; in
+- **Developer keys**: every method that takes a key takes its
+  `deepl.DeveloperKeyID`, and returns an `*ArgumentError` for an empty one.
+  `DeveloperKey` has `ID`, `IsDeactivated`, `Label`, `CreationTime` and
+  `DeactivatedTime` (zero when absent) and `UsageLimits`; in
   `DeveloperKeyUsageLimits` a `nil` limit means unlimited.
-  `CreateDeveloperKey` is retried only on 429 and on failures before the
-  request was sent, so a retry never creates a second key.
+  `CreateDeveloperKey` is retried only on 429 and on failures before the request
+  was sent, so a retry never creates a second key.
 - **`SetDeveloperKeyUsageLimits`**: each field of
   `DeveloperKeyUsageLimitsUpdate` is a `UsageLimitUpdate`; the zero value is not
-  sent and keeps the current limit, `deepl.Limit(n)` sets it and
-  `deepl.Unlimited()` removes it.
+  sent and keeps the current limit, `deepl.UsageLimit(n)` sets it and
+  `deepl.NoUsageLimit()` removes it.
 - **Dates**: `startDate` and `endDate` are `time.Time` and go out as the UTC
   calendar day of that moment, so local midnight in UTC+2
   (`2026-10-20T00:00+02:00`) is sent as `2026-10-19`. Use UTC midnight for a
-  calendar day. Both days are included; the API requires `endDate` after
-  `startDate` and at most 366 days later. Report dates are UTC midnight.
+  calendar day. Both days are included; an end day before the start day is an
+  `*ArgumentError`, and the API requires `endDate` after `startDate` and at most
+  366 days later. Report dates are UTC midnight.
 - **Options**: `GetUsageAnalyticsOptions.GroupBy` (`AdminUsageGroupByKey`,
   `AdminUsageGroupByKeyAndDay`); `GetCustomTagUsageAnalyticsOptions` with
-  `AggregateBy` (`CustomTagUsageAggregateByPeriod`, the API default, or
-  `…Day`) and `Page`; `GetLanguagePairUsageAnalyticsOptions` with `GroupBy`
-  (`LanguagePairUsageGroupByKey`), `AggregateBy` and `Page`. Pass a report's
-  `NextPage` as `Page` for the following page; it is `nil` on the last one.
-  The enums are open: any other string is sent as given, and reports return
-  the API's value as is (`GetUsageAnalytics` reports the key-and-day grouping
-  as `keyAndDay`). `CreateDeveloperKeyOptions` (`Label`) and the options of the
-  three key actions take `ExtraBodyParameters`.
+  `AggregateBy` (`UsageAggregateByPeriod`, the API default, or
+  `UsageAggregateByDay`) and `Page`; `GetLanguagePairUsageAnalyticsOptions` with
+  `GroupBy` (`LanguagePairUsageGroupByKey`), `AggregateBy` and `Page`. Pass a
+  report's `NextPage` as `Page` for the following page; it is `nil` on the last
+  one. The enums are open: any other string is sent as given, and reports
+  return the API's value as is (`GetUsageAnalytics` reports the key-and-day
+  grouping as `keyAndDay`).
 - **Reports**: `AdminUsageReport` (`TotalUsage`, `StartDate`, `EndDate`,
   `GroupBy`, `KeyUsages`, `KeyAndDayUsages`), `CustomTagUsageReport`
   (`AggregateBy`, `StartDate`, `EndDate`, `NextPage`, `Usage`) and
   `LanguagePairUsageReport` (`GroupBy`, `AggregateBy`, `StartDate`, `EndDate`,
   `NextPage`, `LanguagePairUsages`, empty for accounts without language
-  pair-level data). Optional fields are pointers, `nil` when absent.
+  pair-level data). Absent values are zero.
 
 ### Document translation
 
-`TranslateDocument` uploads a file, waits until it is translated and downloads
-the result to a path that must not exist yet. `sourceLang` `""` auto-detects:
+`TranslateDocument` uploads the document read from an `io.Reader`, waits until it
+is translated and streams the result to an `io.Writer`. `TranslateDocumentFile`
+does the same between two paths; the output path must not exist yet. DeepL infers
+the format from the file name's extension.
 
 ```go
-status, err := client.TranslateDocument(ctx, "input.docx", "output.docx", "", "DE",
-	&deepl.TranslateDocumentOptions{Formality: deepl.FormalityMore, Timeout: deepl.Ptr(10 * time.Minute)})
+status, err := client.TranslateDocumentFile(ctx, "input.docx", "output.docx", "DE",
+	&deepl.TranslateDocumentOptions{SourceLang: "EN", Formality: deepl.FormalityMore})
 if err != nil {
-	var docErr *deepl.DocumentTranslationError
-	if errors.As(err, &docErr) && docErr.Handle != nil {
-		// The document was uploaded (and billed): resume with
-		// TranslateDocumentWaitUntilDone and TranslateDocumentDownload.
-	}
 	log.Fatal(err)
 }
-if status.BilledCharacters != nil {
-	fmt.Println("billed characters:", *status.BilledCharacters)
+fmt.Println("billed characters:", status.BilledCharacters)
+```
+
+With readers and writers:
+
+```go
+in, err := os.Open("input.docx")
+if err != nil {
+	log.Fatal(err)
+}
+defer in.Close()
+out, err := os.Create("output.docx")
+if err != nil {
+	log.Fatal(err)
+}
+defer out.Close()
+
+status, err := client.TranslateDocument(ctx, in, "input.docx", out, "DE", nil)
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println("billed characters:", status.BilledCharacters)
+```
+
+The deadline of `ctx` bounds the whole call, so set one for large documents:
+
+```go
+ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+defer cancel()
+_, err := client.TranslateDocumentFile(ctx, "input.docx", "output.docx", "DE", nil)
+var docErr *deepl.DocumentTranslationError
+if errors.As(err, &docErr) {
+	// The document was uploaded (and billed): wait for and download it without
+	// uploading again, with a fresh context if ctx has expired.
+	ctx, cancel = context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	if _, err = client.WaitForDocument(ctx, docErr.Handle); err == nil {
+		err = client.DownloadDocumentFile(ctx, docErr.Handle, "output.docx")
+	}
+}
+if err != nil {
+	log.Fatal(err)
 }
 ```
 
 Or run the steps yourself:
 
 ```go
-handle, err := client.TranslateDocumentUpload(ctx, "input.docx", "EN", "DE", nil)
-status, err := client.TranslateDocumentGetStatus(ctx, handle)
-status, err = client.TranslateDocumentWaitUntilDone(ctx, handle, &deepl.WaitOptions{Timeout: deepl.Ptr(5 * time.Minute)})
-err = client.TranslateDocumentDownload(ctx, handle, "output.docx")
+handle, err := client.UploadDocumentFile(ctx, "input.docx", "DE", nil)
+if err != nil {
+	log.Fatal(err)
+}
+status, err := client.GetDocumentStatus(ctx, handle)
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(status.Status, status.SecondsRemaining)
+if _, err := client.WaitForDocument(ctx, handle); err != nil {
+	log.Fatal(err)
+}
+if err := client.DownloadDocumentFile(ctx, handle, "output.docx"); err != nil {
+	log.Fatal(err)
+}
 ```
 
-- **`TranslateDocument`**: a missing input file is an `*ArgumentError`; every
-  other failure, including an existing output path (checked before any request),
-  is a `*deepl.DocumentTranslationError`. Its `Handle` is set once the upload
-  succeeded; `HTTPStatusCode` and `ShouldRetry` are copied from the cause, which
-  `errors.Is`/`errors.As` reach. The output file is removed on failure.
-- **`TranslateDocumentUpload`**: the file name sent defaults to the path's base
-  name. `TranslateDocumentUploadFromReader` reads from an `io.Reader` and needs
-  `Filename`. The upload is retried only on 429 and on failures before it was
-  sent, so it is never billed twice.
-- **`TranslateDocumentGetStatus`**: a `DocumentStatus` with `DocumentID`,
-  `Status`, `SecondsRemaining`, `BilledCharacters` and `ErrorMessage`; `OK()` is
-  false once the translation failed, `Done()` true once it succeeded. `Status`
-  is a `DocumentStatusCode`: `DocumentStatusCodeQueued`, `…Translating`,
-  `…Done`, `…Error`, or any other value the API returns.
-- **`TranslateDocumentWaitUntilDone`**: polls every 5 s. `WaitOptions.Timeout`
-  limits the wait (nil: no limit; zero or negative: one status request). A
-  failed translation or an expired timeout is a `*deepl.Error`.
-- **`TranslateDocumentDownload`**: writes to a path that must not exist (an
-  `*fs.PathError` otherwise, before any request).
-  `TranslateDocumentDownloadToWriter` streams to an `io.Writer`. A translation
-  that is not done yet is a `*deepl.Error` matching `deepl.ErrDocumentNotReady`.
-  A body cut off mid-download is requested again within `WithMaxRetries`; the
-  writer variant does so only while nothing has been written to the writer.
+- **`TranslateDocument`, `TranslateDocumentFile`**: an invalid argument (a nil
+  reader or writer, an empty file name or target language, invalid options) is an
+  `*ArgumentError`, and an input file that cannot be opened or an output path
+  that exists is a `*fs.PathError`, both before any request. Once the upload
+  succeeded, every failure, a cancelled or expired `ctx` included, is a
+  `*deepl.DocumentTranslationError`. Its `Handle` identifies the uploaded
+  document, `errors.Is` and `errors.As` reach the cause, and the last status
+  read is returned with the error. `TranslateDocumentFile` removes the output
+  file on failure; after a failure `TranslateDocument` may have written part of
+  the result to the writer.
+- **`UploadDocument`, `UploadDocumentFile`**: return a `DocumentHandle` (`ID` and
+  `Key`; its `String` hides the key). `UploadDocumentFile` sends the path's base
+  name. The document is buffered in memory so the request can be retried, and
+  one larger than 100 MB, the largest size the API accepts, is an
+  `*ArgumentError`. The upload is retried only on 429 and on failures before it
+  was sent, so it is never billed twice.
+- **`GetDocumentStatus`**: a `DocumentStatus` with `ID`, `Status`,
+  `SecondsRemaining`, `BilledCharacters` and `ErrorMessage`; `OK()` is false once
+  the translation failed, `Done()` true once it succeeded. `Status` is a
+  `DocumentStatusCode`: `DocumentStatusCodeQueued`, `…Translating`, `…Done`,
+  `…Error`, or any other value the API returns.
+- **`WaitForDocument`**: polls every 5 s until the translation is done. Only
+  `ctx` bounds the wait. A failed translation is an `*Error` matching
+  `ErrDocumentTranslationFailed` with the API's error message; the last status
+  is returned with it. Unknown statuses keep polling.
+- **`DownloadDocumentFile`**: writes to a path that must not exist (a
+  `*fs.PathError` otherwise, before any request). `DownloadDocument` streams to
+  an `io.Writer`. A translation that is not done yet is an `*Error` matching
+  `ErrDocumentNotReady`. A body cut off mid-download is requested again within
+  the retry budget; the writer variant does so only while nothing has been
+  written to the writer.
 
-`TranslateDocumentOptions`:
+`TranslateDocumentOptions` (also taken by the upload methods):
 
-- `Formality`, `OutputFormat` (file extension, e.g. `"pdf"`),
-  `EnableWatermark` (`*bool`), `Filename`.
-- `Glossary` or up to five `GlossaryIDs` (both need a source language),
-  `StyleRule`, `StyleProfile`, `TranslationMemory` and
-  `TranslationMemoryThreshold` (0..100, needs `TranslationMemory`), as in
+- `SourceLang`, `Formality`, `OutputFormat` (file extension, e.g. `"pdf"`) and
+  `EnableWatermark` (`*bool`).
+- `GlossaryID` or up to five `GlossaryIDs` (both need `SourceLang`),
+  `StyleRuleID`, `StyleProfileID`, `TranslationMemoryID` and
+  `TranslationMemoryThreshold` (0..100, needs `TranslationMemoryID`), as in
   `TranslateTextOptions`.
-- `Timeout`: used by `TranslateDocument` only, see `WaitOptions.Timeout`.
-- `ExtraBodyParameters`: added to the upload form last; a `nil` value removes a
-  field.
 
 ### Errors
 
 API and connection failures are a `*deepl.Error` with `Message` (the API's
-error message), `HTTPStatusCode` (0 when no response arrived) and `ShouldRetry`.
+error message), `StatusCode` (0 when no response arrived) and `ShouldRetry`.
 Match its kind with `errors.Is`:
 
 | Sentinel | Meaning |
@@ -767,25 +941,33 @@ Match its kind with `errors.Is`:
 | `deepl.ErrTooManyRequests` | 429 after all retries |
 | `deepl.ErrQuotaExceeded` | 456: quota exceeded |
 | `deepl.ErrConnection` | no HTTP response: DNS, connect, timeout, reset, TLS, proxy error |
-| `deepl.ErrDocumentNotReady` | 503 on a document download: the translation is not done |
+| `deepl.ErrDocumentNotReady` | 503 on a document download after all retries: the translation is not done |
+| `deepl.ErrDocumentTranslationFailed` | a document translation reached the error state |
+| `deepl.ErrTranslationMemoryJobFailed` | a translation memory job failed or expired |
 
 Any other status (400, 5xx) and an unparseable response are a `*deepl.Error`
 without a kind. Invalid arguments and client options are a `*deepl.ArgumentError`,
 returned before any request. When the `ctx` you pass is cancelled or expires,
-the call returns `ctx.Err()` unwrapped. `TranslateDocument` wraps its failures
-in a `*deepl.DocumentTranslationError` that keeps the document `Handle`; the
-translation memory file helpers wrap theirs in a
-`*deepl.TranslationMemoryJobError` that keeps the `JobID` and last `Job`.
+the call returns `ctx.Err()`. `TranslateDocument`, `TranslateDocumentFile` and
+the translation memory import and export helpers wrap every failure after the
+upload or job creation in a `*deepl.DocumentTranslationError` that keeps the
+document `Handle`, or a `*deepl.TranslationMemoryJobError` that keeps the `JobID`
+and last `Job`, so you can resume instead of paying twice.
 
 ```go
-_, err := client.TranslateText(ctx, "Hello", "", "DE", nil)
+_, err := client.TranslateText(ctx, "Hello", "DE", nil)
 var deeplErr *deepl.Error
+var argErr *deepl.ArgumentError
 switch {
 case errors.Is(err, deepl.ErrQuotaExceeded):
 	// handle quota exhaustion
+case errors.Is(err, context.DeadlineExceeded):
+	// ctx expired, or one attempt timed out (see WithTimeout)
 case errors.As(err, &deeplErr):
 	log.Printf("status %d, retry may help: %v: %s",
-		deeplErr.HTTPStatusCode, deeplErr.ShouldRetry, deeplErr.Message)
+		deeplErr.StatusCode, deeplErr.ShouldRetry, deeplErr.Message)
+case errors.As(err, &argErr):
+	log.Printf("invalid argument: %s", argErr.Message)
 }
 ```
 
@@ -804,43 +986,88 @@ client, err := deepl.New("your-key:fx",
 	deepl.WithSendPlatformInfo(false),
 	deepl.WithAppInfo("my-app", "1.2.0"),
 )
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(client != nil)
 ```
 
 - **`WithServerURL`**: defaults to `https://api-free.deepl.com` for a Free key
   (`deepl.IsFreeAccountAuthKey`, a `:fx` suffix) and `https://api.deepl.com`
   otherwise. Any absolute `http` or `https` URL with a host; a path prefix is kept.
 - **`WithHeaders`**: sent with every DeepL API request (not to the translation
-  memory upload and download URLs, which get only a `User-Agent`). They win
-  over the SDK's headers, `Authorization` and `User-Agent` included;
-  `Content-Type`, `Content-Length`, `Transfer-Encoding` and `Host` keep the
-  SDK's value.
-- **`WithMaxRetries`**: retries after the first attempt, default 5. Retried: 429,
-  5xx and network failures except TLS errors and a proxy's error answer. Waits
-  start at 1 s and grow ×1.6 up to 120 s, with ±23 % jitter. Calls that create
-  a resource (document upload, glossary, style rule, custom instruction, style
-  profile, translation memory import/export and developer key creation) retry
-  only on 429 and on failures before the request was sent.
-- **`WithTimeout`**: per attempt, default 10 s; at least the time until the next
-  retry would start. For a document download it covers the time until the
-  response starts, not the body copy; while a request body is being sent, it
-  restarts with every chunk, so a slow upload is not cut.
+  memory upload and download URLs, which get only a `User-Agent`). Repeated
+  options are merged. They win over the SDK's headers, `Authorization` and
+  `User-Agent` included; `Content-Type`, `Content-Length`, `Transfer-Encoding`
+  and `Host` keep the SDK's value.
+- **`WithMaxRetries`**: retries after the first attempt, default 5. See
+  [Retries and timeouts](#retries-and-timeouts).
+- **`WithTimeout`**: per attempt, default 10 s. See
+  [Retries and timeouts](#retries-and-timeouts).
 - **`WithProxy`**: an `http` or `https` proxy URL. Without it, the standard
   `HTTPS_PROXY`/`NO_PROXY` environment variables apply.
 - **`WithSendPlatformInfo`**, **`WithAppInfo`**: the User-Agent is
   `deepl-go/<version> (<os>) go/<go version> <appName>/<appVersion>`; the
   platform part is on by default, the app part only with `WithAppInfo`.
-
-Additional options and limits of this SDK:
-
 - **`WithHTTPClient`**: use your own `*http.Client`. Retries and `WithTimeout`
-  apply to it; `WithInsecureSkipVerify` and the SDK's proxy handling do not:
-  `WithProxy` is only validated, and a proxy's non-2xx answer to `CONNECT` is
-  not recognised, so it is retried like any network failure.
+  apply to it; the SDK's own proxy and TLS handling does not, so combining it
+  with `WithProxy` or `WithInsecureSkipVerify` is an `*ArgumentError`: set the
+  proxy and TLS options on the client's transport instead.
 - **`WithInsecureSkipVerify(true)`**: disables TLS certificate verification, for
   testing only.
-- **Size limits**: JSON responses are read up to 10 MiB, document uploads up to
-  30 MiB.
-- **Error messages**: the API's error message is truncated to 200 characters.
+
+Other limits: JSON responses are read up to 10 MiB (glossary dictionary entries
+up to 64 MiB), documents are buffered up to 100 MB, translation memory uploads up
+to 1 GiB. The API's error message is truncated to 200 characters.
+
+#### Retries and timeouts
+
+Requests are retried on 429, 5xx and network failures, except TLS errors and a
+proxy's error answer, up to `WithMaxRetries` times (default 5). Waits start at
+1 s and grow ×1.6 up to 120 s, with ±23 % jitter. Calls that create a resource
+(document upload, glossary, style rule, custom instruction, style profile, spoken
+terms, translation memory import and export, and developer key creation) retry
+only on 429 and on failures before the request was sent, so a retry never
+creates a duplicate.
+
+Two limits apply to every call:
+
+- The deadline of the `ctx` you pass bounds the whole call: all attempts, the
+  waits between them, and for the document and translation memory helpers the
+  polling and the download. The methods that wait (`WaitForDocument`,
+  `TranslateDocument`, `ImportTranslationMemory`, …) have no timeout of their
+  own: give them a `ctx` with a deadline.
+- `WithTimeout` bounds one attempt (default 10 s, and at least the wait before the
+  next retry). For a download it covers the time until the response starts, not
+  the body copy; while a request body is being sent, it restarts with every chunk
+  the transport takes, so a slow upload is not cut. An attempt that times out is an
+  `*Error` that matches `ErrConnection` and `context.DeadlineExceeded`, never
+  `context.Canceled`, and is retried within the budget.
+
+### Per-request options
+
+`WithHeaders`, `WithTimeout` and `WithMaxRetries` are also accepted as trailing
+arguments of every network method. They override the client's value for that call
+only. `WithExtraBodyParameters` exists for calls only: it adds fields to the
+request body, for API parameters the SDK does not model yet.
+
+```go
+result, err := client.TranslateText(ctx, "Hello", "DE", nil,
+	deepl.WithTimeout(30*time.Second),
+	deepl.WithMaxRetries(0),
+	deepl.WithHeaders(map[string]string{"X-Trace-Id": "abc"}),
+	deepl.WithExtraBodyParameters(map[string]any{"enable_beta_languages": true}),
+)
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(result.Text)
+```
+
+Extra body parameters are added last and replace SDK fields with the same key. In
+a JSON body a `nil` value is sent as `null`; in a form or multipart body it
+removes the field. A call that sends no request body (a `GET` or `DELETE`) is an
+`*ArgumentError`.
 
 Runnable examples are in `examples/`: `translate`, `rephrase`, `glossary` and
 `document`. When running them, export the key rather than inlining it:
@@ -849,6 +1076,94 @@ Runnable examples are in `examples/`: `translate`, `rephrase`, `glossary` and
 export DEEPL_AUTH_KEY=your-key:fx
 go run ./examples/translate
 ```
+
+## Migrating from v1
+
+Version 2.0 is a breaking release. The module path changed, the package name did
+not:
+
+```bash
+go get github.com/DeepL/deepl-go/v2@latest
+```
+
+Replace `github.com/DeepL/deepl-go` with `github.com/DeepL/deepl-go/v2` in your
+imports. Version 1.x stays available under the old path. The rules behind the
+renames:
+
+- **Per-request options.** Every network method ends in `...RequestOption`.
+  `WithHeaders`, `WithTimeout` and `WithMaxRetries` work per client and per call.
+  The `ExtraBodyParameters` fields and `BaseRequestOptions` are gone: use
+  `WithExtraBodyParameters`.
+- **Optional values are in options structs.** The source language of text and
+  document translation, the target language of write, and the rules and
+  instructions of `CreateStyleRule` moved into the options. Custom instructions
+  are a `CustomInstructionInput`, and a dictionary is addressed by a
+  `LanguagePair`. The `…FromCSV` methods are gone: set `CSV` on a
+  `GlossaryDictionaryEntries`.
+- **Typed ids instead of ref interfaces.** All `…Ref` interfaces are removed. Pass
+  `GlossaryID`, `StyleRuleID`, … (`glossary.ID`). Options use the same ids:
+  `Glossary` became `GlossaryID`, `StyleRule` became `StyleRuleID`, and so on. A
+  resource's id field is `ID` (`DocumentHandle{ID, Key}`, `DeveloperKey.ID`).
+- **Names.** "Multilingual" and the `Info` suffix are dropped (`Glossary`,
+  `StyleRule`, `TranslationMemory`), `Lang` is used everywhere
+  (`DetectedSourceLang`, `TargetLangs`), document methods start with the verb, and
+  readers and writers get the main method names while the path variants end in
+  `File`.
+- **No wait timeouts.** `WaitOptions` and every `Timeout` field are removed: put a
+  deadline on `ctx`. Once an upload or job was created, every failure is a
+  `*DocumentTranslationError{Handle, Err}` or `*TranslationMemoryJobError{JobID,
+  Job, Err}`, ctx errors included.
+- **Errors.** `Error.HTTPStatusCode` is `Error.StatusCode`. The wrapper errors no
+  longer copy the status; use `errors.As` to reach the `*Error`. New sentinels:
+  `ErrDocumentTranslationFailed` and `ErrTranslationMemoryJobFailed`. A timeout
+  now matches `context.DeadlineExceeded`.
+- **Plain values in results.** Optional strings, enums and times are values
+  (`TextResult.ModelTypeUsed`, `StyleRule.Lang`), and a `time.Time` is zero when
+  absent. Pointers remain only where zero is a real value (`Usage` details,
+  developer-key limits, `Language.SupportsFormality`).
+- **Pages.** List methods that are paged return a page struct with the items and
+  `TotalCount` or the next cursor. `GetAllStyleRules` is `ListStyleRules`. Every
+  `List…` method takes an options struct.
+- **Renamed types.** `UsageLimit` and `NoUsageLimit` replace `Limit` and
+  `Unlimited`, `UsageAggregateBy` replaces `CustomTagUsageAggregateBy`, and
+  `LanguagePair` replaces `GlossaryLanguagePair`. `TranslationMemoryJob.Result`
+  and `.Status` became `Results` and `Status()`.
+
+The methods and types you are most likely to use (`…` stands for the trailing
+`...RequestOption`):
+
+| v1 | v2 |
+|---|---|
+| `TranslateText(ctx, text, "EN", "DE", opts)` | `TranslateText(ctx, text, "DE", &TranslateTextOptions{SourceLang: "EN"}, …)` |
+| `TranslateTextOptions{Glossary: ref, StyleRule: ref}` | `TranslateTextOptions{GlossaryID: id, StyleRuleID: id}` |
+| `RephraseText(ctx, text, "en-US", opts)` | `RephraseText(ctx, text, &RephraseTextOptions{TargetLang: "en-US"}, …)` |
+| `CorrectText(ctx, text, "", opts)` | `CorrectText(ctx, text, nil, …)` |
+| `TranslateDocument(ctx, in, out, "EN", "DE", opts)` | `TranslateDocumentFile(ctx, in, out, "DE", &TranslateDocumentOptions{SourceLang: "EN"}, …)` |
+| (new) | `TranslateDocument(ctx, r, filename, w, targetLang, opts, …)` |
+| `TranslateDocumentUpload(ctx, path, "EN", "DE", opts)` | `UploadDocumentFile(ctx, path, "DE", opts, …)` |
+| `TranslateDocumentUploadFromReader(…)` | `UploadDocument(ctx, r, filename, "DE", opts, …)` |
+| `TranslateDocumentGetStatus(ctx, handle)` | `GetDocumentStatus(ctx, handle, …)` |
+| `TranslateDocumentWaitUntilDone(ctx, handle, wait)` | `WaitForDocument(ctx, handle, …)` |
+| `TranslateDocumentDownload(ctx, handle, path)` | `DownloadDocumentFile(ctx, handle, path, …)` |
+| `TranslateDocumentDownloadToWriter(ctx, handle, w)` | `DownloadDocument(ctx, handle, w, …)` |
+| `CreateMultilingualGlossary(ctx, name, dicts, opts)` | `CreateGlossary(ctx, name, dicts, opts, …)` |
+| `…MultilingualGlossary…FromCSV(…)` | `GlossaryDictionaryEntries{CSV: …}` |
+| `GetMultilingualGlossary(ctx, ref)`, `ListMultilingualGlossaries(ctx)` | `GetGlossary(ctx, id, …)`, `ListGlossaries(ctx, opts, …)` |
+| `GetMultilingualGlossaryDictionaryEntries(ctx, ref, "en", "de")` | `GetGlossaryDictionaryEntries(ctx, id, LanguagePair{SourceLang: "en", TargetLang: "de"}, …)` |
+| `GetAllStyleRules(ctx, opts)` | `ListStyleRules(ctx, opts, …)` returning a `StyleRulesPage` |
+| `CreateStyleRule(ctx, name, lang, rules, instr, opts)` | `CreateStyleRule(ctx, name, lang, &CreateStyleRuleOptions{ConfiguredRules: …, CustomInstructions: …}, …)` |
+| `CreateStyleRuleCustomInstruction(ctx, ref, label, prompt, srcLang, opts)` | `CreateStyleRuleCustomInstruction(ctx, id, CustomInstructionInput{…}, opts, …)` |
+| `page.NextPageCursor == nil` on the last segments page | `page.NextPageCursor == ""` |
+| `TranslationMemorySegmentsOptions` | `ListTranslationMemorySegmentsOptions` |
+| `UploadTranslationMemoryFile(ctx, imp, []byte, opts)` | `UploadTranslationMemoryImport(ctx, imp, r, opts, …)` |
+| `WaitUntilTranslationMemoryJobDone(ctx, job, wait)` | `WaitForTranslationMemoryJob(ctx, jobID, …)` |
+| `ImportTranslationMemoryFromFilepath`, `ExportTranslationMemoryToFilepath` | `ImportTranslationMemoryFile`, `ExportTranslationMemoryFile` (and the reader and writer forms `ImportTranslationMemory`, `ExportTranslationMemory`) |
+| `DownloadTranslationMemoryExport(ctx, job, path)` | `DownloadTranslationMemoryExportFile(ctx, job, path, …)` |
+| `deepl.Limit(n)`, `deepl.Unlimited()` | `deepl.UsageLimit(n)`, `deepl.NoUsageLimit()` |
+| `MultilingualGlossaryInfo`, `StyleRuleInfo`, `TranslationMemoryInfo` | `Glossary`, `StyleRule`, `TranslationMemory` |
+| `err.(*Error).HTTPStatusCode` | `StatusCode` |
+
+Behaviour that also changed is listed in the [changelog](CHANGELOG.md).
 
 ## Development
 

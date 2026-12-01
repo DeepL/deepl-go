@@ -5,6 +5,88 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- Per-request options: every network method ends in `...RequestOption`. `WithHeaders`,
+  `WithTimeout` and `WithMaxRetries` also work for one call, and
+  `WithExtraBodyParameters` adds fields to one request body. The new types are
+  `ClientOption`, `RequestOption` and `Option`.
+- `TranslateDocument` reads from an `io.Reader` and writes to an `io.Writer`;
+  `TranslateDocumentFile` works on paths. `ImportTranslationMemory` and
+  `ExportTranslationMemory` do the same for translation memories, and
+  `UploadTranslationMemoryImport` takes an `io.Reader`.
+- Typed ids: `GlossaryID`, `StyleRuleID`, `CustomInstructionID`, `StyleProfileID`,
+  `SpokenTermsID`, `TranslationMemoryID`, `TranslationMemoryJobID` and
+  `DeveloperKeyID`.
+- `StyleRulesPage`, `StyleProfilesPage` (with `TotalCount`), `TranslationMemoriesPage`
+  (with `TotalCount`) and `TranslationMemorySegmentsPage`.
+- Options structs for every list and body-sending method, including the ones that
+  have no field yet, so the API can grow without changing a signature.
+- `GlossaryDictionaryEntries.CSV`, `LanguagePair` and `CustomInstructionInput`.
+- `ErrDocumentTranslationFailed` and `ErrTranslationMemoryJobFailed`.
+- `TranslationMemoryJob.Status()`.
+
+### Changed
+- Breaking release: the module path is now `github.com/DeepL/deepl-go/v2`. Update your
+  imports; see "Migrating from v1" in the README for the rules and a table of the
+  renamed methods.
+- Optional values are fields of the options structs: the source language of
+  `TranslateText`, `TranslateTexts` and the document methods, the target language of
+  `RephraseText`, `RephraseTexts`, `CorrectText` and `CorrectTexts`, and the rules and
+  custom instructions of `CreateStyleRule`.
+- Resources are passed as typed ids instead of the `…Ref` interfaces, and the
+  `Glossary`, `StyleRule`, `StyleProfile` and `TranslationMemory` options are now
+  `GlossaryID`, `StyleRuleID`, `StyleProfileID` and `TranslationMemoryID`. The id field of
+  a resource is `ID`, also on `DocumentHandle`, `DocumentStatus`, `DeveloperKey` and
+  `TranslationMemoryJob`.
+- The glossary methods and types drop "Multilingual" (`CreateGlossary`, `Glossary`,
+  `GlossaryDictionaryEntries`, …). `StyleRuleInfo` and `TranslationMemoryInfo` are
+  `StyleRule` and `TranslationMemory`, and `GlossaryLanguagePair` is `LanguagePair`.
+  Glossary dictionary methods take a `LanguagePair`.
+- Document methods are named verb-first: `UploadDocument`, `UploadDocumentFile`,
+  `GetDocumentStatus`, `WaitForDocument`, `DownloadDocument`, `DownloadDocumentFile`.
+  The path-based `TranslateDocument` is now `TranslateDocumentFile`.
+- Translation memory methods follow the same pattern: `WaitForTranslationMemoryJob`,
+  `DownloadTranslationMemoryExport` (writer) and `DownloadTranslationMemoryExportFile`
+  (path), `ImportTranslationMemoryFile` and `ExportTranslationMemoryFile`.
+- `GetAllStyleRules` is `ListStyleRules` and returns a `StyleRulesPage`;
+  `ListStyleProfiles` and `ListTranslationMemories` return pages; the segments cursor
+  `NextPageCursor` is a `string`, empty on the last page.
+- Waiting is bounded by the deadline of `ctx` alone: `WaitOptions` and the `Timeout`
+  fields are gone.
+- `DocumentTranslationError` and `TranslationMemoryJobError` are `{Handle, Err}` and
+  `{JobID, Job, Err}`, with `Handle` a value. After the upload or job creation every
+  failure is wrapped, ctx errors included. `Error.HTTPStatusCode` is `StatusCode`.
+- Response fields are plain values where zero is not a valid value of its own:
+  optional strings, enums and times (`TextResult.ModelTypeUsed`,
+  `CustomInstruction.SourceLang`, `time.Time` fields, admin reports). `Usage` details,
+  developer-key limits and `Language.SupportsFormality` stay pointers.
+- `DetectedSourceLanguage` is `DetectedSourceLang` and `CustomTagUsageAggregateBy` is
+  `UsageAggregateBy`; `Limit` and `Unlimited` are `UsageLimit` and `NoUsageLimit`.
+- Repeated `WithHeaders` options are merged instead of replacing each other.
+
+### Removed
+- The `…Ref` interfaces, `BaseRequestOptions` and every `ExtraBodyParameters` field:
+  use the typed ids and `WithExtraBodyParameters`.
+- `WaitOptions`, the `Timeout` fields and `TranslationMemoryUploadURL`.
+- The `…FromCSV` glossary methods: set `GlossaryDictionaryEntries.CSV`.
+- `TranslationMemoryJob.Result`, its `OK` method and the `Status` field: use `Results`
+  and `Status()`.
+
+### Fixed
+- A timeout of one attempt matches `context.DeadlineExceeded`, never
+  `context.Canceled`, and `WithTimeout` has no 1 s floor when no retry follows.
+- `TranslateTexts`, `RephraseTexts` and `CorrectTexts` return an error when the
+  response holds fewer or more results than texts.
+- An empty text list is an `*ArgumentError`, as are an empty handle, id, name, a nil
+  writer and `WithExtraBodyParameters` on a call without a request body.
+- `WithHTTPClient` together with `WithProxy` or `WithInsecureSkipVerify` is an
+  `*ArgumentError` instead of silently ignoring one of them.
+- The admin analytics methods reject an end date before the start date.
+- A malformed time in a response is a decode error instead of being read as absent.
+- Glossary dictionary entries up to the API's size limit can be read, and documents up
+  to the API's 100 MB limit can be uploaded (the cap was 30 MiB).
+- The kind of an `*Error` follows its status code, so `errors.Is(err, ErrNotFound)`
+  also holds for an `*Error` built from a status.
 
 ## [1.0.1] - 2026-12-01
 ### Changed
