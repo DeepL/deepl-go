@@ -128,16 +128,16 @@ func spokenTermsPathAndLang(id SpokenTermsID, lang string) (string, url.Values, 
 // It returns an [*ArgumentError] without sending a request for a term list with
 // an empty language or an invalid term (see [SpokenTermsEntries]).
 func (c *Client) CreateSpokenTerms(ctx context.Context, name string, termLists []SpokenTermsEntries, opts *CreateSpokenTermsOptions, reqOpts ...RequestOption) (SpokenTerms, error) {
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return SpokenTerms{}, err
+	}
 	bodies, err := spokenTermsBodies(termLists)
 	if err != nil {
 		return SpokenTerms{}, err
 	}
 	if bodies == nil {
 		bodies = []spokenTermsListBody{}
-	}
-	rc, err := c.newRequestConfig(reqOpts)
-	if err != nil {
-		return SpokenTerms{}, err
 	}
 	body := struct {
 		Name      string                `json:"name"`
@@ -168,11 +168,11 @@ func (c *Client) ListSpokenTerms(ctx context.Context, reqOpts ...RequestOption) 
 // terms. It returns an [*ArgumentError] without sending a request for an
 // empty id.
 func (c *Client) GetSpokenTerms(ctx context.Context, id SpokenTermsID, reqOpts ...RequestOption) (SpokenTerms, error) {
-	path, err := spokenTermsPath(id)
+	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return SpokenTerms{}, err
 	}
-	rc, err := c.newRequestConfig(reqOpts)
+	path, err := spokenTermsPath(id)
 	if err != nil {
 		return SpokenTerms{}, err
 	}
@@ -189,11 +189,11 @@ func (c *Client) GetSpokenTerms(ctx context.Context, id SpokenTermsID, reqOpts .
 // empty id, or a term list with an empty language or an
 // invalid term.
 func (c *Client) UpdateSpokenTerms(ctx context.Context, id SpokenTermsID, opts *UpdateSpokenTermsOptions, reqOpts ...RequestOption) (SpokenTerms, error) {
-	path, err := spokenTermsPath(id)
+	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return SpokenTerms{}, err
 	}
-	rc, err := c.newRequestConfig(reqOpts)
+	path, err := spokenTermsPath(id)
 	if err != nil {
 		return SpokenTerms{}, err
 	}
@@ -222,11 +222,11 @@ func (c *Client) UpdateSpokenTerms(ctx context.Context, id SpokenTermsID, opts *
 // DeleteSpokenTerms deletes a spoken terms collection. It returns an
 // [*ArgumentError] without sending a request for an empty id.
 func (c *Client) DeleteSpokenTerms(ctx context.Context, id SpokenTermsID, reqOpts ...RequestOption) error {
-	path, err := spokenTermsPath(id)
+	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return err
 	}
-	rc, err := c.newRequestConfig(reqOpts)
+	path, err := spokenTermsPath(id)
 	if err != nil {
 		return err
 	}
@@ -237,11 +237,11 @@ func (c *Client) DeleteSpokenTerms(ctx context.Context, id SpokenTermsID, reqOpt
 // collection; empty lines in the response are dropped. It returns an
 // [*ArgumentError] without sending a request for an empty id, or an empty language.
 func (c *Client) GetSpokenTermsEntries(ctx context.Context, id SpokenTermsID, lang string, reqOpts ...RequestOption) (SpokenTermsEntries, error) {
-	path, q, err := spokenTermsPathAndLang(id, lang)
+	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return SpokenTermsEntries{}, err
 	}
-	rc, err := c.newRequestConfig(reqOpts)
+	path, q, err := spokenTermsPathAndLang(id, lang)
 	if err != nil {
 		return SpokenTermsEntries{}, err
 	}
@@ -262,15 +262,15 @@ func (c *Client) GetSpokenTermsEntries(ctx context.Context, id SpokenTermsID, la
 // terms collection, or adds it if the collection has none for that language.
 // It returns an [*ArgumentError] without sending a request for an empty id, an empty language or an invalid term.
 func (c *Client) ReplaceSpokenTermsList(ctx context.Context, id SpokenTermsID, entries SpokenTermsEntries, opts *ReplaceSpokenTermsListOptions, reqOpts ...RequestOption) (SpokenTermsList, error) {
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return SpokenTermsList{}, err
+	}
 	path, err := spokenTermsPath(id)
 	if err != nil {
 		return SpokenTermsList{}, err
 	}
 	body, err := spokenTermsBody(entries)
-	if err != nil {
-		return SpokenTermsList{}, err
-	}
-	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return SpokenTermsList{}, err
 	}
@@ -285,11 +285,11 @@ func (c *Client) ReplaceSpokenTermsList(ctx context.Context, id SpokenTermsID, e
 // terms collection. It returns an [*ArgumentError] without sending a request
 // for an empty id, or an empty language.
 func (c *Client) DeleteSpokenTermsList(ctx context.Context, id SpokenTermsID, lang string, reqOpts ...RequestOption) error {
-	path, q, err := spokenTermsPathAndLang(id, lang)
+	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return err
 	}
-	rc, err := c.newRequestConfig(reqOpts)
+	path, q, err := spokenTermsPathAndLang(id, lang)
 	if err != nil {
 		return err
 	}

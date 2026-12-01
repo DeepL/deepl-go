@@ -36,7 +36,6 @@ type Client struct {
 	sleep          func(context.Context, time.Duration) error
 	backoffInitial time.Duration
 	jitter         func() float64 // nil: math/rand
-	now            func() time.Time
 }
 
 // IsFreeAccountAuthKey reports whether authKey is a DeepL API Free key (it ends
@@ -97,7 +96,6 @@ func newClient(rawKey, keyName string, defaultServer func(key string) string, op
 		timeout:        cfg.timeout,
 		sleep:          realSleep,
 		backoffInitial: backoffInitial,
-		now:            time.Now,
 	}, nil
 }
 

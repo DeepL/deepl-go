@@ -31,15 +31,11 @@ func (c *Client) RecordSleepsForTest(r float64) *[]time.Duration {
 	return &sleeps
 }
 
-// FakeClockForTest makes sleeps advance a fake clock instead of waiting, and
-// records each requested duration.
+// FakeClockForTest makes sleeps a no-op that records each requested duration.
 func (c *Client) FakeClockForTest() *[]time.Duration {
 	var sleeps []time.Duration
-	now := time.Unix(0, 0)
-	c.now = func() time.Time { return now }
 	c.sleep = func(ctx context.Context, d time.Duration) error {
 		sleeps = append(sleeps, d)
-		now = now.Add(d)
 		return ctx.Err()
 	}
 	return &sleeps

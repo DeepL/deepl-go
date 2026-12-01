@@ -392,3 +392,25 @@ func TestProxyFailureBeforeAnswerRetried(t *testing.T) {
 		t.Errorf("proxy connections = %d, want 3", n)
 	}
 }
+
+func TestClientHeadersFromSeveralOptionsMerge(t *testing.T) {
+	s := newStub(t, ok(translateOK))
+	c := s.client(deepl.WithHeaders(map[string]string{"X-A": "a", "X-B": "old"}), deepl.WithHeaders(map[string]string{"x-b": "b"}))
+	if _, err := c.TranslateText(context.Background(), "Hi", "DE", nil); err != nil {
+		t.Fatal(err)
+	}
+	h := s.only().Header
+	if h.Get("X-A") != "a" || h.Get("X-B") != "b" {
+		t.Errorf("headers = %v, want X-A from the first option and X-B from the second", h)
+	}
+}
+
+func TestWithSendPlatformInfoFalse(t *testing.T) {
+	s := newStub(t, ok(translateOK))
+	if _, err := s.client(deepl.WithSendPlatformInfo(false)).TranslateText(context.Background(), "Hi", "DE", nil); err != nil {
+		t.Fatal(err)
+	}
+	if ua := s.only().Header.Get("User-Agent"); ua != "deepl-go/"+deepl.Version {
+		t.Errorf("User-Agent = %q, want only the SDK name and version", ua)
+	}
+}

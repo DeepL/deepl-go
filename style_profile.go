@@ -14,9 +14,9 @@ type StyleProfile struct {
 	ID   StyleProfileID `json:"style_profile_id"`
 	Name string         `json:"name"`
 	// Description is nil when the style profile has none.
-	Description *string `json:"description,omitempty"`
+	Description *string `json:"description"`
 	// Industry is nil when the style profile has none.
-	Industry *string `json:"industry,omitempty"`
+	Industry *string `json:"industry"`
 	// GlossaryIDs are the linked glossaries, highest priority first.
 	GlossaryIDs []GlossaryID `json:"glossary_ids"`
 	// StyleRuleIDs are the linked style rule lists.
@@ -181,11 +181,11 @@ func (c *Client) CreateStyleProfile(ctx context.Context, name string, opts *Crea
 // GetStyleProfile fetches a style profile. It returns an [*ArgumentError]
 // without sending a request for a nil style profile or one without an id.
 func (c *Client) GetStyleProfile(ctx context.Context, id StyleProfileID, reqOpts ...RequestOption) (StyleProfile, error) {
-	path, err := styleProfilePath(id)
+	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return StyleProfile{}, err
 	}
-	rc, err := c.newRequestConfig(reqOpts)
+	path, err := styleProfilePath(id)
 	if err != nil {
 		return StyleProfile{}, err
 	}
@@ -201,11 +201,11 @@ func (c *Client) GetStyleProfile(ctx context.Context, id StyleProfileID, reqOpts
 // changes. It returns an [*ArgumentError] without sending a request for an
 // empty id.
 func (c *Client) UpdateStyleProfile(ctx context.Context, id StyleProfileID, opts *UpdateStyleProfileOptions, reqOpts ...RequestOption) (StyleProfile, error) {
-	path, err := styleProfilePath(id)
+	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return StyleProfile{}, err
 	}
-	rc, err := c.newRequestConfig(reqOpts)
+	path, err := styleProfilePath(id)
 	if err != nil {
 		return StyleProfile{}, err
 	}
@@ -226,11 +226,11 @@ func (c *Client) UpdateStyleProfile(ctx context.Context, id StyleProfileID, opts
 // deleted. It returns an [*ArgumentError] without sending a request for an
 // empty id.
 func (c *Client) DeleteStyleProfile(ctx context.Context, id StyleProfileID, reqOpts ...RequestOption) error {
-	path, err := styleProfilePath(id)
+	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return err
 	}
-	rc, err := c.newRequestConfig(reqOpts)
+	path, err := styleProfilePath(id)
 	if err != nil {
 		return err
 	}

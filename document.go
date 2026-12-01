@@ -49,11 +49,11 @@ type DocumentStatus struct {
 	ID     string             `json:"document_id"`
 	Status DocumentStatusCode `json:"status"`
 	// SecondsRemaining is the estimated time to completion, when translating.
-	SecondsRemaining *int `json:"seconds_remaining,omitempty"`
+	SecondsRemaining *int `json:"seconds_remaining"`
 	// BilledCharacters is present once done.
-	BilledCharacters *int64 `json:"billed_characters,omitempty"`
+	BilledCharacters *int64 `json:"billed_characters"`
 	// ErrorMessage is present when Status is DocumentStatusCodeError.
-	ErrorMessage *string `json:"error_message,omitempty"`
+	ErrorMessage *string `json:"error_message"`
 }
 
 // OK reports whether the translation has not failed (Status is not error); it
@@ -119,45 +119,46 @@ type documentKeyBody struct {
 // [Client.TranslateDocumentWaitUntilDone] and [Client.TranslateDocumentDownload]
 // without uploading (and paying) again. On failure, the output file is removed.
 func (c *Client) TranslateDocument(ctx context.Context, inputPath, outputPath, sourceLang, targetLang string, opts *TranslateDocumentOptions, reqOpts ...RequestOption) (DocumentStatus, error) {
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return DocumentStatus{}, err
+	}
 	if _, err := os.Stat(inputPath); errors.Is(err, fs.ErrNotExist) {
 		return DocumentStatus{}, newArgumentError("input file does not exist: " + inputPath)
+	}
+	fields, err := documentUploadFields(rc, sourceLang, targetLang, opts)
+	if err != nil {
+		return DocumentStatus{}, err
 	}
 	out, err := createOutputFile(outputPath)
 	if err != nil {
 		return DocumentStatus{}, err
 	}
-	fail := func(err error) (DocumentStatus, error) {
+	remove := func() {
 		_ = out.Close()
 		_ = os.Remove(outputPath)
-		return DocumentStatus{}, err
 	}
 
-	h, err := c.TranslateDocumentUpload(ctx, inputPath, sourceLang, targetLang, opts, reqOpts...)
+	h, err := c.uploadDocumentFile(ctx, rc, inputPath, fields, opts)
 	if err != nil {
-		return fail(err)
+		remove()
+		return DocumentStatus{}, err
 	}
-	failWrapped := func(err error) (DocumentStatus, error) {
-		return fail(&DocumentTranslationError{Handle: h, Err: err})
+	// The extra body parameters belong to the upload only.
+	rc = rc.withoutExtra()
+	fail := func(status DocumentStatus, err error) (DocumentStatus, error) {
+		remove()
+		return status, &DocumentTranslationError{Handle: h, Err: err}
 	}
-	full, err := c.newRequestConfig(reqOpts)
-	if err != nil {
-		return failWrapped(err)
-	}
-	rc := full.withoutExtra()
 	status, err := c.waitForDocument(ctx, rc, h)
 	if err != nil {
-		return failWrapped(err)
+		return fail(status, err)
 	}
-	req, err := documentResultRequest(h, rc)
-	if err != nil {
-		return failWrapped(err)
-	}
-	if err := c.downloadToFile(ctx, rc, req, out); err != nil {
-		return failWrapped(err)
+	if err := c.downloadDocumentToFile(ctx, rc, h, out); err != nil {
+		return fail(status, err)
 	}
 	if err := out.Close(); err != nil {
-		_ = os.Remove(outputPath)
-		return DocumentStatus{}, &DocumentTranslationError{Handle: h, Err: err}
+		return fail(status, err)
 	}
 	return status, nil
 }
@@ -184,6 +185,11 @@ func (c *Client) TranslateDocumentUpload(ctx context.Context, inputPath, sourceL
 	if err != nil {
 		return DocumentHandle{}, err
 	}
+	return c.uploadDocumentFile(ctx, rc, inputPath, fields, opts)
+}
+
+// uploadDocumentFile uploads the file at inputPath with the checked form fields.
+func (c *Client) uploadDocumentFile(ctx context.Context, rc *requestConfig, inputPath string, fields []formField, opts *TranslateDocumentOptions) (DocumentHandle, error) {
 	f, err := os.Open(inputPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		return DocumentHandle{}, newArgumentError("input file does not exist: " + inputPath)
@@ -219,8 +225,8 @@ func (c *Client) TranslateDocumentUploadFromReader(ctx context.Context, r io.Rea
 	return c.uploadDocument(ctx, rc, r, opts.Filename, fields)
 }
 
-// documentUploadFields checks the upload arguments (B17) and builds the
-// multipart form fields, extras merged last (B9).
+// documentUploadFields checks the upload arguments and builds the multipart
+// form fields, with the call's extra body parameters merged last.
 func documentUploadFields(rc *requestConfig, sourceLang, targetLang string, o *TranslateDocumentOptions) ([]formField, error) {
 	if targetLang == "" {
 		return nil, newArgumentError("targetLang must not be empty")
@@ -260,7 +266,7 @@ func documentUploadFields(rc *requestConfig, sourceLang, targetLang string, o *T
 	if o.EnableWatermark != nil {
 		add("enable_watermark", strconv.FormatBool(*o.EnableWatermark))
 	}
-	return mergeFormFields(fields, rc.extraBody), nil
+	return rc.formFields(fields), nil
 }
 
 func (c *Client) uploadDocument(ctx context.Context, rc *requestConfig, content io.Reader, filename string, fields []formField) (DocumentHandle, error) {
@@ -320,11 +326,13 @@ func (c *Client) TranslateDocumentWaitUntilDone(ctx context.Context, handle Docu
 }
 
 func (c *Client) waitForDocument(ctx context.Context, rc *requestConfig, handle DocumentHandle) (DocumentStatus, error) {
+	var last DocumentStatus
 	for {
 		st, err := c.documentStatus(ctx, rc, handle)
 		if err != nil {
-			return DocumentStatus{}, err
+			return last, err
 		}
+		last = st
 		if !st.OK() {
 			msg := "unknown error"
 			if st.ErrorMessage != nil && *st.ErrorMessage != "" {
@@ -336,7 +344,7 @@ func (c *Client) waitForDocument(ctx context.Context, rc *requestConfig, handle 
 			return st, nil
 		}
 		if err := c.sleep(ctx, pollInterval); err != nil {
-			return DocumentStatus{}, err
+			return last, err
 		}
 	}
 }
@@ -370,6 +378,15 @@ func (c *Client) TranslateDocumentDownload(ctx context.Context, handle DocumentH
 	return err
 }
 
+// downloadDocumentToFile downloads the translated document into f.
+func (c *Client) downloadDocumentToFile(ctx context.Context, rc *requestConfig, handle DocumentHandle, f *os.File) error {
+	req, err := documentResultRequest(handle, rc)
+	if err != nil {
+		return err
+	}
+	return c.downloadToFile(ctx, rc, req, f)
+}
+
 // downloadToFile downloads into f, truncating it before each retry of a cut-off
 // body.
 func (c *Client) downloadToFile(ctx context.Context, rc *requestConfig, req apiRequest, f *os.File) error {
@@ -400,7 +417,7 @@ func (c *Client) TranslateDocumentDownloadToWriter(ctx context.Context, handle D
 }
 
 func documentResultRequest(handle DocumentHandle, rc *requestConfig) (apiRequest, error) {
-	payload, err := encodeJSONBody(documentKeyBody{DocumentKey: handle.Key}, rc.extraBody)
+	payload, err := rc.jsonBody(documentKeyBody{DocumentKey: handle.Key})
 	if err != nil {
 		return apiRequest{}, newArgumentError("cannot encode request body: " + err.Error())
 	}

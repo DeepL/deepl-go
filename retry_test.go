@@ -387,3 +387,54 @@ func TestRetryFollowsBackoffSchedule(t *testing.T) {
 		}
 	}
 }
+
+// TestBodyReadTimeoutIsDeadline: a response whose headers arrive but whose body
+// stalls past the timeout reports a deadline, not the cancellation behind it.
+func TestBodyReadTimeoutIsDeadline(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		select {
+		case <-time.After(2 * time.Second):
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(server.Close)
+	c := clientFor(t, server, deepl.WithTimeout(50*time.Millisecond), deepl.WithMaxRetries(0))
+	_, err := c.GetUsage(context.Background())
+	if !errors.Is(err, deepl.ErrConnection) || !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		t.Fatalf("got %#v, want ErrConnection and DeadlineExceeded, not Canceled", err)
+	}
+}
+
+// TestPerCallTimeoutReplacesClientTimeout checks the call's WithTimeout in both
+// directions.
+func TestPerCallTimeoutReplacesClientTimeout(t *testing.T) {
+	const usage = `{"character_count":1,"character_limit":2}`
+	server, _ := slowServer(t, 100, 300*time.Millisecond, usage)
+
+	short := clientFor(t, server, deepl.WithMaxRetries(0))
+	if _, err := short.GetUsage(context.Background(), deepl.WithTimeout(30*time.Millisecond)); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a shorter per-call timeout: got %v, want a timeout", err)
+	}
+	long := clientFor(t, server, deepl.WithTimeout(30*time.Millisecond), deepl.WithMaxRetries(0))
+	if _, err := long.GetUsage(context.Background(), deepl.WithTimeout(5*time.Second)); err != nil {
+		t.Fatalf("a longer per-call timeout: %v", err)
+	}
+}
+
+func TestInvalidPerCallOptionsAreArgumentErrors(t *testing.T) {
+	for name, opt := range map[string]deepl.RequestOption{
+		"negative retries": deepl.WithMaxRetries(-1),
+		"zero timeout":     deepl.WithTimeout(0),
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newStub(t, ok(`{}`))
+			_, err := s.client().GetUsage(context.Background(), opt)
+			var ae *deepl.ArgumentError
+			if !errors.As(err, &ae) || s.count() != 0 {
+				t.Fatalf("err = %v, requests = %d, want *ArgumentError without a request", err, s.count())
+			}
+		})
+	}
+}

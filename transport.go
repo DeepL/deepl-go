@@ -90,6 +90,9 @@ func (c *Client) retryLater(ctx context.Context, rc *requestConfig, st *retrySta
 }
 
 func (c *Client) executeWith(ctx context.Context, rc *requestConfig, r apiRequest, stream bool, st *retryState) (*response, error) {
+	if err := rc.checkExtraUsed(); err != nil {
+		return nil, err
+	}
 	fullURL := c.serverURL + r.path
 	if r.storageURL != "" {
 		if err := checkStorageURL(r.storageURL); err != nil {
@@ -232,6 +235,13 @@ func (c *Client) attempt(ctx context.Context, rc *requestConfig, r apiRequest, f
 
 	if stream {
 		stopTimer()
+		if timedOut.Load() {
+			// The timer fired between the headers arriving and stopTimer: the
+			// body is already cancelled.
+			_ = resp.Body.Close()
+			cancel()
+			return nil, c.transportError(context.Canceled, r.create, wrote.Load(), false, true)
+		}
 		return &response{status: resp.StatusCode, stream: &cancelOnClose{ReadCloser: resp.Body, cancel: cancel}}, nil
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxJSONBody+1))
@@ -403,7 +413,7 @@ func encodeQuery(q url.Values) string {
 	return strings.ReplaceAll(q.Encode(), "+", "%20")
 }
 
-// encodeJSONBody marshals body and merges extra over its top-level keys (B9): an
+// encodeJSONBody marshals body and merges extra over its top-level keys: an
 // extra key replaces the SDK's field, and a nil value is sent as null.
 func encodeJSONBody(body any, extra map[string]any) ([]byte, error) {
 	b, err := json.Marshal(body)
@@ -430,7 +440,7 @@ type formField struct {
 	value string
 }
 
-// mergeFormFields applies extra to fields (B9): an extra key replaces the SDK's
+// mergeFormFields applies extra to fields: an extra key replaces the SDK's
 // field, and a nil value removes it. New keys are appended in sorted order.
 func mergeFormFields(fields []formField, extra map[string]any) []formField {
 	if len(extra) == 0 {
@@ -535,26 +545,18 @@ func (c *Client) doJSON(ctx context.Context, rc *requestConfig, r apiRequest, ou
 	return nil
 }
 
-// get sends a GET request, which has no body for WithExtraBodyParameters.
 func (c *Client) get(ctx context.Context, rc *requestConfig, path string, query url.Values, out any) error {
-	if err := rc.noBody(); err != nil {
-		return err
-	}
 	return c.doJSON(ctx, rc, apiRequest{method: http.MethodGet, path: path, query: query}, out)
 }
 
-// del sends a DELETE request, which has no body for WithExtraBodyParameters.
 func (c *Client) del(ctx context.Context, rc *requestConfig, path string, query url.Values) error {
-	if err := rc.noBody(); err != nil {
-		return err
-	}
 	return c.doJSON(ctx, rc, apiRequest{method: http.MethodDelete, path: path, query: query}, nil)
 }
 
 // sendJSON sends body as JSON with the call's extra body parameters merged in
-// (B9) and decodes the response.
+// and decodes the response.
 func (c *Client) sendJSON(ctx context.Context, rc *requestConfig, method, path string, body any, create bool, out any) error {
-	payload, err := encodeJSONBody(body, rc.extraBody)
+	payload, err := rc.jsonBody(body)
 	if err != nil {
 		return newArgumentError("cannot encode request body: " + err.Error())
 	}

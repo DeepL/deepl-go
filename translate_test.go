@@ -3,6 +3,8 @@ package deepl_test
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	deepl "github.com/DeepL/deepl-go/v2"
@@ -249,5 +251,57 @@ func TestRequestOptionsOverrideClient(t *testing.T) {
 	r := s.only()
 	if r.Header.Get("X-A") != "client" || r.Header.Get("X-B") != "call" {
 		t.Errorf("headers = %v, want the call's X-B merged over the client's X-A", r.Header)
+	}
+}
+
+func TestTranslateTextsMoreResultsThanTexts(t *testing.T) {
+	s := newStub(t, ok(`{"translations":[{"detected_source_language":"EN","text":"a","billed_characters":1},{"detected_source_language":"EN","text":"b","billed_characters":1}]}`))
+	_, err := s.client().TranslateText(context.Background(), "Hello", "DE", nil)
+	var e *deepl.Error
+	if !errors.As(err, &e) || e.StatusCode != 0 {
+		t.Fatalf("err = %v, want *deepl.Error without a status", err)
+	}
+}
+
+func TestPerCallHeadersDoNotLeak(t *testing.T) {
+	s := newStub(t, ok(`[]`))
+	c := s.client(deepl.WithHeaders(map[string]string{"X-Client": "1"}))
+	if _, err := c.GetSourceLanguages(context.Background(), deepl.WithHeaders(map[string]string{"X-Call": "1", "x-client": "call"})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.GetSourceLanguages(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	first, second := s.requests[0].Header, s.requests[1].Header
+	if first.Get("X-Call") != "1" || first.Get("X-Client") != "call" {
+		t.Errorf("first call headers = %v", first)
+	}
+	if second.Get("X-Call") != "" || second.Get("X-Client") != "1" {
+		t.Errorf("second call headers = %v, want the client's only", second)
+	}
+}
+
+func TestExtraBodyParametersNeedARequestBody(t *testing.T) {
+	extra := deepl.WithExtraBodyParameters(map[string]any{"x": 1})
+	ctx := context.Background()
+	calls := map[string]func(*deepl.Client) error{
+		"GET":    func(c *deepl.Client) error { _, err := c.GetTranslationMemory(ctx, "a", extra); return err },
+		"DELETE": func(c *deepl.Client) error { return c.DeleteMultilingualGlossary(ctx, "a", extra) },
+		"storage PUT": func(c *deepl.Client) error {
+			return c.UploadTranslationMemoryFile(ctx, deepl.TranslationMemoryImport{UploadURL: "http://example.invalid/x"}, []byte("x"), nil, extra)
+		},
+		"export": func(c *deepl.Client) error {
+			_, err := c.ExportTranslationMemoryToFilepath(ctx, "a", filepath.Join(os.TempDir(), "never-created.tmx"), extra)
+			return err
+		},
+	}
+	for name, call := range calls {
+		t.Run(name, func(t *testing.T) {
+			s := newStub(t, ok(`{}`))
+			var ae *deepl.ArgumentError
+			if err := call(s.client()); !errors.As(err, &ae) || s.count() != 0 {
+				t.Fatalf("err = %v, requests = %d, want *ArgumentError without a request", err, s.count())
+			}
+		})
 	}
 }

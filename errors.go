@@ -132,6 +132,9 @@ func (e *TranslationMemoryJobError) Unwrap() error { return e.Err }
 // causeMessage drops the cause's own "deepl: " prefix, which the wrapper's
 // message already carries.
 func causeMessage(err error) string {
+	if err == nil {
+		return "unknown error"
+	}
 	return strings.TrimPrefix(err.Error(), "deepl: ")
 }
 

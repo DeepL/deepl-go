@@ -411,19 +411,31 @@ func (a *AdminClient) ListDeveloperKeys(ctx context.Context, reqOpts ...RequestO
 // DeactivateDeveloperKey deactivates a developer key, permanently. It returns
 // an [*ArgumentError] without sending a request for an empty id.
 func (a *AdminClient) DeactivateDeveloperKey(ctx context.Context, id DeveloperKeyID, opts *DeactivateDeveloperKeyOptions, reqOpts ...RequestOption) (DeveloperKey, error) {
-	return a.putDeveloperKey(ctx, "deactivate", id, nil, reqOpts)
+	rc, err := a.client.newRequestConfig(reqOpts)
+	if err != nil {
+		return DeveloperKey{}, err
+	}
+	return a.putDeveloperKey(ctx, rc, "deactivate", id, nil)
 }
 
 // RenameDeveloperKey changes the label of a developer key. It returns an
 // [*ArgumentError] without sending a request for an empty id.
 func (a *AdminClient) RenameDeveloperKey(ctx context.Context, id DeveloperKeyID, label string, opts *RenameDeveloperKeyOptions, reqOpts ...RequestOption) (DeveloperKey, error) {
-	return a.putDeveloperKey(ctx, "label", id, map[string]any{"label": label}, reqOpts)
+	rc, err := a.client.newRequestConfig(reqOpts)
+	if err != nil {
+		return DeveloperKey{}, err
+	}
+	return a.putDeveloperKey(ctx, rc, "label", id, map[string]any{"label": label})
 }
 
 // SetDeveloperKeyUsageLimits changes the usage limits of a developer key. Only
 // the limits set in limits are sent; the others keep their value. It returns an
 // [*ArgumentError] without sending a request for an empty id.
 func (a *AdminClient) SetDeveloperKeyUsageLimits(ctx context.Context, id DeveloperKeyID, limits DeveloperKeyUsageLimitsUpdate, opts *SetDeveloperKeyUsageLimitsOptions, reqOpts ...RequestOption) (DeveloperKey, error) {
+	rc, err := a.client.newRequestConfig(reqOpts)
+	if err != nil {
+		return DeveloperKey{}, err
+	}
 	fields := map[string]any{}
 	for name, l := range map[string]UsageLimitUpdate{
 		"characters":                    limits.Characters,
@@ -438,16 +450,12 @@ func (a *AdminClient) SetDeveloperKeyUsageLimits(ctx context.Context, id Develop
 			fields[name] = l.value
 		}
 	}
-	return a.putDeveloperKey(ctx, "limits", id, fields, reqOpts)
+	return a.putDeveloperKey(ctx, rc, "limits", id, fields)
 }
 
 // putDeveloperKey sends one of the developer key actions: key_id plus fields.
-func (a *AdminClient) putDeveloperKey(ctx context.Context, action string, keyID DeveloperKeyID, fields map[string]any, reqOpts []RequestOption) (DeveloperKey, error) {
+func (a *AdminClient) putDeveloperKey(ctx context.Context, rc *requestConfig, action string, keyID DeveloperKeyID, fields map[string]any) (DeveloperKey, error) {
 	id, err := developerKeyID(keyID)
-	if err != nil {
-		return DeveloperKey{}, err
-	}
-	rc, err := a.client.newRequestConfig(reqOpts)
 	if err != nil {
 		return DeveloperKey{}, err
 	}

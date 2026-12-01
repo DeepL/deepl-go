@@ -6,13 +6,17 @@ import (
 )
 
 // ClientOption configures a [Client] or an [AdminClient]. Pass options to [New]
-// or [NewAdminClient]. Only this package defines options.
+// or [NewAdminClient]. [WithHeaders], [WithMaxRetries] and [WithTimeout] are also
+// [RequestOption] values; the others apply to the client only. Only this
+// package defines options.
 type ClientOption interface {
 	applyClient(*clientConfig) error
 }
 
 // RequestOption configures a single call. Pass options after the arguments of
-// any network method. Only this package defines options.
+// any network method. [WithHeaders], [WithMaxRetries] and [WithTimeout] override
+// the client's values for the call; [WithExtraBodyParameters] applies to calls
+// only. Only this package defines options.
 type RequestOption interface {
 	applyRequest(*requestConfig) error
 }
@@ -44,6 +48,8 @@ type requestConfig struct {
 	timeout    time.Duration
 	maxRetries int
 	extraBody  map[string]any
+	// extraUsed is set once a request body took extraBody.
+	extraUsed bool
 }
 
 type clientOptionFunc func(*clientConfig) error
@@ -77,10 +83,24 @@ func (c *Client) newRequestConfig(reqOpts []RequestOption) (*requestConfig, erro
 	return rc, nil
 }
 
-// noBody rejects [WithExtraBodyParameters] on a call that sends no request body.
-func (rc *requestConfig) noBody() error {
-	if len(rc.extraBody) > 0 {
-		return newArgumentError("WithExtraBodyParameters cannot be used with a method that sends no request body")
+// jsonBody marshals body with the call's extra body parameters merged in.
+func (rc *requestConfig) jsonBody(body any) ([]byte, error) {
+	rc.extraUsed = true
+	return encodeJSONBody(body, rc.extraBody)
+}
+
+// formFields applies the call's extra body parameters to a form or multipart
+// body.
+func (rc *requestConfig) formFields(fields []formField) []formField {
+	rc.extraUsed = true
+	return mergeFormFields(fields, rc.extraBody)
+}
+
+// checkExtraUsed rejects extra body parameters that no request body took, so a
+// call without a body (a GET, a DELETE, a storage transfer) never ignores them.
+func (rc *requestConfig) checkExtraUsed() error {
+	if len(rc.extraBody) > 0 && !rc.extraUsed {
+		return newArgumentError("WithExtraBodyParameters has no request body to add to in this call")
 	}
 	return nil
 }
@@ -91,6 +111,7 @@ func (rc *requestConfig) noBody() error {
 func (rc *requestConfig) withoutExtra() *requestConfig {
 	cp := *rc
 	cp.extraBody = nil
+	cp.extraUsed = false
 	return &cp
 }
 
@@ -119,14 +140,15 @@ func WithServerURL(rawURL string) ClientOption {
 }
 
 // WithHeaders adds HTTP headers to DeepL API requests: to every request of a
-// client, or to one call, where they are merged over the client's headers. On a
+// client, merged with those of earlier options, or to one call, where they are
+// merged over the client's headers. On a
 // clash with a header the SDK sets, the caller's value wins, Authorization and
 // User-Agent included; Content-Type, Content-Length, Transfer-Encoding and Host
 // keep the SDK's value.
 func WithHeaders(headers map[string]string) Option {
 	return bothOption{
 		client: func(c *clientConfig) error {
-			c.headers = mergeHeaders(nil, headers)
+			c.headers = mergeHeaders(c.headers, headers)
 			return nil
 		},
 		request: func(r *requestConfig) error {
@@ -201,9 +223,9 @@ func WithTimeout(d time.Duration) Option {
 }
 
 // WithExtraBodyParameters adds fields to the request body of one call. They are
-// added last and replace SDK fields with the same key (B9). In a JSON body a
+// added last and replace SDK fields with the same key. In a JSON body a
 // nil value is sent as null; in a form or multipart body it removes the field.
-// A method that sends no request body returns an [*ArgumentError].
+// A call that sends no request body returns an [*ArgumentError].
 func WithExtraBodyParameters(params map[string]any) RequestOption {
 	return requestOptionFunc(func(r *requestConfig) error {
 		if len(params) == 0 {

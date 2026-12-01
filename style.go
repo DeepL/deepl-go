@@ -20,7 +20,7 @@ type CustomInstruction struct {
 	Prompt string              `json:"prompt"`
 	// SourceLang scopes the instruction to a source language; nil when
 	// absent.
-	SourceLang *string `json:"source_language,omitempty"`
+	SourceLang *string `json:"source_language"`
 }
 
 // CustomInstructionInput is a custom instruction to create with
@@ -41,8 +41,8 @@ type StyleRule struct {
 	UpdatedTime        time.Time           `json:"updated_time"`
 	Lang               string              `json:"language"`
 	Version            int                 `json:"version"`
-	ConfiguredRules    ConfiguredRules     `json:"configured_rules,omitempty"`
-	CustomInstructions []CustomInstruction `json:"custom_instructions,omitempty"`
+	ConfiguredRules    ConfiguredRules     `json:"configured_rules"`
+	CustomInstructions []CustomInstruction `json:"custom_instructions"`
 }
 
 type styleRuleList struct {
@@ -153,15 +153,15 @@ func (c *Client) GetAllStyleRules(ctx context.Context, opts *GetAllStyleRulesOpt
 // It returns an [*ArgumentError] without sending a request for an empty name
 // or language.
 func (c *Client) CreateStyleRule(ctx context.Context, name, language string, configuredRules ConfiguredRules, customInstructions []CustomInstructionInput, opts *CreateStyleRuleOptions, reqOpts ...RequestOption) (StyleRule, error) {
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return StyleRule{}, err
+	}
 	if name == "" {
 		return StyleRule{}, newArgumentError("name must not be empty")
 	}
 	if language == "" {
 		return StyleRule{}, newArgumentError("language must not be empty")
-	}
-	rc, err := c.newRequestConfig(reqOpts)
-	if err != nil {
-		return StyleRule{}, err
 	}
 	body := createStyleRuleRequest{Name: name, Language: language, ConfiguredRules: configuredRules, CustomInstructions: customInstructions}
 	var sr StyleRule
@@ -175,11 +175,11 @@ func (c *Client) CreateStyleRule(ctx context.Context, name, language string, con
 // instructions. It returns an [*ArgumentError] without sending a request for
 // an empty id.
 func (c *Client) GetStyleRule(ctx context.Context, id StyleRuleID, reqOpts ...RequestOption) (StyleRule, error) {
-	path, err := styleRulePath(id)
+	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return StyleRule{}, err
 	}
-	rc, err := c.newRequestConfig(reqOpts)
+	path, err := styleRulePath(id)
 	if err != nil {
 		return StyleRule{}, err
 	}
@@ -193,16 +193,16 @@ func (c *Client) GetStyleRule(ctx context.Context, id StyleRuleID, reqOpts ...Re
 // UpdateStyleRuleName renames a style rule list. It returns an
 // [*ArgumentError] without sending a request for an empty id or name.
 func (c *Client) UpdateStyleRuleName(ctx context.Context, id StyleRuleID, name string, opts *UpdateStyleRuleNameOptions, reqOpts ...RequestOption) (StyleRule, error) {
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return StyleRule{}, err
+	}
 	path, err := styleRulePath(id)
 	if err != nil {
 		return StyleRule{}, err
 	}
 	if name == "" {
 		return StyleRule{}, newArgumentError("name must not be empty")
-	}
-	rc, err := c.newRequestConfig(reqOpts)
-	if err != nil {
-		return StyleRule{}, err
 	}
 	var sr StyleRule
 	if err := c.sendJSON(ctx, rc, http.MethodPatch, path, nameBody{Name: name}, false, &sr); err != nil {
@@ -216,16 +216,16 @@ func (c *Client) UpdateStyleRuleName(ctx context.Context, id StyleRuleID, name s
 // [WithExtraBodyParameters] adds categories to it. It returns an
 // [*ArgumentError] without sending a request for an empty id.
 func (c *Client) UpdateStyleRuleConfiguredRules(ctx context.Context, id StyleRuleID, configuredRules ConfiguredRules, reqOpts ...RequestOption) (StyleRule, error) {
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return StyleRule{}, err
+	}
 	path, err := styleRulePath(id)
 	if err != nil {
 		return StyleRule{}, err
 	}
 	if configuredRules == nil {
 		configuredRules = ConfiguredRules{}
-	}
-	rc, err := c.newRequestConfig(reqOpts)
-	if err != nil {
-		return StyleRule{}, err
 	}
 	var sr StyleRule
 	if err := c.sendJSON(ctx, rc, http.MethodPut, path+"/configured_rules", configuredRules, false, &sr); err != nil {
@@ -237,11 +237,11 @@ func (c *Client) UpdateStyleRuleConfiguredRules(ctx context.Context, id StyleRul
 // DeleteStyleRule deletes a style rule list. It returns an [*ArgumentError]
 // without sending a request for an empty id.
 func (c *Client) DeleteStyleRule(ctx context.Context, id StyleRuleID, reqOpts ...RequestOption) error {
-	path, err := styleRulePath(id)
+	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return err
 	}
-	rc, err := c.newRequestConfig(reqOpts)
+	path, err := styleRulePath(id)
 	if err != nil {
 		return err
 	}
@@ -255,15 +255,15 @@ func (c *Client) DeleteStyleRule(ctx context.Context, id StyleRuleID, reqOpts ..
 // It returns an [*ArgumentError] without sending a request for an empty id, or
 // an empty label or prompt.
 func (c *Client) CreateStyleRuleCustomInstruction(ctx context.Context, id StyleRuleID, label, prompt, sourceLang string, opts *CreateStyleRuleCustomInstructionOptions, reqOpts ...RequestOption) (CustomInstruction, error) {
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return CustomInstruction{}, err
+	}
 	path, err := styleRulePath(id)
 	if err != nil {
 		return CustomInstruction{}, err
 	}
 	body, err := customInstructionBody(label, prompt, sourceLang)
-	if err != nil {
-		return CustomInstruction{}, err
-	}
-	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return CustomInstruction{}, err
 	}
@@ -278,11 +278,11 @@ func (c *Client) CreateStyleRuleCustomInstruction(ctx context.Context, id StyleR
 // list. It returns an [*ArgumentError] without sending a request for an empty
 // id.
 func (c *Client) GetStyleRuleCustomInstruction(ctx context.Context, id StyleRuleID, instructionID CustomInstructionID, reqOpts ...RequestOption) (CustomInstruction, error) {
-	path, err := customInstructionPath(id, instructionID)
+	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return CustomInstruction{}, err
 	}
-	rc, err := c.newRequestConfig(reqOpts)
+	path, err := customInstructionPath(id, instructionID)
 	if err != nil {
 		return CustomInstruction{}, err
 	}
@@ -299,15 +299,15 @@ func (c *Client) GetStyleRuleCustomInstruction(ctx context.Context, id StyleRule
 // It returns an [*ArgumentError] without sending a request for an empty id, or
 // an empty label or prompt.
 func (c *Client) UpdateStyleRuleCustomInstruction(ctx context.Context, id StyleRuleID, instructionID CustomInstructionID, label, prompt, sourceLang string, opts *UpdateStyleRuleCustomInstructionOptions, reqOpts ...RequestOption) (CustomInstruction, error) {
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return CustomInstruction{}, err
+	}
 	path, err := customInstructionPath(id, instructionID)
 	if err != nil {
 		return CustomInstruction{}, err
 	}
 	body, err := customInstructionBody(label, prompt, sourceLang)
-	if err != nil {
-		return CustomInstruction{}, err
-	}
-	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return CustomInstruction{}, err
 	}
@@ -322,11 +322,11 @@ func (c *Client) UpdateStyleRuleCustomInstruction(ctx context.Context, id StyleR
 // rule list. It returns an [*ArgumentError] without sending a request for an
 // empty id.
 func (c *Client) DeleteStyleRuleCustomInstruction(ctx context.Context, id StyleRuleID, instructionID CustomInstructionID, reqOpts ...RequestOption) error {
-	path, err := customInstructionPath(id, instructionID)
+	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return err
 	}
-	rc, err := c.newRequestConfig(reqOpts)
+	path, err := customInstructionPath(id, instructionID)
 	if err != nil {
 		return err
 	}

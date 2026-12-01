@@ -59,10 +59,10 @@ type TextResult struct {
 	BilledCharacters int64 `json:"billed_characters"`
 	// ModelTypeUsed is the model that served the request; empty when the
 	// request set no model type.
-	ModelTypeUsed ModelType `json:"model_type_used,omitempty"`
+	ModelTypeUsed ModelType `json:"model_type_used"`
 	// TagHandlingVersion is the tag-handling version used; empty when the
 	// request set no tag handling.
-	TagHandlingVersion TagHandlingVersion `json:"tag_handling_version,omitempty"`
+	TagHandlingVersion TagHandlingVersion `json:"tag_handling_version"`
 }
 
 type translateResponse struct {
@@ -149,7 +149,11 @@ type translateRequest struct {
 // five GlossaryIDs, or a TranslationMemoryThreshold without TranslationMemoryID
 // or outside 0..100.
 func (c *Client) TranslateText(ctx context.Context, text, targetLang string, opts *TranslateTextOptions, reqOpts ...RequestOption) (TextResult, error) {
-	results, err := c.TranslateTexts(ctx, []string{text}, targetLang, opts, reqOpts...)
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return TextResult{}, err
+	}
+	results, err := c.translate(ctx, rc, []string{text}, targetLang, opts)
 	if err != nil {
 		return TextResult{}, err
 	}
@@ -161,6 +165,14 @@ func (c *Client) TranslateText(ctx context.Context, text, targetLang string, opt
 // an [*ArgumentError] for an empty list and an [*Error] if the response holds
 // fewer or more results than texts.
 func (c *Client) TranslateTexts(ctx context.Context, texts []string, targetLang string, opts *TranslateTextOptions, reqOpts ...RequestOption) ([]TextResult, error) {
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return nil, err
+	}
+	return c.translate(ctx, rc, texts, targetLang, opts)
+}
+
+func (c *Client) translate(ctx context.Context, rc *requestConfig, texts []string, targetLang string, opts *TranslateTextOptions) ([]TextResult, error) {
 	if len(texts) == 0 {
 		return nil, newArgumentError("texts must not be empty")
 	}
@@ -178,10 +190,6 @@ func (c *Client) TranslateTexts(ctx context.Context, texts []string, targetLang 
 		if err := setTranslateOptions(&req, opts); err != nil {
 			return nil, err
 		}
-	}
-	rc, err := c.newRequestConfig(reqOpts)
-	if err != nil {
-		return nil, err
 	}
 	var resp translateResponse
 	if err := c.sendJSON(ctx, rc, http.MethodPost, "/v2/translate", req, false, &resp); err != nil {

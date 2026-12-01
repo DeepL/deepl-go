@@ -883,3 +883,32 @@ func TestDocumentTranslationErrorMessageOnce(t *testing.T) {
 		t.Errorf("message = %q, want each prefix once", msg)
 	}
 }
+
+func TestTranslateDocumentReturnsTheFailedStatus(t *testing.T) {
+	d := &documentServer{docBody: `{"document_id":"doc-1","status":"error","error_message":"bad file"}`}
+	out := filepath.Join(t.TempDir(), "out.txt")
+	st, err := clientFor(t, d.start(t)).TranslateDocument(context.Background(), writeInput(t, "Hello"), out, "", "DE", nil)
+	if err == nil || st.ErrorMessage == nil || *st.ErrorMessage != "bad file" {
+		t.Fatalf("status = %+v, err = %v, want the failed status with its error message", st, err)
+	}
+}
+
+func TestWrapperErrorsWithoutCauseDoNotPanic(t *testing.T) {
+	_ = (&deepl.DocumentTranslationError{}).Error()
+	_ = (&deepl.TranslationMemoryJobError{}).Error()
+}
+
+// TestTranslateDocumentChecksOptionsBeforeCreatingTheOutput: an invalid option
+// returns before the output file exists.
+func TestTranslateDocumentChecksOptionsBeforeCreatingTheOutput(t *testing.T) {
+	d := &documentServer{}
+	out := filepath.Join(t.TempDir(), "out.txt")
+	_, err := clientFor(t, d.start(t)).TranslateDocument(context.Background(), writeInput(t, "Hello"), out, "", "", nil)
+	var ae *deepl.ArgumentError
+	if !errors.As(err, &ae) {
+		t.Fatalf("got %v, want *ArgumentError", err)
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Error("the output file must not be created")
+	}
+}

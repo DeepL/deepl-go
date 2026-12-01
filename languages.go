@@ -188,7 +188,11 @@ func optionalTime(raw json.RawMessage) *time.Time {
 // ("EN", "PT-BR"), like [TextResult.DetectedSourceLang]. SupportsFormality is
 // nil on source languages.
 func (c *Client) GetSourceLanguages(ctx context.Context, reqOpts ...RequestOption) ([]Language, error) {
-	langs, err := c.getLanguages(ctx, reqOpts, url.Values{"resource": {string(LanguageResourceNameTranslateText)}})
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return nil, err
+	}
+	langs, err := c.getLanguages(ctx, rc, url.Values{"resource": {string(LanguageResourceNameTranslateText)}})
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +209,11 @@ func (c *Client) GetSourceLanguages(ctx context.Context, reqOpts ...RequestOptio
 // from GET /v3/languages?resource=translate_text, with SupportsFormality set
 // on each. Codes are upper case, as on [Client.GetSourceLanguages].
 func (c *Client) GetTargetLanguages(ctx context.Context, reqOpts ...RequestOption) ([]Language, error) {
-	langs, err := c.getLanguages(ctx, reqOpts, url.Values{"resource": {string(LanguageResourceNameTranslateText)}})
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return nil, err
+	}
+	langs, err := c.getLanguages(ctx, rc, url.Values{"resource": {string(LanguageResourceNameTranslateText)}})
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +232,11 @@ func (c *Client) GetTargetLanguages(ctx context.Context, reqOpts ...RequestOptio
 // as a source paired with every other language usable as a target. Codes are
 // kept as the API returns them (lower case, like glossary dictionaries).
 func (c *Client) GetGlossaryLanguages(ctx context.Context, reqOpts ...RequestOption) ([]LanguagePair, error) {
-	langs, err := c.getLanguages(ctx, reqOpts, url.Values{"resource": {string(LanguageResourceNameGlossary)}})
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return nil, err
+	}
+	langs, err := c.getLanguages(ctx, rc, url.Values{"resource": {string(LanguageResourceNameGlossary)}})
 	if err != nil {
 		return nil, err
 	}
@@ -246,13 +258,13 @@ func (c *Client) GetGlossaryLanguages(ctx context.Context, reqOpts ...RequestOpt
 // (GET /v3/languages/resources), with their features and whether each feature
 // needs support from the source and/or target language.
 func (c *Client) GetLanguageResources(ctx context.Context, reqOpts ...RequestOption) ([]LanguageResource, error) {
-	var wire []struct {
-		Name     LanguageResourceName `json:"name"`
-		Features []ResourceFeature    `json:"features"`
-	}
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return nil, err
+	}
+	var wire []struct {
+		Name     LanguageResourceName `json:"name"`
+		Features []ResourceFeature    `json:"features"`
 	}
 	if err := c.get(ctx, rc, "/v3/languages/resources", nil, &wire); err != nil {
 		return nil, err
@@ -280,6 +292,10 @@ type GetLanguagesForResourceOptions struct {
 // (GET /v3/languages), with codes as the API returns them. An empty resource
 // returns an [*ArgumentError] without sending a request.
 func (c *Client) GetLanguagesForResource(ctx context.Context, resource LanguageResourceName, opts *GetLanguagesForResourceOptions, reqOpts ...RequestOption) ([]LanguageSupport, error) {
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return nil, err
+	}
 	if resource == "" {
 		return nil, newArgumentError("resource must not be empty")
 	}
@@ -289,14 +305,10 @@ func (c *Client) GetLanguagesForResource(ctx context.Context, resource LanguageR
 			q.Add("include", string(inc))
 		}
 	}
-	return c.getLanguages(ctx, reqOpts, q)
+	return c.getLanguages(ctx, rc, q)
 }
 
-func (c *Client) getLanguages(ctx context.Context, reqOpts []RequestOption, q url.Values) ([]LanguageSupport, error) {
-	rc, err := c.newRequestConfig(reqOpts)
-	if err != nil {
-		return nil, err
-	}
+func (c *Client) getLanguages(ctx context.Context, rc *requestConfig, q url.Values) ([]LanguageSupport, error) {
 	var out []LanguageSupport
 	if err := c.get(ctx, rc, "/v3/languages", q, &out); err != nil {
 		return nil, err
