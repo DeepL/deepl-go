@@ -54,6 +54,8 @@ type DeveloperKey struct {
 	UsageLimits DeveloperKeyUsageLimits `json:"usage_limits"`
 }
 
+// UnmarshalJSON decodes the API's timestamps, which may carry no zone and are
+// then read as UTC.
 func (k *DeveloperKey) UnmarshalJSON(b []byte) error {
 	type plain DeveloperKey
 	w := struct {
@@ -139,6 +141,8 @@ type KeyUsage struct {
 	UsageDate time.Time `json:"usage_date"`
 }
 
+// UnmarshalJSON decodes the API's timestamps, which may carry no zone and are
+// then read as UTC.
 func (u *KeyUsage) UnmarshalJSON(b []byte) error {
 	type plain KeyUsage
 	w := struct {
@@ -169,6 +173,8 @@ type AdminUsageReport struct {
 	KeyAndDayUsages []KeyUsage `json:"key_and_day_usages"`
 }
 
+// UnmarshalJSON decodes the API's timestamps, which may carry no zone and are
+// then read as UTC.
 func (r *AdminUsageReport) UnmarshalJSON(b []byte) error {
 	type plain AdminUsageReport
 	w := struct {
@@ -202,6 +208,8 @@ type CustomTagUsage struct {
 	UsageDate time.Time `json:"usage_date"`
 }
 
+// UnmarshalJSON decodes the API's timestamps, which may carry no zone and are
+// then read as UTC.
 func (u *CustomTagUsage) UnmarshalJSON(b []byte) error {
 	type plain CustomTagUsage
 	w := struct {
@@ -228,6 +236,8 @@ type CustomTagUsageReport struct {
 	Usage    []CustomTagUsage `json:"usage"`
 }
 
+// UnmarshalJSON decodes the API's timestamps, which may carry no zone and are
+// then read as UTC.
 func (r *CustomTagUsageReport) UnmarshalJSON(b []byte) error {
 	type plain CustomTagUsageReport
 	w := struct {
@@ -259,6 +269,8 @@ type LanguagePairUsage struct {
 	Usage     AdminUsageBreakdown `json:"usage"`
 }
 
+// UnmarshalJSON decodes the API's timestamps, which may carry no zone and are
+// then read as UTC.
 func (u *LanguagePairUsage) UnmarshalJSON(b []byte) error {
 	type plain LanguagePairUsage
 	w := struct {
@@ -290,6 +302,8 @@ type LanguagePairUsageReport struct {
 	LanguagePairUsages []LanguagePairUsage `json:"language_pair_usages"`
 }
 
+// UnmarshalJSON decodes the API's timestamps, which may carry no zone and are
+// then read as UTC.
 func (r *LanguagePairUsageReport) UnmarshalJSON(b []byte) error {
 	type plain LanguagePairUsageReport
 	w := struct {
@@ -309,6 +323,7 @@ func (r *LanguagePairUsageReport) UnmarshalJSON(b []byte) error {
 // is not such a timestamp is an error.
 type adminTime struct{ t time.Time }
 
+// UnmarshalJSON reads one timestamp.
 func (a *adminTime) UnmarshalJSON(b []byte) error {
 	if string(b) == "null" {
 		return nil

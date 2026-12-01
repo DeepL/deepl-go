@@ -58,6 +58,7 @@ type Error struct {
 	storage bool
 }
 
+// Error returns the kind, the message and the HTTP status of the failure.
 func (e *Error) Error() string {
 	prefix := "deepl: error"
 	if k := e.kindOf(); k != nil {
@@ -112,6 +113,7 @@ type ArgumentError struct {
 	Message string
 }
 
+// Error returns the message of the invalid argument.
 func (e *ArgumentError) Error() string { return "deepl: invalid argument: " + e.Message }
 
 func newArgumentError(msg string) *ArgumentError { return &ArgumentError{Message: msg} }
@@ -128,6 +130,7 @@ type DocumentTranslationError struct {
 	Err error
 }
 
+// Error returns the document id and the cause.
 func (e *DocumentTranslationError) Error() string {
 	return "deepl: document " + e.Handle.ID + ": " + causeMessage(e.Err)
 }
@@ -153,6 +156,7 @@ type TranslationMemoryJobError struct {
 	Err error
 }
 
+// Error returns the job id and the cause.
 func (e *TranslationMemoryJobError) Error() string {
 	return "deepl: translation memory job " + string(e.JobID) + ": " + causeMessage(e.Err)
 }

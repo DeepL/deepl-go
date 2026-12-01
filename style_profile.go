@@ -9,7 +9,7 @@ import (
 )
 
 // StyleProfile bundles glossaries, style rule lists and translation memories
-// under one id, usable as [TranslateTextOptions.StyleProfile].
+// under one id, usable as [TranslateTextOptions.StyleProfileID].
 type StyleProfile struct {
 	ID   StyleProfileID `json:"style_profile_id"`
 	Name string         `json:"name"`

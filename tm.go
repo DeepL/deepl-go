@@ -168,7 +168,7 @@ type TranslationMemoryJobResult struct {
 	// ErrorMessage is the reason of a failed job.
 	ErrorMessage string
 	// TranslationMemoryID is the translation memory a completed import
-	// created.
+	// created; empty for an export job.
 	TranslationMemoryID TranslationMemoryID
 	// SkippedSegmentCount is the number of segments an import skipped.
 	SkippedSegmentCount int64
@@ -189,7 +189,9 @@ type TranslationMemoryJob struct {
 	Results      []TranslationMemoryJobResult
 	CreationTime time.Time
 	UpdatedTime  time.Time
-	// TranslationMemoryID is the exported translation memory.
+	// TranslationMemoryID is the exported translation memory; set on export
+	// jobs only. An import job reports the translation memory it created in
+	// Results[0].TranslationMemoryID.
 	TranslationMemoryID TranslationMemoryID
 	// DisplayName is the name an import gives the new translation memory.
 	DisplayName string
@@ -242,6 +244,7 @@ type translationMemoryJobWire struct {
 	} `json:"results"`
 }
 
+// UnmarshalJSON decodes the API's nested job object into the flattened fields.
 func (j *TranslationMemoryJob) UnmarshalJSON(b []byte) error {
 	var w translationMemoryJobWire
 	if err := json.Unmarshal(b, &w); err != nil {

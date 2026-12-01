@@ -197,12 +197,12 @@ func WithMaxRetries(n int) Option {
 	}
 }
 
-// WithTimeout sets the timeout of each attempt (default 10 s), for a client or
-// for one call. While retries are left, the effective timeout is the larger of
-// this value and the time until the next retry would start. For a streamed
-// download it covers the time until the response headers arrive, not the body
-// copy. An attempt that times out matches [ErrConnection] and
-// [context.DeadlineExceeded], never [context.Canceled].
+// WithTimeout sets the timeout of each attempt of a request (default 10 s), for
+// a client or for one call. When a retry follows, the attempt may wait until the
+// retry's backoff period ends, so the timeout is never shorter than that wait.
+// For a streamed download the timeout covers the time until the response
+// headers arrive, not the body copy. An attempt that times out matches
+// [ErrConnection] and [context.DeadlineExceeded], never [context.Canceled].
 func WithTimeout(d time.Duration) Option {
 	return bothOption{
 		client: func(c *clientConfig) error {

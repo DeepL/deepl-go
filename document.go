@@ -64,8 +64,9 @@ type DocumentStatus struct {
 	ErrorMessage string `json:"error_message"`
 }
 
-// OK reports whether the translation has not failed (Status is not error); it
-// is also true while queued or translating.
+// OK reports whether the translation has not failed: it is true for every state
+// except error, including queued and translating. Use [DocumentStatus.Done] to
+// test for a finished translation.
 func (s DocumentStatus) OK() bool { return s.Status != DocumentStatusCodeError }
 
 // Done reports whether the translation succeeded (Status is done).
@@ -212,7 +213,7 @@ func (c *Client) translateDocument(ctx context.Context, rc *requestConfig, r io.
 // extension. See [TranslateDocumentOptions]; opts may be nil.
 //
 // It returns an [*ArgumentError] without sending a request for a nil r, an
-// empty filename or targetLang, Glossary together with GlossaryIDs, more than
+// empty filename or targetLang, GlossaryID together with GlossaryIDs, more than
 // five GlossaryIDs, a glossary without SourceLang, or a TranslationMemoryThreshold
 // without TranslationMemoryID or outside 0..100. The document is buffered in
 // memory so the request can be retried, and one larger than 100 MB, the largest

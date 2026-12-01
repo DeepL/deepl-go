@@ -18,9 +18,10 @@
 //
 // Optional arguments are fields of a per-method options struct, passed as a
 // trailing pointer (nil for none). Unset fields are not sent: empty strings, nil
-// slices and nil pointers; set pointer fields with [Ptr]. Every method also takes
-// trailing [RequestOption] values, such as [WithHeaders] and
-// [WithExtraBodyParameters], which is added to the request body last.
+// slices and nil pointers; set pointer fields with [Ptr]. Every network method
+// also takes trailing [RequestOption] values for one call: [WithHeaders],
+// [WithTimeout] and [WithMaxRetries] override the client's settings, and
+// [WithExtraBodyParameters] adds fields to the request body.
 // Methods that accept one text or a list come in pairs: [Client.TranslateText]
 // and [Client.TranslateTexts], [Client.RephraseText] and [Client.RephraseTexts],
 // [Client.CorrectText] and [Client.CorrectTexts]. A resource argument is its
@@ -33,11 +34,15 @@
 // API and connection failures are an [*Error] carrying the API's message, the
 // HTTP status and whether a retry could succeed. Match its kind with [errors.Is]
 // against [ErrAuthorization], [ErrNotFound], [ErrTooManyRequests],
-// [ErrQuotaExceeded], [ErrConnection] and [ErrDocumentNotReady]. Invalid
+// [ErrQuotaExceeded], [ErrConnection], [ErrDocumentNotReady],
+// [ErrDocumentTranslationFailed] and [ErrTranslationMemoryJobFailed]. Invalid
 // arguments are an [*ArgumentError], returned before any request. A cancelled
-// or expired ctx is returned as ctx.Err(). [Client.TranslateDocument]
-// wraps every failure after the upload in a [*DocumentTranslationError] that
-// keeps the document handle.
+// or expired ctx is returned as ctx.Err(). The methods that upload a document or
+// create a translation memory job and then wait ([Client.TranslateDocument],
+// [Client.ImportTranslationMemory], [Client.ExportTranslationMemory] and their
+// File variants) wrap every failure after that point in a
+// [*DocumentTranslationError] or a [*TranslationMemoryJobError], which keep the
+// document handle or the job id so the caller can resume.
 //
 // # Retries and timeouts
 //
