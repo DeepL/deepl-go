@@ -74,7 +74,7 @@ func (s DocumentStatus) Done() bool { return s.Status == DocumentStatusCodeDone 
 
 const (
 	// maxUploadBytes is the largest document size the API documents for any
-	// format and plan (100 MB). It only guards memory, because uploads are
+	// format and plan (100 MB, capped here at 100 MiB). It only guards memory, as uploads are
 	// buffered for retries; the API enforces the limit of the format and plan.
 	maxUploadBytes = 100 * 1024 * 1024
 	// pollInterval is the wait between two status requests of a waiting helper.
@@ -216,7 +216,7 @@ func (c *Client) translateDocument(ctx context.Context, rc *requestConfig, r io.
 // empty filename or targetLang, GlossaryID together with GlossaryIDs, more than
 // five GlossaryIDs, a glossary without SourceLang, or a TranslationMemoryThreshold
 // without TranslationMemoryID or outside 0..100. The document is buffered in
-// memory so the request can be retried, and one larger than 100 MB, the largest
+// memory so the request can be retried, and one larger than 100 MiB, the largest
 // size the API accepts for any format, is an [*ArgumentError] too.
 //
 // DeepL bills on acceptance, so the upload is retried only on 429 and on
