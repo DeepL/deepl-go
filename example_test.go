@@ -147,12 +147,12 @@ func ExampleClient_TranslateDocument() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer in.Close()
+	defer func() { _ = in.Close() }()
 	out, err := os.Create("output.docx")
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer out.Close()
+	defer func() { _ = out.Close() }()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
