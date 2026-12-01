@@ -53,7 +53,7 @@ func TestLiveAdminDeveloperKey(t *testing.T) {
 			t.Errorf("cleanup: %v", err)
 		}
 	})
-	if key.ID == "" || key.IsDeactivated || key.Label == nil || *key.Label != runID+"-devkey" {
+	if key.ID == "" || key.IsDeactivated || key.Label != runID+"-devkey" {
 		t.Fatalf("create: got %+v", key)
 	}
 
@@ -76,14 +76,14 @@ func TestLiveAdminDeveloperKey(t *testing.T) {
 	}
 
 	renamed, err := a.RenameDeveloperKey(ctx, key.ID, runID+"-devkey-renamed", nil)
-	if err != nil || renamed.Label == nil || *renamed.Label != runID+"-devkey-renamed" {
+	if err != nil || renamed.Label != runID+"-devkey-renamed" {
 		t.Fatalf("rename: %+v, %v", renamed, err)
 	}
 
 	limited, err := a.SetDeveloperKeyUsageLimits(ctx, deepl.DeveloperKeyID(key.ID), deepl.DeveloperKeyUsageLimitsUpdate{
 		Characters: deepl.UsageLimit(5000), SpeechToTextMilliseconds: deepl.NoUsageLimit(),
 	}, nil)
-	if err != nil || limited.UsageLimits == nil || limited.UsageLimits.Characters == nil ||
+	if err != nil || limited.UsageLimits.Characters == nil ||
 		*limited.UsageLimits.Characters != 5000 || limited.UsageLimits.SpeechToTextMilliseconds != nil {
 		t.Fatalf("set limits: %+v, %v", limited, err)
 	}
@@ -102,7 +102,7 @@ func TestLiveAdminUsageAnalytics(t *testing.T) {
 	if err != nil {
 		t.Fatalf("usage analytics: %v", err)
 	}
-	if report.TotalUsage == nil || report.StartDate == nil || report.EndDate == nil || report.GroupBy == nil {
+	if report.StartDate.IsZero() || report.EndDate.IsZero() || report.GroupBy == "" {
 		t.Fatalf("got %+v", report)
 	}
 }
@@ -114,7 +114,7 @@ func TestLiveAdminCustomTagUsageAnalytics(t *testing.T) {
 	if err != nil {
 		t.Fatalf("custom tag analytics: %v", err)
 	}
-	if report.StartDate == nil || report.EndDate == nil || report.AggregateBy == nil || *report.AggregateBy != deepl.UsageAggregateByDay {
+	if report.StartDate.IsZero() || report.EndDate.IsZero() || report.AggregateBy != deepl.UsageAggregateByDay {
 		t.Fatalf("got %+v", report)
 	}
 }
@@ -126,7 +126,7 @@ func TestLiveAdminLanguagePairUsageAnalytics(t *testing.T) {
 	if err != nil {
 		t.Fatalf("language pair analytics: %v", err)
 	}
-	if report.StartDate == nil || report.EndDate == nil {
+	if report.StartDate.IsZero() || report.EndDate.IsZero() {
 		t.Fatalf("got %+v", report)
 	}
 }

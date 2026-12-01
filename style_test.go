@@ -142,7 +142,7 @@ func TestUpdateStyleRuleConfiguredRules(t *testing.T) {
 	rules := deepl.ConfiguredRules{"punctuation": {"quotation_mark": "use_guillemets"}, "dates_and_times": {"calendar_era": "use_bc_and_ad"}}
 	t.Run("map is the body", func(t *testing.T) {
 		s := newStub(t, ok(styleJSON))
-		sr, err := s.client().UpdateStyleRuleConfiguredRules(context.Background(), deepl.StyleRuleID(styleID), rules)
+		sr, err := s.client().UpdateStyleRuleConfiguredRules(context.Background(), deepl.StyleRuleID(styleID), rules, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -152,7 +152,7 @@ func TestUpdateStyleRuleConfiguredRules(t *testing.T) {
 	})
 	t.Run("extra parameters are further keys", func(t *testing.T) {
 		s := newStub(t, ok(styleJSON))
-		_, err := s.client().UpdateStyleRuleConfiguredRules(context.Background(), deepl.StyleRuleID(styleID), nil,
+		_, err := s.client().UpdateStyleRuleConfiguredRules(context.Background(), deepl.StyleRuleID(styleID), nil, nil,
 			deepl.WithExtraBodyParameters(map[string]any{"beta": map[string]any{"a": "b"}}))
 		if err != nil {
 			t.Fatal(err)
@@ -242,7 +242,7 @@ func TestStyleRuleArgumentErrors(t *testing.T) {
 	}
 	rules := func(r deepl.StyleRuleID) call {
 		return func(c *deepl.Client) error {
-			_, err := c.UpdateStyleRuleConfiguredRules(ctx, r, deepl.ConfiguredRules{})
+			_, err := c.UpdateStyleRuleConfiguredRules(ctx, r, deepl.ConfiguredRules{}, nil)
 			return err
 		}
 	}

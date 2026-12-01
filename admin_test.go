@@ -22,10 +22,10 @@ const (
 
 var wantDeveloperKey = deepl.DeveloperKey{
 	ID:            adminKeyID,
-	Label:         deepl.Ptr("developer key prod"),
-	CreationTime:  deepl.Ptr(time.Date(2025, 7, 8, 8, 15, 29, 362_000_000, time.UTC)),
+	Label:         "developer key prod",
+	CreationTime:  time.Date(2025, 7, 8, 8, 15, 29, 362_000_000, time.UTC),
 	IsDeactivated: false,
-	UsageLimits: &deepl.DeveloperKeyUsageLimits{
+	UsageLimits: deepl.DeveloperKeyUsageLimits{
 		Characters: deepl.Ptr(int64(5000)), SpeechToSpeechMilliseconds: deepl.Ptr(int64(60000)),
 	},
 }
@@ -41,9 +41,8 @@ func adminFor(t *testing.T, s *stub) *deepl.AdminClient {
 	return a
 }
 
-func utcDay(y int, m time.Month, d int) *time.Time {
-	t := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
-	return &t
+func utcDay(y int, m time.Month, d int) time.Time {
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
 
 func TestNewAdminClientArgumentErrors(t *testing.T) {
@@ -164,8 +163,8 @@ func TestDeveloperKeyTimesWithoutZoneAreUTC(t *testing.T) {
 	}
 	assertEqual(t, keys, []deepl.DeveloperKey{{
 		ID:              "k",
-		CreationTime:    deepl.Ptr(time.Date(2025, 7, 8, 8, 15, 29, 0, time.UTC)),
-		DeactivatedTime: deepl.Ptr(time.Date(2025, 7, 9, 10, 0, 0, 500_000_000, time.UTC)),
+		CreationTime:    time.Date(2025, 7, 8, 8, 15, 29, 0, time.UTC),
+		DeactivatedTime: time.Date(2025, 7, 9, 10, 0, 0, 500_000_000, time.UTC),
 		IsDeactivated:   true,
 	}})
 }
@@ -257,7 +256,7 @@ const usageBreakdownJSON = `{"total_characters":9619,"text_translation_character
 
 var wantUsageBreakdown = deepl.AdminUsageBreakdown{
 	TotalCharacters: 9619, TextTranslationCharacters: 4892, DocumentTranslationCharacters: 1,
-	TextImprovementCharacters: 4727, SpeechToTextMinutes: 107.46, SpeechToSpeechMinutes: deepl.Ptr(3.5),
+	TextImprovementCharacters: 4727, SpeechToTextMinutes: 107.46, SpeechToSpeechMinutes: 3.5,
 }
 
 // The dates go out as the UTC day of the moment: local midnight in UTC+2 is
@@ -280,15 +279,14 @@ func TestGetUsageAnalytics(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertRequest(t, s.only(), "GET", "/v2/admin/analytics", "start_date=2025-09-29&end_date=2025-10-01&group_by=key_and_day", "")
-	groupBy := deepl.AdminUsageGroupByKeyAndDay
 	assertEqual(t, report, deepl.AdminUsageReport{
-		TotalUsage: &wantUsageBreakdown,
+		TotalUsage: wantUsageBreakdown,
 		StartDate:  utcDay(2025, 9, 29),
 		EndDate:    utcDay(2025, 10, 1),
-		GroupBy:    &groupBy,
+		GroupBy:    deepl.AdminUsageGroupByKeyAndDay,
 		KeyUsages:  []deepl.KeyUsage{},
 		KeyAndDayUsages: []deepl.KeyUsage{
-			{APIKey: "dc88****3a2c", APIKeyLabel: deepl.Ptr("Staging API Key"), UsageDate: utcDay(2025, 9, 29), Usage: wantUsageBreakdown},
+			{APIKey: "dc88****3a2c", APIKeyLabel: "Staging API Key", UsageDate: utcDay(2025, 9, 29), Usage: wantUsageBreakdown},
 			{APIKey: "ab12****cd34", Usage: deepl.AdminUsageBreakdown{TotalCharacters: 1, TextTranslationCharacters: 1}},
 		},
 	})
@@ -315,15 +313,14 @@ func TestGetCustomTagUsageAnalytics(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertRequest(t, s.only(), "GET", "/v2/admin/analytics/custom-tags", "start_date=2025-09-29&end_date=2025-10-01&aggregate_by=day&page=1", "")
-	day := deepl.UsageAggregateByDay
 	assertEqual(t, report, deepl.CustomTagUsageReport{
-		AggregateBy: &day,
+		AggregateBy: deepl.UsageAggregateByDay,
 		StartDate:   utcDay(2026, 5, 3),
 		EndDate:     utcDay(2026, 5, 15),
 		NextPage:    deepl.Ptr(2),
 		Usage: []deepl.CustomTagUsage{
 			{CustomTag: "tag-1", UsageDate: utcDay(2026, 5, 4), Breakdown: deepl.CustomTagUsageBreakdown{
-				TotalCharacters: 380, TextTranslationCharacters: 380, SpeechToTextMinutes: 12.5, SpeechToSpeechMinutes: deepl.Ptr(4.2),
+				TotalCharacters: 380, TextTranslationCharacters: 380, SpeechToTextMinutes: 12.5, SpeechToSpeechMinutes: 4.2,
 			}},
 			{CustomTag: "tag-2", Breakdown: deepl.CustomTagUsageBreakdown{TotalCharacters: 5, TextTranslationCharacters: 5}},
 		},
@@ -352,15 +349,14 @@ func TestGetLanguagePairUsageAnalytics(t *testing.T) {
 	}
 	assertRequest(t, s.only(), "GET", "/v2/admin/analytics/language-pairs",
 		"start_date=2025-09-29&end_date=2025-10-01&group_by=key&aggregate_by=day&page=2", "")
-	day := deepl.UsageAggregateByDay
 	assertEqual(t, report, deepl.LanguagePairUsageReport{
 		GroupBy:     []deepl.LanguagePairUsageGroupBy{deepl.LanguagePairUsageGroupByKey},
-		AggregateBy: &day,
+		AggregateBy: deepl.UsageAggregateByDay,
 		StartDate:   utcDay(2026, 10, 1),
 		EndDate:     utcDay(2026, 10, 14),
 		NextPage:    deepl.Ptr(3),
 		LanguagePairUsages: []deepl.LanguagePairUsage{
-			{SourceLang: "en", TargetLang: "ja", APIKey: deepl.Ptr("-"), APIKeyLabel: deepl.Ptr("unknown"),
+			{SourceLang: "en", TargetLang: "ja", APIKey: "-", APIKeyLabel: "unknown",
 				UsageDate: utcDay(2026, 10, 2), Usage: wantUsageBreakdown},
 			{SourceLang: "de", TargetLang: "fr", Usage: deepl.AdminUsageBreakdown{TotalCharacters: 2, TextTranslationCharacters: 2}},
 		},

@@ -603,7 +603,7 @@ func TestTranslationMemoryFileHelpersWrapCallerCancellationWithJobID(t *testing.
 			return err
 		},
 		"export": func(ctx context.Context, c *deepl.Client) error {
-			_, err := c.ExportTranslationMemoryFile(ctx, tmID, filepath.Join(t.TempDir(), "out.tmx"))
+			_, err := c.ExportTranslationMemoryFile(ctx, tmID, filepath.Join(t.TempDir(), "out.tmx"), nil)
 			return err
 		},
 	}
@@ -628,7 +628,7 @@ func TestExportTranslationMemoryFile(t *testing.T) {
 	c := clientFor(t, s.start(t), deepl.WithHeaders(map[string]string{"X-Trace": "1"}))
 	sleeps := c.FakeClockForTest()
 	out := filepath.Join(t.TempDir(), "export.tmx")
-	job, err := c.ExportTranslationMemoryFile(context.Background(), tmID, out)
+	job, err := c.ExportTranslationMemoryFile(context.Background(), tmID, out, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -658,7 +658,7 @@ func TestExportTranslationMemoryWriter(t *testing.T) {
 	s := &tmServer{jobs: []string{exportDone}}
 	c := clientFor(t, s.start(t))
 	var buf bytes.Buffer
-	job, err := c.ExportTranslationMemory(context.Background(), tmID, &buf)
+	job, err := c.ExportTranslationMemory(context.Background(), tmID, &buf, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -668,7 +668,7 @@ func TestExportTranslationMemoryWriter(t *testing.T) {
 
 	s = &tmServer{downloadStatus: 403, jobs: []string{exportDone}}
 	c = clientFor(t, s.start(t), deepl.WithMaxRetries(0))
-	_, err = c.ExportTranslationMemory(context.Background(), tmID, io.Discard)
+	_, err = c.ExportTranslationMemory(context.Background(), tmID, io.Discard, nil)
 	var je *deepl.TranslationMemoryJobError
 	if !errors.As(err, &je) || je.JobID != tmJobID || je.Job == nil {
 		t.Fatalf("got %#v, want *TranslationMemoryJobError with the job", err)
@@ -691,7 +691,7 @@ func TestExportTranslationMemoryFileOutputPath(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := &tmServer{jobs: []string{exportDone}}
 			c := clientFor(t, s.start(t))
-			_, err := c.ExportTranslationMemoryFile(context.Background(), tmID, tc.path)
+			_, err := c.ExportTranslationMemoryFile(context.Background(), tmID, tc.path, nil)
 			var je *deepl.TranslationMemoryJobError
 			if errors.As(err, &je) || !errors.Is(err, tc.want) {
 				t.Fatalf("got %#v, want the unwrapped path error %v", err, tc.want)
@@ -726,7 +726,7 @@ func TestExportTranslationMemoryFileWrapsFailuresAfterJobCreation(t *testing.T) 
 			c := clientFor(t, tc.server.start(t), deepl.WithMaxRetries(0))
 			c.FakeClockForTest()
 			out := filepath.Join(t.TempDir(), "export.tmx")
-			_, err := c.ExportTranslationMemoryFile(context.Background(), tmID, out)
+			_, err := c.ExportTranslationMemoryFile(context.Background(), tmID, out, nil)
 			var je *deepl.TranslationMemoryJobError
 			if !errors.As(err, &je) {
 				t.Fatalf("got %#v, want *TranslationMemoryJobError", err)
@@ -747,7 +747,7 @@ func TestExportTranslationMemoryFileWrapsFailuresAfterJobCreation(t *testing.T) 
 func TestExportTranslationMemoryFileErrorsBeforeJobCreationAreNotWrapped(t *testing.T) {
 	s := &tmServer{createStatus: 404, jobs: []string{exportDone}}
 	c := clientFor(t, s.start(t), deepl.WithMaxRetries(0))
-	_, err := c.ExportTranslationMemoryFile(context.Background(), tmID, filepath.Join(t.TempDir(), "out.tmx"))
+	_, err := c.ExportTranslationMemoryFile(context.Background(), tmID, filepath.Join(t.TempDir(), "out.tmx"), nil)
 	var je *deepl.TranslationMemoryJobError
 	if errors.As(err, &je) || !errors.Is(err, deepl.ErrNotFound) {
 		t.Fatalf("got %#v, want the unwrapped not found error", err)

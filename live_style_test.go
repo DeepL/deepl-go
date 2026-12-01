@@ -14,7 +14,7 @@ func TestLiveStyleProfile(t *testing.T) {
 	c := liveClient(t)
 	ctx := context.Background()
 	name := runID + "-profile"
-	sp, err := c.CreateStyleProfile(ctx, name, &deepl.CreateStyleProfileOptions{Description: deepl.Ptr("SDK test")})
+	sp, err := c.CreateStyleProfile(ctx, name, &deepl.CreateStyleProfileOptions{Description: "SDK test"})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}

@@ -69,10 +69,20 @@ type LanguageResource struct {
 	Features map[string]ResourceFeature
 }
 
+// LanguageStatus is the availability status of a language or of one of its
+// features. Open enum: unknown values are kept.
+type LanguageStatus string
+
+const (
+	LanguageStatusStable      LanguageStatus = "stable"
+	LanguageStatusBeta        LanguageStatus = "beta"
+	LanguageStatusEarlyAccess LanguageStatus = "early_access"
+)
+
 // LanguageFeature is the support of one feature for a [LanguageSupport].
 type LanguageFeature struct {
-	// Status is the support status of the feature, e.g. "stable" or "beta".
-	Status string `json:"status"`
+	// Status is the availability status of the feature for the language.
+	Status LanguageStatus `json:"status"`
 }
 
 // LanguageSupport is a language supported by a resource, as returned by
@@ -82,8 +92,8 @@ type LanguageSupport struct {
 	Code string `json:"lang"`
 	// Name is the English name of the language.
 	Name string `json:"name"`
-	// Status is the support status of the language, e.g. "stable" or "beta".
-	Status string `json:"status"`
+	// Status is the availability status of the language.
+	Status LanguageStatus `json:"status"`
 	// UsableAsSource reports whether the language can be a source language.
 	UsableAsSource bool `json:"usable_as_source"`
 	// UsableAsTarget reports whether the language can be a target language.

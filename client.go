@@ -48,8 +48,8 @@ func IsFreeAccountAuthKey(authKey string) bool {
 // [IsFreeAccountAuthKey]) selects https://api-free.deepl.com and any other key
 // https://api.deepl.com. It returns an [*ArgumentError] for an empty auth key,
 // an invalid server or proxy URL, or an invalid option value.
-func New(rawAuthKey string, opts ...ClientOption) (*Client, error) {
-	return newClient(rawAuthKey, "auth key", func(key string) string {
+func New(authKey string, opts ...ClientOption) (*Client, error) {
+	return newClient(authKey, "auth key", func(key string) string {
 		if IsFreeAccountAuthKey(key) {
 			return freeServerURL
 		}

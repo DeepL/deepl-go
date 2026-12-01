@@ -292,7 +292,7 @@ func TestExtraBodyParametersNeedARequestBody(t *testing.T) {
 			return c.UploadTranslationMemoryImport(ctx, deepl.TranslationMemoryImport{UploadURL: "http://example.invalid/x"}, strings.NewReader("x"), nil, extra)
 		},
 		"export": func(c *deepl.Client) error {
-			_, err := c.ExportTranslationMemoryFile(ctx, "a", filepath.Join(os.TempDir(), "never-created.tmx"), extra)
+			_, err := c.ExportTranslationMemoryFile(ctx, "a", filepath.Join(os.TempDir(), "never-created.tmx"), nil, extra)
 			return err
 		},
 	}

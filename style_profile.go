@@ -49,14 +49,13 @@ type ListStyleProfilesOptions struct {
 }
 
 // CreateStyleProfileOptions are the optional parameters of
-// [Client.CreateStyleProfile]. nil fields are not sent; an empty string or an
-// empty non-nil slice is sent as given. List elements are sent as given (a nil
-// element as ""); the API validates them.
+// [Client.CreateStyleProfile]. Empty strings and nil pointers are not sent; an
+// empty non-nil slice is sent as given.
 type CreateStyleProfileOptions struct {
 	// Description is a free-text description.
-	Description *string
+	Description string
 	// Industry is the industry the style profile is written for.
-	Industry *string
+	Industry string
 	// GlossaryIDs are the glossaries to link, highest priority first.
 	GlossaryIDs []GlossaryID
 	// StyleRuleIDs are the style rule lists to link.
@@ -107,6 +106,14 @@ func idsPtr[T any](ids []T) *[]T {
 		return nil
 	}
 	return &ids
+}
+
+// optionalString maps "" to nil, so it is not sent.
+func optionalString(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 func newStyleProfileRequest(name string, description, industry *string, glossaries []GlossaryID,
@@ -168,7 +175,7 @@ func (c *Client) CreateStyleProfile(ctx context.Context, name string, opts *Crea
 	if opts != nil {
 		o = *opts
 	}
-	body := newStyleProfileRequest("", o.Description, o.Industry, o.GlossaryIDs, o.StyleRuleIDs,
+	body := newStyleProfileRequest("", optionalString(o.Description), optionalString(o.Industry), o.GlossaryIDs, o.StyleRuleIDs,
 		o.TranslationMemoryIDs, o.GlossaryPriorityOrderEnabled)
 	// name is always sent, also when empty; the API rejects an empty one.
 	req := struct {

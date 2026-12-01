@@ -83,8 +83,8 @@ func TestCreateStyleProfile(t *testing.T) {
 	}{
 		{"name only", nil, profileBareJSON, `{"name":"Legal, German"}`, wantProfileBare},
 		{"all options", &deepl.CreateStyleProfileOptions{
-			Description:                  deepl.Ptr("Contract wording."),
-			Industry:                     deepl.Ptr("Legal"),
+			Description:                  "Contract wording.",
+			Industry:                     "Legal",
 			GlossaryIDs:                  []deepl.GlossaryID{"g1", "g2"},
 			StyleRuleIDs:                 []deepl.StyleRuleID{"s1"},
 			TranslationMemoryIDs:         []deepl.TranslationMemoryID{"tm1"},
@@ -92,13 +92,13 @@ func TestCreateStyleProfile(t *testing.T) {
 		}, profileJSON,
 			`{"name":"Legal, German","description":"Contract wording.","industry":"Legal","glossary_ids":["g1","g2"],` +
 				`"style_rule_ids":["s1"],"translation_memory_ids":["tm1"],"glossary_priority_order_enabled":true}`, wantProfile},
-		{"empty values are sent", &deepl.CreateStyleProfileOptions{
-			Description:                  deepl.Ptr(""),
+		{"empty strings are not sent", &deepl.CreateStyleProfileOptions{
+			Description:                  "",
 			GlossaryIDs:                  []deepl.GlossaryID{},
 			StyleRuleIDs:                 []deepl.StyleRuleID{""},
 			GlossaryPriorityOrderEnabled: deepl.Ptr(false),
 		}, profileBareJSON,
-			`{"name":"Legal, German","description":"","glossary_ids":[],"style_rule_ids":[""],"glossary_priority_order_enabled":false}`, wantProfileBare},
+			`{"name":"Legal, German","glossary_ids":[],"style_rule_ids":[""],"glossary_priority_order_enabled":false}`, wantProfileBare},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

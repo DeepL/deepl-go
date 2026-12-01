@@ -40,16 +40,18 @@ type DeveloperKeyUsageLimits struct {
 // DeveloperKey is a developer (API) key of the organization.
 type DeveloperKey struct {
 	ID DeveloperKeyID `json:"key_id"`
-	// Label is nil when absent.
-	Label *string `json:"label"`
-	// CreationTime is nil when absent. A time without a zone is read as UTC.
-	CreationTime *time.Time `json:"creation_time"`
-	// DeactivatedTime is nil when absent or null (the key is active). A time
-	// without a zone is read as UTC.
-	DeactivatedTime *time.Time `json:"deactivated_time"`
-	IsDeactivated   bool       `json:"is_deactivated"`
-	// UsageLimits is nil when absent.
-	UsageLimits *DeveloperKeyUsageLimits `json:"usage_limits"`
+	// Label is "" when absent.
+	Label string `json:"label"`
+	// CreationTime is the zero time when absent. A time without a zone is read
+	// as UTC.
+	CreationTime time.Time `json:"creation_time"`
+	// DeactivatedTime is the zero time while the key is active. A time without
+	// a zone is read as UTC.
+	DeactivatedTime time.Time `json:"deactivated_time"`
+	IsDeactivated   bool      `json:"is_deactivated"`
+	// UsageLimits are the key's limits; every limit is nil (unlimited) when
+	// absent.
+	UsageLimits DeveloperKeyUsageLimits `json:"usage_limits"`
 }
 
 func (k *DeveloperKey) UnmarshalJSON(b []byte) error {
@@ -121,19 +123,20 @@ type AdminUsageBreakdown struct {
 	DocumentTranslationCharacters int64   `json:"document_translation_characters"`
 	TextImprovementCharacters     int64   `json:"text_improvement_characters"`
 	SpeechToTextMinutes           float64 `json:"speech_to_text_minutes"`
-	// SpeechToSpeechMinutes is nil when absent.
-	SpeechToSpeechMinutes *float64 `json:"speech_to_speech_minutes"`
+	// SpeechToSpeechMinutes is 0 when absent.
+	SpeechToSpeechMinutes float64 `json:"speech_to_speech_minutes"`
 }
 
 // KeyUsage is the usage of one developer key in an [AdminUsageReport].
 type KeyUsage struct {
 	// APIKey is the masked key.
 	APIKey string `json:"api_key"`
-	// APIKeyLabel is nil when absent.
-	APIKeyLabel *string             `json:"api_key_label"`
+	// APIKeyLabel is "" when absent.
+	APIKeyLabel string              `json:"api_key_label"`
 	Usage       AdminUsageBreakdown `json:"usage"`
-	// UsageDate is UTC midnight of the day; set only when grouped by key and day.
-	UsageDate *time.Time `json:"usage_date"`
+	// UsageDate is UTC midnight of the day; the zero time unless grouped by
+	// key and day.
+	UsageDate time.Time `json:"usage_date"`
 }
 
 func (u *KeyUsage) UnmarshalJSON(b []byte) error {
@@ -151,15 +154,15 @@ func (u *KeyUsage) UnmarshalJSON(b []byte) error {
 
 // AdminUsageReport is the result of [AdminClient.GetUsageAnalytics].
 type AdminUsageReport struct {
-	// TotalUsage is nil when absent.
-	TotalUsage *AdminUsageBreakdown `json:"total_usage"`
-	// StartDate and EndDate are UTC midnight of the first and last day; nil
-	// when absent.
-	StartDate *time.Time `json:"start_date"`
-	EndDate   *time.Time `json:"end_date"`
-	// GroupBy is the grouping the API applied, as it reports it; nil when
+	// TotalUsage is the usage of the whole organization; zero when absent.
+	TotalUsage AdminUsageBreakdown `json:"total_usage"`
+	// StartDate and EndDate are UTC midnight of the first and last day; the
+	// zero time when absent.
+	StartDate time.Time `json:"start_date"`
+	EndDate   time.Time `json:"end_date"`
+	// GroupBy is the grouping the API applied, as it reports it; "" when
 	// absent.
-	GroupBy *AdminUsageGroupBy `json:"group_by"`
+	GroupBy AdminUsageGroupBy `json:"group_by"`
 	// KeyUsages is set when grouped by key.
 	KeyUsages []KeyUsage `json:"key_usages"`
 	// KeyAndDayUsages is set when grouped by key and day.
@@ -186,16 +189,17 @@ type CustomTagUsageBreakdown struct {
 	TextTranslationCharacters int64   `json:"text_translation_characters"`
 	TextImprovementCharacters int64   `json:"text_improvement_characters"`
 	SpeechToTextMinutes       float64 `json:"speech_to_text_minutes"`
-	// SpeechToSpeechMinutes is nil when absent.
-	SpeechToSpeechMinutes *float64 `json:"speech_to_speech_minutes"`
+	// SpeechToSpeechMinutes is 0 when absent.
+	SpeechToSpeechMinutes float64 `json:"speech_to_speech_minutes"`
 }
 
 // CustomTagUsage is the usage of one custom tag in a [CustomTagUsageReport].
 type CustomTagUsage struct {
 	CustomTag string                  `json:"custom_tag"`
 	Breakdown CustomTagUsageBreakdown `json:"breakdown"`
-	// UsageDate is UTC midnight of the day; set only when aggregated by day.
-	UsageDate *time.Time `json:"usage_date"`
+	// UsageDate is UTC midnight of the day; the zero time unless aggregated by
+	// day.
+	UsageDate time.Time `json:"usage_date"`
 }
 
 func (u *CustomTagUsage) UnmarshalJSON(b []byte) error {
@@ -213,12 +217,12 @@ func (u *CustomTagUsage) UnmarshalJSON(b []byte) error {
 
 // CustomTagUsageReport is one page of [AdminClient.GetCustomTagUsageAnalytics].
 type CustomTagUsageReport struct {
-	// AggregateBy is the aggregation the API applied; nil when absent.
-	AggregateBy *UsageAggregateBy `json:"aggregate_by"`
-	// StartDate and EndDate are UTC midnight of the first and last day; nil
-	// when absent.
-	StartDate *time.Time `json:"start_date"`
-	EndDate   *time.Time `json:"end_date"`
+	// AggregateBy is the aggregation the API applied; "" when absent.
+	AggregateBy UsageAggregateBy `json:"aggregate_by"`
+	// StartDate and EndDate are UTC midnight of the first and last day; the
+	// zero time when absent.
+	StartDate time.Time `json:"start_date"`
+	EndDate   time.Time `json:"end_date"`
 	// NextPage is the page to request next; nil on the last page.
 	NextPage *int             `json:"next_page"`
 	Usage    []CustomTagUsage `json:"usage"`
@@ -243,14 +247,15 @@ func (r *CustomTagUsageReport) UnmarshalJSON(b []byte) error {
 type LanguagePairUsage struct {
 	SourceLang string `json:"source_language"`
 	TargetLang string `json:"target_language"`
-	// APIKey is the masked key, "-" for a key no longer on the account; set
-	// only when grouped by key.
-	APIKey *string `json:"api_key"`
-	// APIKeyLabel is "unknown" for a key no longer on the account; set only
-	// when grouped by key.
-	APIKeyLabel *string `json:"api_key_label"`
-	// UsageDate is UTC midnight of the day; set only when aggregated by day.
-	UsageDate *time.Time          `json:"usage_date"`
+	// APIKey is the masked key, "-" for a key no longer on the account; ""
+	// unless grouped by key.
+	APIKey string `json:"api_key"`
+	// APIKeyLabel is "unknown" for a key no longer on the account; "" unless
+	// grouped by key.
+	APIKeyLabel string `json:"api_key_label"`
+	// UsageDate is UTC midnight of the day; the zero time unless aggregated by
+	// day.
+	UsageDate time.Time           `json:"usage_date"`
 	Usage     AdminUsageBreakdown `json:"usage"`
 }
 
@@ -272,12 +277,12 @@ func (u *LanguagePairUsage) UnmarshalJSON(b []byte) error {
 type LanguagePairUsageReport struct {
 	// GroupBy is empty when the request had no grouping.
 	GroupBy []LanguagePairUsageGroupBy `json:"group_by"`
-	// AggregateBy is the aggregation the API applied; nil when absent.
-	AggregateBy *UsageAggregateBy `json:"aggregate_by"`
-	// StartDate and EndDate are UTC midnight of the first and last day; nil
-	// when absent.
-	StartDate *time.Time `json:"start_date"`
-	EndDate   *time.Time `json:"end_date"`
+	// AggregateBy is the aggregation the API applied; "" when absent.
+	AggregateBy UsageAggregateBy `json:"aggregate_by"`
+	// StartDate and EndDate are UTC midnight of the first and last day; the
+	// zero time when absent.
+	StartDate time.Time `json:"start_date"`
+	EndDate   time.Time `json:"end_date"`
 	// NextPage is the page to request next; nil on the last page.
 	NextPage *int `json:"next_page"`
 	// LanguagePairUsages is empty for accounts without language pair-level
@@ -300,8 +305,8 @@ func (r *LanguagePairUsageReport) UnmarshalJSON(b []byte) error {
 }
 
 // adminTime reads an Admin API timestamp: RFC 3339, or without a zone (read
-// as UTC). A missing, null or unparseable value reads as nil.
-type adminTime struct{ t *time.Time }
+// as UTC). A missing, null or unparseable value reads as the zero time.
+type adminTime struct{ t time.Time }
 
 func (a *adminTime) UnmarshalJSON(b []byte) error {
 	var s string
@@ -310,7 +315,7 @@ func (a *adminTime) UnmarshalJSON(b []byte) error {
 	}
 	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05.999999999"} {
 		if t, err := time.Parse(layout, s); err == nil {
-			a.t = &t
+			a.t = t
 			return nil
 		}
 	}
