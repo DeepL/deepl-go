@@ -48,22 +48,22 @@ func assertStorageHeaders(t *testing.T, r recordedRequest, userAgent string) {
 	}
 }
 
-func TestUploadTranslationMemoryFile(t *testing.T) {
+func TestUploadTranslationMemoryImport(t *testing.T) {
 	cases := []struct {
 		name     string
-		opts     *deepl.UploadTranslationMemoryFileOptions
+		opts     *deepl.UploadTranslationMemoryImportOptions
 		wantType string
 	}{
 		{"default type", nil, "application/xml"},
-		{"empty options", &deepl.UploadTranslationMemoryFileOptions{}, "application/xml"},
-		{"custom type", &deepl.UploadTranslationMemoryFileOptions{ContentType: "application/x-tmx+xml"}, "application/x-tmx+xml"},
+		{"empty options", &deepl.UploadTranslationMemoryImportOptions{}, "application/xml"},
+		{"custom type", &deepl.UploadTranslationMemoryImportOptions{ContentType: "application/x-tmx+xml"}, "application/x-tmx+xml"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newStub(t, ok(""))
 			c := s.client(deepl.WithHeaders(map[string]string{"X-Trace": "1"}))
 			imp := deepl.TranslationMemoryImport{JobID: tmJobID, UploadURL: s.server.URL + "/upload/a%2Fb?" + signedQuery}
-			err := c.UploadTranslationMemoryFile(context.Background(), imp, []byte(liveLikeTMX), tc.opts)
+			err := c.UploadTranslationMemoryImport(context.Background(), imp, strings.NewReader(liveLikeTMX), tc.opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -86,10 +86,10 @@ func TestUploadTranslationMemoryFile(t *testing.T) {
 	}
 }
 
-func TestUploadTranslationMemoryFileSendsCallersUserAgent(t *testing.T) {
+func TestUploadTranslationMemoryImportSendsCallersUserAgent(t *testing.T) {
 	s := newStub(t, ok(""))
 	c := s.client(deepl.WithHeaders(map[string]string{"user-agent": "my-app/1.0", "X-Trace": "1"}))
-	if err := c.UploadTranslationMemoryFile(context.Background(), deepl.TranslationMemoryImport{UploadURL: s.server.URL + "/upload"}, []byte("x"), nil); err != nil {
+	if err := c.UploadTranslationMemoryImport(context.Background(), deepl.TranslationMemoryImport{UploadURL: s.server.URL + "/upload"}, strings.NewReader("x"), nil); err != nil {
 		t.Fatal(err)
 	}
 	assertStorageHeaders(t, s.only(), "my-app/1.0")
@@ -110,15 +110,15 @@ func TestStorageErrors(t *testing.T) {
 	}
 	exportJob := func(u string) deepl.TranslationMemoryJob {
 		return deepl.TranslationMemoryJob{ID: tmJobID, Results: []deepl.TranslationMemoryJobResult{{
-			Status: deepl.TranslationMemoryJobStatusCompleted, DownloadURL: &u,
+			Status: deepl.TranslationMemoryJobStatusCompleted, DownloadURL: u,
 		}}}
 	}
 	calls := map[string]func(*deepl.Client, string) error{
 		"upload": func(c *deepl.Client, u string) error {
-			return c.UploadTranslationMemoryFile(context.Background(), deepl.TranslationMemoryImport{UploadURL: u}, []byte("x"), nil)
+			return c.UploadTranslationMemoryImport(context.Background(), deepl.TranslationMemoryImport{UploadURL: u}, strings.NewReader("x"), nil)
 		},
 		"download": func(c *deepl.Client, u string) error {
-			return c.DownloadTranslationMemoryExportToWriter(context.Background(), exportJob(u), io.Discard)
+			return c.DownloadTranslationMemoryExport(context.Background(), exportJob(u), io.Discard)
 		},
 	}
 	for name, call := range calls {
@@ -152,14 +152,14 @@ func TestStorageErrors(t *testing.T) {
 func TestStorageConnectionErrorHidesURL(t *testing.T) {
 	s := newStub(t)
 	s.server.Close()
-	err := s.client(deepl.WithMaxRetries(0)).UploadTranslationMemoryFile(context.Background(),
-		deepl.TranslationMemoryImport{UploadURL: s.server.URL + "/upload?" + signedQuery}, []byte("x"), nil)
+	err := s.client(deepl.WithMaxRetries(0)).UploadTranslationMemoryImport(context.Background(),
+		deepl.TranslationMemoryImport{UploadURL: s.server.URL + "/upload?" + signedQuery}, strings.NewReader("x"), nil)
 	if !errors.Is(err, deepl.ErrConnection) || strings.Contains(err.Error(), "X-Amz-Signature") {
 		t.Fatalf("got %v, want ErrConnection without the pre-signed URL", err)
 	}
 }
 
-func TestWaitUntilTranslationMemoryJobDonePollsEvery5s(t *testing.T) {
+func TestWaitForTranslationMemoryJobPollsEvery5s(t *testing.T) {
 	for name, ref := range map[string]deepl.TranslationMemoryJobID{"id": tmJobID} {
 		t.Run(name, func(t *testing.T) {
 			s := newStub(t,
@@ -169,11 +169,11 @@ func TestWaitUntilTranslationMemoryJobDonePollsEvery5s(t *testing.T) {
 				ok(tmJobJSON("import", `{"status":"completed","translation_memory_id":"`+tmID+`"}`)))
 			c := s.client()
 			sleeps := c.FakeClockForTest()
-			job, err := c.WaitUntilTranslationMemoryJobDone(context.Background(), ref)
+			job, err := c.WaitForTranslationMemoryJob(context.Background(), ref)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !job.Done() || job.Result.TranslationMemoryID == nil || *job.Result.TranslationMemoryID != tmID {
+			if !job.Done() || job.Results[0].TranslationMemoryID != tmID {
 				t.Fatalf("job = %+v", job)
 			}
 			if want := []time.Duration{5 * time.Second, 5 * time.Second, 5 * time.Second}; !reflect.DeepEqual(*sleeps, want) {
@@ -189,7 +189,7 @@ func TestWaitUntilTranslationMemoryJobDonePollsEvery5s(t *testing.T) {
 	}
 }
 
-func TestWaitUntilTranslationMemoryJobDoneFailureStatus(t *testing.T) {
+func TestWaitForTranslationMemoryJobFailureStatus(t *testing.T) {
 	for name, tc := range map[string]struct{ result, want string }{
 		"failed with message": {`{"status":"failed","error":{"message":"The uploaded file is not valid TMX."}}`, "The uploaded file is not valid TMX."},
 		"expired":             {`{"status":"expired"}`, "job expired"},
@@ -198,7 +198,7 @@ func TestWaitUntilTranslationMemoryJobDoneFailureStatus(t *testing.T) {
 			s := newStub(t, ok(tmJobJSON("import", `{"status":"processing"}`)), ok(tmJobJSON("import", tc.result)))
 			c := s.client()
 			c.FakeClockForTest()
-			_, err := c.WaitUntilTranslationMemoryJobDone(context.Background(), tmJobID)
+			_, err := c.WaitForTranslationMemoryJob(context.Background(), tmJobID)
 			var de *deepl.Error
 			if !errors.Is(err, deepl.ErrTranslationMemoryJobFailed) || !errors.As(err, &de) || !strings.Contains(de.Message, tc.want) || de.StatusCode != 0 {
 				t.Fatalf("got %#v, want *Error matching ErrTranslationMemoryJobFailed with %q", err, tc.want)
@@ -210,13 +210,13 @@ func TestWaitUntilTranslationMemoryJobDoneFailureStatus(t *testing.T) {
 	}
 }
 
-func TestWaitUntilTranslationMemoryJobDoneReturnsCallerCancellation(t *testing.T) {
+func TestWaitForTranslationMemoryJobReturnsCallerCancellation(t *testing.T) {
 	s := newStub(t, ok(tmJobJSON("import", `{"status":"processing"}`)))
 	ctx, cancel := context.WithCancel(context.Background())
 	c := s.client()
 	c.FakeClockForTest()
 	cancel()
-	_, err := c.WaitUntilTranslationMemoryJobDone(ctx, tmJobID)
+	_, err := c.WaitForTranslationMemoryJob(ctx, tmJobID)
 	if err != context.Canceled { //nolint:errorlint // the error must be ctx.Err() itself
 		t.Fatalf("got %#v, want context.Canceled unwrapped", err)
 	}
@@ -224,15 +224,15 @@ func TestWaitUntilTranslationMemoryJobDoneReturnsCallerCancellation(t *testing.T
 
 func completedExport(url string) deepl.TranslationMemoryJob {
 	return deepl.TranslationMemoryJob{ID: tmJobID, Operation: "export", Results: []deepl.TranslationMemoryJobResult{{
-		Status: deepl.TranslationMemoryJobStatusCompleted, DownloadURL: &url,
+		Status: deepl.TranslationMemoryJobStatusCompleted, DownloadURL: url,
 	}}}
 }
 
-func TestDownloadTranslationMemoryExport(t *testing.T) {
+func TestDownloadTranslationMemoryExportFile(t *testing.T) {
 	s := newStub(t, stubResponse{status: http.StatusOK, body: liveLikeTMX})
 	c := s.client(deepl.WithHeaders(map[string]string{"X-Trace": "1"}))
 	out := filepath.Join(t.TempDir(), "export.tmx")
-	if err := c.DownloadTranslationMemoryExport(context.Background(), completedExport(s.server.URL+"/dl/1?"+signedQuery), out); err != nil {
+	if err := c.DownloadTranslationMemoryExportFile(context.Background(), completedExport(s.server.URL+"/dl/1?"+signedQuery), out); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(out); string(b) != liveLikeTMX {
@@ -245,10 +245,10 @@ func TestDownloadTranslationMemoryExport(t *testing.T) {
 	assertStorageHeaders(t, r, "")
 }
 
-func TestDownloadTranslationMemoryExportToWriter(t *testing.T) {
+func TestDownloadTranslationMemoryExport(t *testing.T) {
 	s := newStub(t, stubResponse{status: http.StatusOK, body: liveLikeTMX})
 	var buf bytes.Buffer
-	if err := s.client().DownloadTranslationMemoryExportToWriter(context.Background(), completedExport(s.server.URL+"/dl/1"), &buf); err != nil {
+	if err := s.client().DownloadTranslationMemoryExport(context.Background(), completedExport(s.server.URL+"/dl/1"), &buf); err != nil {
 		t.Fatal(err)
 	}
 	if buf.String() != liveLikeTMX {
@@ -260,7 +260,7 @@ func TestDownloadTranslationMemoryExportToWriter(t *testing.T) {
 func TestDownloadTranslationMemoryExportRetriesCutBody(t *testing.T) {
 	server, hits := cutBodyServer(t, 1, "<?xml", liveLikeTMX)
 	out := filepath.Join(t.TempDir(), "export.tmx")
-	if err := clientFor(t, server).DownloadTranslationMemoryExport(context.Background(), completedExport(server.URL+"/dl"), out); err != nil {
+	if err := clientFor(t, server).DownloadTranslationMemoryExportFile(context.Background(), completedExport(server.URL+"/dl"), out); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(out); string(b) != liveLikeTMX || hits.Load() != 2 {
@@ -279,7 +279,7 @@ func TestDownloadTranslationMemoryExportWithoutURL(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := newStub(t, ok(liveLikeTMX))
 			out := filepath.Join(t.TempDir(), "export.tmx")
-			err := s.client().DownloadTranslationMemoryExport(context.Background(), job, out)
+			err := s.client().DownloadTranslationMemoryExportFile(context.Background(), job, out)
 			var de *deepl.Error
 			if !errors.As(err, &de) || !strings.Contains(de.Message, "no download URL") {
 				t.Fatalf("got %#v, want *Error", err)
@@ -309,7 +309,7 @@ func TestDownloadTranslationMemoryExportOutputPath(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newStub(t, ok(liveLikeTMX))
-			err := s.client().DownloadTranslationMemoryExport(context.Background(), completedExport(s.server.URL+"/dl"), tc.path)
+			err := s.client().DownloadTranslationMemoryExportFile(context.Background(), completedExport(s.server.URL+"/dl"), tc.path)
 			var pe *fs.PathError
 			if !errors.As(err, &pe) || !errors.Is(err, tc.want) {
 				t.Fatalf("got %#v, want *fs.PathError (%v)", err, tc.want)
@@ -327,7 +327,7 @@ func TestDownloadTranslationMemoryExportOutputPath(t *testing.T) {
 func TestDownloadTranslationMemoryExportRemovesFileOnFailure(t *testing.T) {
 	s := newStub(t, stubResponse{status: http.StatusForbidden, body: "expired"})
 	out := filepath.Join(t.TempDir(), "export.tmx")
-	if err := s.client().DownloadTranslationMemoryExport(context.Background(), completedExport(s.server.URL+"/dl"), out); err == nil {
+	if err := s.client().DownloadTranslationMemoryExportFile(context.Background(), completedExport(s.server.URL+"/dl"), out); err == nil {
 		t.Fatal("want an error")
 	}
 	if _, err := os.Stat(out); !os.IsNotExist(err) {
@@ -423,18 +423,18 @@ func writeTMX(t *testing.T, name, content string) string {
 	return p
 }
 
-func TestImportTranslationMemoryFromFilepath(t *testing.T) {
+func TestImportTranslationMemoryFile(t *testing.T) {
 	s := &tmServer{jobs: []string{tmJobJSON("import", `{"status":"awaiting_input"}`), importDone}}
 	c := clientFor(t, s.start(t), deepl.WithHeaders(map[string]string{"X-Trace": "1"}))
 	sleeps := c.FakeClockForTest()
 	in := writeTMX(t, "legal.tmx", liveLikeTMX)
-	job, err := c.ImportTranslationMemoryFromFilepath(context.Background(), in, &deepl.ImportTranslationMemoryOptions{
+	job, err := c.ImportTranslationMemoryFile(context.Background(), in, &deepl.ImportTranslationMemoryOptions{
 		DisplayName: "Legal", ContentType: "application/x-tmx+xml",
 	}, deepl.WithExtraBodyParameters(map[string]any{"extra": true}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !job.Done() || job.Result.TranslationMemoryID == nil || *job.Result.TranslationMemoryID != tmID {
+	if !job.Done() || job.Results[0].TranslationMemoryID != tmID {
 		t.Fatalf("job = %+v", job)
 	}
 	wantPaths := []string{
@@ -457,10 +457,10 @@ func TestImportTranslationMemoryFromFilepath(t *testing.T) {
 	}
 }
 
-func TestImportTranslationMemoryFromFilepathDefaults(t *testing.T) {
+func TestImportTranslationMemoryFileDefaults(t *testing.T) {
 	s := &tmServer{jobs: []string{importDone}}
 	c := clientFor(t, s.start(t))
-	if _, err := c.ImportTranslationMemoryFromFilepath(context.Background(), writeTMX(t, "a.tmx", liveLikeTMX), nil); err != nil {
+	if _, err := c.ImportTranslationMemoryFile(context.Background(), writeTMX(t, "a.tmx", liveLikeTMX), nil); err != nil {
 		t.Fatal(err)
 	}
 	assertRequest(t, s.requests[0], "POST", "/v3/translation_memories/import", "",
@@ -470,21 +470,69 @@ func TestImportTranslationMemoryFromFilepathDefaults(t *testing.T) {
 	}
 }
 
-func TestImportTranslationMemoryFromFilepathMissingInput(t *testing.T) {
+func TestImportTranslationMemoryFileMissingInput(t *testing.T) {
 	s := &tmServer{jobs: []string{importDone}}
 	c := clientFor(t, s.start(t))
-	_, err := c.ImportTranslationMemoryFromFilepath(context.Background(), filepath.Join(t.TempDir(), "missing.tmx"), nil)
-	var ae *deepl.ArgumentError
+	_, err := c.ImportTranslationMemoryFile(context.Background(), filepath.Join(t.TempDir(), "missing.tmx"), nil)
+	var pe *fs.PathError
 	var je *deepl.TranslationMemoryJobError
-	if !errors.As(err, &ae) || errors.As(err, &je) {
-		t.Fatalf("got %#v, want an unwrapped *ArgumentError", err)
+	if !errors.As(err, &pe) || !errors.Is(err, fs.ErrNotExist) || errors.As(err, &je) {
+		t.Fatalf("got %#v, want an unwrapped *fs.PathError", err)
 	}
 	if len(s.paths()) != 0 {
 		t.Errorf("requests = %v, want none", s.paths())
 	}
 }
 
-func TestImportTranslationMemoryFromFilepathUnusableInput(t *testing.T) {
+func TestImportTranslationMemoryReader(t *testing.T) {
+	s := &tmServer{jobs: []string{importDone}}
+	c := clientFor(t, s.start(t))
+	job, err := c.ImportTranslationMemory(context.Background(), strings.NewReader(liveLikeTMX), "r.tmx", &deepl.ImportTranslationMemoryOptions{DisplayName: "R"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !job.Done() || job.Results[0].TranslationMemoryID != tmID {
+		t.Fatalf("job = %+v", job)
+	}
+	assertRequest(t, s.requests[0], "POST", "/v3/translation_memories/import", "",
+		`{"source_file":{"file_name":"r.tmx","content_length":`+strconv.Itoa(len(liveLikeTMX))+`},"parameters":{"display_name":"R"}}`)
+	if string(s.requests[1].Body) != liveLikeTMX {
+		t.Errorf("upload body = %q", s.requests[1].Body)
+	}
+}
+
+func TestImportTranslationMemoryReaderArgumentErrors(t *testing.T) {
+	boom := errors.New("boom")
+	for name, tc := range map[string]struct {
+		r    io.Reader
+		file string
+		is   error
+	}{
+		"nil reader": {nil, "a.tmx", nil},
+		"empty":      {strings.NewReader(""), "a.tmx", nil},
+		"empty name": {strings.NewReader("x"), "", nil},
+		"read error": {io.MultiReader(strings.NewReader("x"), iotestErrReader{boom}), "a.tmx", boom},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := &tmServer{jobs: []string{importDone}}
+			c := clientFor(t, s.start(t))
+			_, err := c.ImportTranslationMemory(context.Background(), tc.r, tc.file, nil)
+			var ae *deepl.ArgumentError
+			if tc.is != nil && !errors.Is(err, tc.is) || tc.is == nil && !errors.As(err, &ae) {
+				t.Fatalf("got %#v", err)
+			}
+			if len(s.paths()) != 0 {
+				t.Errorf("requests = %v, want none", s.paths())
+			}
+		})
+	}
+}
+
+type iotestErrReader struct{ err error }
+
+func (r iotestErrReader) Read([]byte) (int, error) { return 0, r.err }
+
+func TestImportTranslationMemoryFileUnusableInput(t *testing.T) {
 	for name, path := range map[string]string{
 		"empty":     writeTMX(t, "empty.tmx", ""),
 		"directory": t.TempDir(),
@@ -492,7 +540,7 @@ func TestImportTranslationMemoryFromFilepathUnusableInput(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := &tmServer{jobs: []string{importDone}}
 			c := clientFor(t, s.start(t))
-			_, err := c.ImportTranslationMemoryFromFilepath(context.Background(), path, nil)
+			_, err := c.ImportTranslationMemoryFile(context.Background(), path, nil)
 			var je *deepl.TranslationMemoryJobError
 			if err == nil || errors.As(err, &je) {
 				t.Fatalf("got %#v, want the unwrapped input error", err)
@@ -504,7 +552,7 @@ func TestImportTranslationMemoryFromFilepathUnusableInput(t *testing.T) {
 	}
 }
 
-func TestImportTranslationMemoryFromFilepathWrapsFailuresAfterJobCreation(t *testing.T) {
+func TestImportTranslationMemoryFileWrapsFailuresAfterJobCreation(t *testing.T) {
 	for name, tc := range map[string]struct {
 		server  *tmServer
 		hasJob  bool
@@ -523,7 +571,7 @@ func TestImportTranslationMemoryFromFilepathWrapsFailuresAfterJobCreation(t *tes
 		t.Run(name, func(t *testing.T) {
 			c := clientFor(t, tc.server.start(t), deepl.WithMaxRetries(0))
 			c.FakeClockForTest()
-			_, err := c.ImportTranslationMemoryFromFilepath(context.Background(), writeTMX(t, "a.tmx", liveLikeTMX), nil)
+			_, err := c.ImportTranslationMemoryFile(context.Background(), writeTMX(t, "a.tmx", liveLikeTMX), nil)
 			var je *deepl.TranslationMemoryJobError
 			if !errors.As(err, &je) {
 				t.Fatalf("got %#v, want *TranslationMemoryJobError", err)
@@ -538,10 +586,10 @@ func TestImportTranslationMemoryFromFilepathWrapsFailuresAfterJobCreation(t *tes
 	}
 }
 
-func TestImportTranslationMemoryFromFilepathErrorsBeforeJobCreationAreNotWrapped(t *testing.T) {
+func TestImportTranslationMemoryFileErrorsBeforeJobCreationAreNotWrapped(t *testing.T) {
 	s := &tmServer{createStatus: 456, jobs: []string{importDone}}
 	c := clientFor(t, s.start(t), deepl.WithMaxRetries(0))
-	_, err := c.ImportTranslationMemoryFromFilepath(context.Background(), writeTMX(t, "a.tmx", liveLikeTMX), nil)
+	_, err := c.ImportTranslationMemoryFile(context.Background(), writeTMX(t, "a.tmx", liveLikeTMX), nil)
 	var je *deepl.TranslationMemoryJobError
 	if errors.As(err, &je) || !errors.Is(err, deepl.ErrQuotaExceeded) {
 		t.Fatalf("got %#v, want the unwrapped quota error", err)
@@ -551,11 +599,11 @@ func TestImportTranslationMemoryFromFilepathErrorsBeforeJobCreationAreNotWrapped
 func TestTranslationMemoryFileHelpersWrapCallerCancellationWithJobID(t *testing.T) {
 	calls := map[string]func(context.Context, *deepl.Client) error{
 		"import": func(ctx context.Context, c *deepl.Client) error {
-			_, err := c.ImportTranslationMemoryFromFilepath(ctx, writeTMX(t, "a.tmx", liveLikeTMX), nil)
+			_, err := c.ImportTranslationMemoryFile(ctx, writeTMX(t, "a.tmx", liveLikeTMX), nil)
 			return err
 		},
 		"export": func(ctx context.Context, c *deepl.Client) error {
-			_, err := c.ExportTranslationMemoryToFilepath(ctx, tmID, filepath.Join(t.TempDir(), "out.tmx"))
+			_, err := c.ExportTranslationMemoryFile(ctx, tmID, filepath.Join(t.TempDir(), "out.tmx"))
 			return err
 		},
 	}
@@ -575,12 +623,12 @@ func TestTranslationMemoryFileHelpersWrapCallerCancellationWithJobID(t *testing.
 	}
 }
 
-func TestExportTranslationMemoryToFilepath(t *testing.T) {
+func TestExportTranslationMemoryFile(t *testing.T) {
 	s := &tmServer{jobs: []string{tmJobJSON("export", `{"status":"processing"}`), exportDone}}
 	c := clientFor(t, s.start(t), deepl.WithHeaders(map[string]string{"X-Trace": "1"}))
 	sleeps := c.FakeClockForTest()
 	out := filepath.Join(t.TempDir(), "export.tmx")
-	job, err := c.ExportTranslationMemoryToFilepath(context.Background(), tmID, out)
+	job, err := c.ExportTranslationMemoryFile(context.Background(), tmID, out)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -606,7 +654,28 @@ func TestExportTranslationMemoryToFilepath(t *testing.T) {
 	}
 }
 
-func TestExportTranslationMemoryToFilepathOutputPath(t *testing.T) {
+func TestExportTranslationMemoryWriter(t *testing.T) {
+	s := &tmServer{jobs: []string{exportDone}}
+	c := clientFor(t, s.start(t))
+	var buf bytes.Buffer
+	job, err := c.ExportTranslationMemory(context.Background(), tmID, &buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !job.Done() || buf.String() != liveLikeTMX {
+		t.Fatalf("job = %+v, written %q", job, buf.String())
+	}
+
+	s = &tmServer{downloadStatus: 403, jobs: []string{exportDone}}
+	c = clientFor(t, s.start(t), deepl.WithMaxRetries(0))
+	_, err = c.ExportTranslationMemory(context.Background(), tmID, io.Discard)
+	var je *deepl.TranslationMemoryJobError
+	if !errors.As(err, &je) || je.JobID != tmJobID || je.Job == nil {
+		t.Fatalf("got %#v, want *TranslationMemoryJobError with the job", err)
+	}
+}
+
+func TestExportTranslationMemoryFileOutputPath(t *testing.T) {
 	dir := t.TempDir()
 	existing := filepath.Join(dir, "existing.tmx")
 	if err := os.WriteFile(existing, []byte("keep"), 0o600); err != nil {
@@ -622,7 +691,7 @@ func TestExportTranslationMemoryToFilepathOutputPath(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := &tmServer{jobs: []string{exportDone}}
 			c := clientFor(t, s.start(t))
-			_, err := c.ExportTranslationMemoryToFilepath(context.Background(), tmID, tc.path)
+			_, err := c.ExportTranslationMemoryFile(context.Background(), tmID, tc.path)
 			var je *deepl.TranslationMemoryJobError
 			if errors.As(err, &je) || !errors.Is(err, tc.want) {
 				t.Fatalf("got %#v, want the unwrapped path error %v", err, tc.want)
@@ -637,7 +706,7 @@ func TestExportTranslationMemoryToFilepathOutputPath(t *testing.T) {
 	}
 }
 
-func TestExportTranslationMemoryToFilepathWrapsFailuresAfterJobCreation(t *testing.T) {
+func TestExportTranslationMemoryFileWrapsFailuresAfterJobCreation(t *testing.T) {
 	for name, tc := range map[string]struct {
 		server  *tmServer
 		hasJob  bool
@@ -657,7 +726,7 @@ func TestExportTranslationMemoryToFilepathWrapsFailuresAfterJobCreation(t *testi
 			c := clientFor(t, tc.server.start(t), deepl.WithMaxRetries(0))
 			c.FakeClockForTest()
 			out := filepath.Join(t.TempDir(), "export.tmx")
-			_, err := c.ExportTranslationMemoryToFilepath(context.Background(), tmID, out)
+			_, err := c.ExportTranslationMemoryFile(context.Background(), tmID, out)
 			var je *deepl.TranslationMemoryJobError
 			if !errors.As(err, &je) {
 				t.Fatalf("got %#v, want *TranslationMemoryJobError", err)
@@ -675,10 +744,10 @@ func TestExportTranslationMemoryToFilepathWrapsFailuresAfterJobCreation(t *testi
 	}
 }
 
-func TestExportTranslationMemoryToFilepathErrorsBeforeJobCreationAreNotWrapped(t *testing.T) {
+func TestExportTranslationMemoryFileErrorsBeforeJobCreationAreNotWrapped(t *testing.T) {
 	s := &tmServer{createStatus: 404, jobs: []string{exportDone}}
 	c := clientFor(t, s.start(t), deepl.WithMaxRetries(0))
-	_, err := c.ExportTranslationMemoryToFilepath(context.Background(), tmID, filepath.Join(t.TempDir(), "out.tmx"))
+	_, err := c.ExportTranslationMemoryFile(context.Background(), tmID, filepath.Join(t.TempDir(), "out.tmx"))
 	var je *deepl.TranslationMemoryJobError
 	if errors.As(err, &je) || !errors.Is(err, deepl.ErrNotFound) {
 		t.Fatalf("got %#v, want the unwrapped not found error", err)
@@ -688,7 +757,7 @@ func TestExportTranslationMemoryToFilepathErrorsBeforeJobCreationAreNotWrapped(t
 func TestTranslationMemoryJobErrorMessageOnce(t *testing.T) {
 	s := &tmServer{uploadStatus: 403, jobs: []string{importDone}}
 	c := clientFor(t, s.start(t), deepl.WithMaxRetries(0))
-	_, err := c.ImportTranslationMemoryFromFilepath(context.Background(), writeTMX(t, "a.tmx", liveLikeTMX), nil)
+	_, err := c.ImportTranslationMemoryFile(context.Background(), writeTMX(t, "a.tmx", liveLikeTMX), nil)
 	if msg := err.Error(); strings.Count(msg, "deepl:") != 1 || !strings.Contains(msg, "stub error") {
 		t.Errorf("Error() = %q, want one prefix and the cause's message", msg)
 	}
@@ -700,10 +769,10 @@ func TestStorageURLNotHTTP(t *testing.T) {
 	for _, u := range []string{"not-a-url", "ftp://x/y?" + signedQuery, "http://%zz?" + signedQuery} {
 		calls := map[string]func(*deepl.Client) error{
 			"upload": func(c *deepl.Client) error {
-				return c.UploadTranslationMemoryFile(context.Background(), deepl.TranslationMemoryImport{UploadURL: u}, []byte("x"), nil)
+				return c.UploadTranslationMemoryImport(context.Background(), deepl.TranslationMemoryImport{UploadURL: u}, strings.NewReader("x"), nil)
 			},
 			"download": func(c *deepl.Client) error {
-				return c.DownloadTranslationMemoryExportToWriter(context.Background(), completedExport(u), io.Discard)
+				return c.DownloadTranslationMemoryExport(context.Background(), completedExport(u), io.Discard)
 			},
 		}
 		for name, call := range calls {

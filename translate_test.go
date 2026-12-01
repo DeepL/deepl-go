@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	deepl "github.com/DeepL/deepl-go/v2"
@@ -288,10 +289,10 @@ func TestExtraBodyParametersNeedARequestBody(t *testing.T) {
 		"GET":    func(c *deepl.Client) error { _, err := c.GetTranslationMemory(ctx, "a", extra); return err },
 		"DELETE": func(c *deepl.Client) error { return c.DeleteGlossary(ctx, "a", extra) },
 		"storage PUT": func(c *deepl.Client) error {
-			return c.UploadTranslationMemoryFile(ctx, deepl.TranslationMemoryImport{UploadURL: "http://example.invalid/x"}, []byte("x"), nil, extra)
+			return c.UploadTranslationMemoryImport(ctx, deepl.TranslationMemoryImport{UploadURL: "http://example.invalid/x"}, strings.NewReader("x"), nil, extra)
 		},
 		"export": func(c *deepl.Client) error {
-			_, err := c.ExportTranslationMemoryToFilepath(ctx, "a", filepath.Join(os.TempDir(), "never-created.tmx"), extra)
+			_, err := c.ExportTranslationMemoryFile(ctx, "a", filepath.Join(os.TempDir(), "never-created.tmx"), extra)
 			return err
 		},
 	}

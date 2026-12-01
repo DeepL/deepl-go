@@ -108,7 +108,7 @@ func createCalls() map[string]func(*deepl.Client) error {
 			return err
 		},
 		"CreateTranslationMemoryExport": func(c *deepl.Client) error {
-			_, err := c.CreateTranslationMemoryExport(ctx, deepl.TranslationMemoryID("id"))
+			_, err := c.CreateTranslationMemoryExport(ctx, deepl.TranslationMemoryID("id"), nil)
 			return err
 		},
 		"UploadDocument": func(c *deepl.Client) error {

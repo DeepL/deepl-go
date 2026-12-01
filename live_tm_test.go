@@ -39,14 +39,14 @@ func TestLiveTranslationMemory(t *testing.T) {
 			// create the translation memory, so look it up (bounded) and delete it.
 			cleanupCtx, cancel := context.WithTimeout(ctx, time.Minute)
 			defer cancel()
-			job, err := c.WaitUntilTranslationMemoryJobDone(cleanupCtx, imp.JobID)
+			job, err := c.WaitForTranslationMemoryJob(cleanupCtx, imp.JobID)
 			if err != nil {
 				job, err = c.GetTranslationMemoryJob(ctx, imp.JobID)
 			}
-			if err != nil || job.Result == nil || job.Result.TranslationMemoryID == nil {
+			if err != nil || len(job.Results) == 0 || job.Results[0].TranslationMemoryID == "" {
 				return
 			}
-			tmID = *job.Result.TranslationMemoryID
+			tmID = job.Results[0].TranslationMemoryID
 		}
 		if err := c.DeleteTranslationMemory(ctx, tmID); err != nil && !errors.Is(err, deepl.ErrNotFound) {
 			t.Errorf("cleanup: %v", err)
@@ -54,23 +54,23 @@ func TestLiveTranslationMemory(t *testing.T) {
 	})
 
 	pending, err := c.GetTranslationMemoryJob(ctx, imp.JobID)
-	if err != nil || pending.ID != imp.JobID || pending.Operation != "import" || pending.Status == nil {
+	if err != nil || pending.ID != imp.JobID || pending.Operation != "import" || pending.Status() == "" {
 		t.Fatalf("get job: %+v, %v", pending, err)
 	}
 
-	if err := c.UploadTranslationMemoryFile(ctx, imp, []byte(liveTMX), nil); err != nil {
+	if err := c.UploadTranslationMemoryImport(ctx, imp, strings.NewReader(liveTMX), nil); err != nil {
 		t.Fatalf("upload: %v", err)
 	}
 	waitCtx, cancelWait := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancelWait()
-	job, err := c.WaitUntilTranslationMemoryJobDone(waitCtx, pending.ID)
+	job, err := c.WaitForTranslationMemoryJob(waitCtx, pending.ID)
 	if err != nil {
 		t.Fatalf("wait for import: %v", err)
 	}
-	if !job.Done() || job.Result == nil || job.Result.TranslationMemoryID == nil {
+	if !job.Done() || job.Results[0].TranslationMemoryID == "" {
 		t.Fatalf("import job: %+v", job)
 	}
-	tmID = *job.Result.TranslationMemoryID
+	tmID = job.Results[0].TranslationMemoryID
 
 	tm, err := c.GetTranslationMemory(ctx, tmID)
 	if err != nil || tm.ID != tmID || tm.Name != name || tm.SourceLang == "" {
@@ -79,14 +79,14 @@ func TestLiveTranslationMemory(t *testing.T) {
 
 	found := false
 	for page := 0; !found && page < 20; page++ {
-		tms, err := c.ListTranslationMemories(ctx, &deepl.ListTranslationMemoriesOptions{Page: deepl.Ptr(page), PageSize: deepl.Ptr(100)})
+		list, err := c.ListTranslationMemories(ctx, &deepl.ListTranslationMemoriesOptions{Page: deepl.Ptr(page), PageSize: deepl.Ptr(100)})
 		if err != nil {
 			t.Fatalf("list: %v", err)
 		}
-		if len(tms) == 0 {
+		if len(list.TranslationMemories) == 0 {
 			break
 		}
-		for _, x := range tms {
+		for _, x := range list.TranslationMemories {
 			found = found || x.ID == tmID
 		}
 	}
@@ -94,21 +94,21 @@ func TestLiveTranslationMemory(t *testing.T) {
 		t.Errorf("list does not contain %s", tmID)
 	}
 
-	segs, err := c.ListTranslationMemorySegments(ctx, tm.ID, &deepl.TranslationMemorySegmentsOptions{PageSize: deepl.Ptr(10)})
+	segs, err := c.ListTranslationMemorySegments(ctx, tm.ID, &deepl.ListTranslationMemorySegmentsOptions{PageSize: deepl.Ptr(10)})
 	if err != nil || len(segs.Segments) == 0 || segs.Segments[0].SourceSegmentID == "" {
 		t.Fatalf("segments: %+v, %v", segs, err)
 	}
 
-	exp, err := c.CreateTranslationMemoryExport(ctx, tm.ID)
+	exp, err := c.CreateTranslationMemoryExport(ctx, tm.ID, nil)
 	if err != nil || exp.JobID == "" {
 		t.Fatalf("create export: %+v, %v", exp, err)
 	}
-	exportJob, err := c.WaitUntilTranslationMemoryJobDone(waitCtx, exp.JobID)
-	if err != nil || !exportJob.Done() || exportJob.Operation != "export" || exportJob.Result.DownloadURL == nil {
+	exportJob, err := c.WaitForTranslationMemoryJob(waitCtx, exp.JobID)
+	if err != nil || !exportJob.Done() || exportJob.Operation != "export" || exportJob.Results[0].DownloadURL == "" {
 		t.Fatalf("export job: %+v, %v", exportJob, err)
 	}
 	out := filepath.Join(t.TempDir(), "export.tmx")
-	if err := c.DownloadTranslationMemoryExport(ctx, exportJob, out); err != nil {
+	if err := c.DownloadTranslationMemoryExportFile(ctx, exportJob, out); err != nil {
 		t.Fatalf("download: %v", err)
 	}
 	if b, err := os.ReadFile(out); err != nil || !strings.Contains(string(b), "<tmx") {

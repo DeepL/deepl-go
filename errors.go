@@ -106,11 +106,12 @@ func (e *DocumentTranslationError) Error() string {
 func (e *DocumentTranslationError) Unwrap() error { return e.Err }
 
 // TranslationMemoryJobError is a failure of
-// [Client.ImportTranslationMemoryFromFilepath] and
-// [Client.ExportTranslationMemoryToFilepath] after the job was created. JobID
+// [Client.ImportTranslationMemory], [Client.ImportTranslationMemoryFile],
+// [Client.ExportTranslationMemory] and [Client.ExportTranslationMemoryFile]
+// after the job was created. JobID
 // identifies the job and Job is the last status fetched (nil before the first
 // status request), so the caller can resume with
-// [Client.WaitUntilTranslationMemoryJobDone] instead of starting over. Every
+// [Client.WaitForTranslationMemoryJob] instead of starting over. Every
 // later failure is wrapped, a cancelled or expired ctx included; [errors.Is]
 // and [errors.As] reach the cause through Unwrap.
 type TranslationMemoryJobError struct {
