@@ -11,6 +11,9 @@ import (
 type WritingStyle string
 
 const (
+	// WritingStyleDefault and the constants below are the writing styles the
+	// API accepts; the prefer_ variants fall back to the default when the
+	// target language does not support the style.
 	WritingStyleDefault        WritingStyle = "default"
 	WritingStyleSimple         WritingStyle = "simple"
 	WritingStyleBusiness       WritingStyle = "business"
@@ -27,6 +30,9 @@ const (
 type WritingTone string
 
 const (
+	// WritingToneDefault and the constants below are the tones the API
+	// accepts; the prefer_ variants fall back to the default when the target
+	// language does not support the tone.
 	WritingToneDefault            WritingTone = "default"
 	WritingToneEnthusiastic       WritingTone = "enthusiastic"
 	WritingToneFriendly           WritingTone = "friendly"
@@ -41,9 +47,12 @@ const (
 // WriteResult is a single improved text from POST /v2/write/rephrase or
 // POST /v2/write/correct.
 type WriteResult struct {
-	Text               string `json:"text"`
+	// Text is the improved text.
+	Text string `json:"text"`
+	// DetectedSourceLang is the language DeepL detected in the input.
 	DetectedSourceLang string `json:"detected_source_language"`
-	TargetLang         string `json:"target_language"`
+	// TargetLang is the language of the improved text.
+	TargetLang string `json:"target_language"`
 }
 
 type writeResponse struct {
@@ -53,6 +62,9 @@ type writeResponse struct {
 // RephraseTextOptions are the optional parameters of [Client.RephraseText]
 // and [Client.RephraseTexts]. Empty strings are unset and not sent.
 type RephraseTextOptions struct {
+	// TargetLang is the language of the improved text; "" keeps the language
+	// of the input.
+	TargetLang string
 	// WritingStyle is the desired writing style of the improved text.
 	WritingStyle WritingStyle
 	// Tone is the desired tone of the improved text. Whether WritingStyle and
@@ -61,8 +73,12 @@ type RephraseTextOptions struct {
 }
 
 // CorrectTextOptions are the optional parameters of [Client.CorrectText] and
-// [Client.CorrectTexts].
-type CorrectTextOptions struct{}
+// [Client.CorrectTexts]. Empty strings are unset and not sent.
+type CorrectTextOptions struct {
+	// TargetLang is the language of the corrected text; "" keeps the language
+	// of the input.
+	TargetLang string
+}
 
 // writeRequest is the wire body of POST /v2/write/rephrase and
 // POST /v2/write/correct. Unset options are omitted.
@@ -73,16 +89,15 @@ type writeRequest struct {
 	Tone         WritingTone  `json:"tone,omitempty"`
 }
 
-// RephraseText improves text, optionally in a writing style or tone.
-// targetLang "" keeps the language of the input text. See
+// RephraseText improves text, optionally in a writing style or tone. See
 // [RephraseTextOptions]; opts may be nil. It returns an [*ArgumentError]
 // without sending a request for an empty text.
-func (c *Client) RephraseText(ctx context.Context, text string, targetLang string, opts *RephraseTextOptions, reqOpts ...RequestOption) (WriteResult, error) {
+func (c *Client) RephraseText(ctx context.Context, text string, opts *RephraseTextOptions, reqOpts ...RequestOption) (WriteResult, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return WriteResult{}, err
 	}
-	results, err := c.rephrase(ctx, rc, []string{text}, targetLang, opts)
+	results, err := c.rephrase(ctx, rc, []string{text}, opts)
 	if err != nil {
 		return WriteResult{}, err
 	}
@@ -90,18 +105,21 @@ func (c *Client) RephraseText(ctx context.Context, text string, targetLang strin
 }
 
 // RephraseTexts improves texts and returns one result per text, in order. It
-// works like [Client.RephraseText].
-func (c *Client) RephraseTexts(ctx context.Context, texts []string, targetLang string, opts *RephraseTextOptions, reqOpts ...RequestOption) ([]WriteResult, error) {
+// works like [Client.RephraseText], and additionally returns an
+// [*ArgumentError] for an empty list and an [*Error] if the response holds
+// fewer or more results than texts.
+func (c *Client) RephraseTexts(ctx context.Context, texts []string, opts *RephraseTextOptions, reqOpts ...RequestOption) ([]WriteResult, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return nil, err
 	}
-	return c.rephrase(ctx, rc, texts, targetLang, opts)
+	return c.rephrase(ctx, rc, texts, opts)
 }
 
-func (c *Client) rephrase(ctx context.Context, rc *requestConfig, texts []string, targetLang string, opts *RephraseTextOptions) ([]WriteResult, error) {
-	req := writeRequest{Text: texts, TargetLang: targetLang}
+func (c *Client) rephrase(ctx context.Context, rc *requestConfig, texts []string, opts *RephraseTextOptions) ([]WriteResult, error) {
+	req := writeRequest{Text: texts}
 	if opts != nil {
+		req.TargetLang = opts.TargetLang
 		req.WritingStyle = opts.WritingStyle
 		req.Tone = opts.Tone
 	}
@@ -109,15 +127,14 @@ func (c *Client) rephrase(ctx context.Context, rc *requestConfig, texts []string
 }
 
 // CorrectText fixes spelling and grammar in text without rewriting it for
-// style or tone. targetLang "" keeps the language of the input text. See
-// [CorrectTextOptions]; opts may be nil. It returns an [*ArgumentError]
-// without sending a request for an empty text.
-func (c *Client) CorrectText(ctx context.Context, text string, targetLang string, opts *CorrectTextOptions, reqOpts ...RequestOption) (WriteResult, error) {
+// style or tone. See [CorrectTextOptions]; opts may be nil. It returns an
+// [*ArgumentError] without sending a request for an empty text.
+func (c *Client) CorrectText(ctx context.Context, text string, opts *CorrectTextOptions, reqOpts ...RequestOption) (WriteResult, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return WriteResult{}, err
 	}
-	results, err := c.write(ctx, rc, "/v2/write/correct", writeRequest{Text: []string{text}, TargetLang: targetLang})
+	results, err := c.correct(ctx, rc, []string{text}, opts)
 	if err != nil {
 		return WriteResult{}, err
 	}
@@ -125,18 +142,31 @@ func (c *Client) CorrectText(ctx context.Context, text string, targetLang string
 }
 
 // CorrectTexts corrects texts and returns one result per text, in order. It
-// works like [Client.CorrectText].
-func (c *Client) CorrectTexts(ctx context.Context, texts []string, targetLang string, opts *CorrectTextOptions, reqOpts ...RequestOption) ([]WriteResult, error) {
+// works like [Client.CorrectText], and additionally returns an
+// [*ArgumentError] for an empty list and an [*Error] if the response holds
+// fewer or more results than texts.
+func (c *Client) CorrectTexts(ctx context.Context, texts []string, opts *CorrectTextOptions, reqOpts ...RequestOption) ([]WriteResult, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return nil, err
 	}
-	return c.write(ctx, rc, "/v2/write/correct", writeRequest{Text: texts, TargetLang: targetLang})
+	return c.correct(ctx, rc, texts, opts)
+}
+
+func (c *Client) correct(ctx context.Context, rc *requestConfig, texts []string, opts *CorrectTextOptions) ([]WriteResult, error) {
+	req := writeRequest{Text: texts}
+	if opts != nil {
+		req.TargetLang = opts.TargetLang
+	}
+	return c.write(ctx, rc, "/v2/write/correct", req)
 }
 
 // write sends a rephrase or correct request. Both are retried on 429/5xx
 // (they create nothing).
 func (c *Client) write(ctx context.Context, rc *requestConfig, path string, req writeRequest) ([]WriteResult, error) {
+	if len(req.Text) == 0 {
+		return nil, newArgumentError("texts must not be empty")
+	}
 	for _, t := range req.Text {
 		if t == "" {
 			return nil, newArgumentError("text must not be empty")
@@ -146,7 +176,7 @@ func (c *Client) write(ctx context.Context, rc *requestConfig, path string, req 
 	if err := c.sendJSON(ctx, rc, http.MethodPost, path, req, false, &resp); err != nil {
 		return nil, err
 	}
-	if len(resp.Improvements) < len(req.Text) {
+	if len(resp.Improvements) != len(req.Text) {
 		return nil, &Error{Message: fmt.Sprintf("expected %d improvements in the response, received %d",
 			len(req.Text), len(resp.Improvements))}
 	}

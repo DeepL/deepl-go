@@ -24,17 +24,17 @@ type writeCall struct {
 var writeCalls = []writeCall{
 	{"rephrase", "/v2/write/rephrase",
 		func(c *deepl.Client, text, lang string) (deepl.WriteResult, error) {
-			return c.RephraseText(context.Background(), text, lang, nil)
+			return c.RephraseText(context.Background(), text, &deepl.RephraseTextOptions{TargetLang: lang})
 		},
 		func(c *deepl.Client, texts []string, lang string) ([]deepl.WriteResult, error) {
-			return c.RephraseTexts(context.Background(), texts, lang, nil)
+			return c.RephraseTexts(context.Background(), texts, &deepl.RephraseTextOptions{TargetLang: lang})
 		}},
 	{"correct", "/v2/write/correct",
 		func(c *deepl.Client, text, lang string) (deepl.WriteResult, error) {
-			return c.CorrectText(context.Background(), text, lang, nil)
+			return c.CorrectText(context.Background(), text, &deepl.CorrectTextOptions{TargetLang: lang})
 		},
 		func(c *deepl.Client, texts []string, lang string) ([]deepl.WriteResult, error) {
-			return c.CorrectTexts(context.Background(), texts, lang, nil)
+			return c.CorrectTexts(context.Background(), texts, &deepl.CorrectTextOptions{TargetLang: lang})
 		}},
 }
 
@@ -114,6 +114,32 @@ func TestWriteFewerResultsThanTexts(t *testing.T) {
 	}
 }
 
+func TestWriteMoreResultsThanTexts(t *testing.T) {
+	for _, wc := range writeCalls {
+		t.Run(wc.name, func(t *testing.T) {
+			s := newStub(t, ok(writeTwoOK))
+			_, err := wc.list(s.client(), []string{"first"}, "")
+			var de *deepl.Error
+			if !errors.As(err, &de) {
+				t.Fatalf("got %v, want *deepl.Error", err)
+			}
+		})
+	}
+}
+
+func TestWriteEmptyListArgumentError(t *testing.T) {
+	for _, wc := range writeCalls {
+		t.Run(wc.name, func(t *testing.T) {
+			s := newStub(t, ok(writeOK))
+			_, err := wc.list(s.client(), nil, "")
+			var ae *deepl.ArgumentError
+			if !errors.As(err, &ae) || s.count() != 0 {
+				t.Fatalf("got %v after %d requests, want *ArgumentError before any request", err, s.count())
+			}
+		})
+	}
+}
+
 func TestWriteEmptyTextArgumentError(t *testing.T) {
 	for _, wc := range writeCalls {
 		for name, call := range map[string]func(c *deepl.Client) error{
@@ -155,7 +181,7 @@ func TestRephraseTextOptions(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newStub(t, ok(writeOK))
 			opts := tc.opts
-			if _, err := s.client().RephraseText(context.Background(), "hi", "", &opts); err != nil {
+			if _, err := s.client().RephraseText(context.Background(), "hi", &opts); err != nil {
 				t.Fatal(err)
 			}
 			assertRequest(t, s.only(), "POST", "/v2/write/rephrase", "", tc.body)
@@ -165,7 +191,7 @@ func TestRephraseTextOptions(t *testing.T) {
 
 func TestCorrectTextExtraBodyParameters(t *testing.T) {
 	s := newStub(t, ok(writeOK))
-	if _, err := s.client().CorrectText(context.Background(), "hi", "en-US", nil,
+	if _, err := s.client().CorrectText(context.Background(), "hi", &deepl.CorrectTextOptions{TargetLang: "en-US"},
 		deepl.WithExtraBodyParameters(map[string]any{"target_lang": "en-GB", "beta": true})); err != nil {
 		t.Fatal(err)
 	}

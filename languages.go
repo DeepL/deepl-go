@@ -25,6 +25,8 @@ type Language struct {
 type LanguageResourceName string
 
 const (
+	// LanguageResourceNameTranslateText and the constants below are the
+	// resources the API reports; see [Client.GetLanguageResources].
 	LanguageResourceNameTranslateText     LanguageResourceName = "translate_text"
 	LanguageResourceNameTranslateDocument LanguageResourceName = "translate_document"
 	LanguageResourceNameGlossary          LanguageResourceName = "glossary"
@@ -39,6 +41,8 @@ const (
 type LanguageInclude string
 
 const (
+	// LanguageIncludeBeta includes beta languages and features;
+	// LanguageIncludeExternal those that rely on external providers.
 	LanguageIncludeBeta     LanguageInclude = "beta"
 	LanguageIncludeExternal LanguageInclude = "external"
 )
@@ -46,20 +50,28 @@ const (
 // ResourceFeature is a feature of a [LanguageResource]. An absent
 // needs_*_support on the wire reads as false.
 type ResourceFeature struct {
-	Name               string `json:"name"`
-	NeedsSourceSupport bool   `json:"needs_source_support"`
-	NeedsTargetSupport bool   `json:"needs_target_support"`
+	// Name is the feature name, e.g. "formality".
+	Name string `json:"name"`
+	// NeedsSourceSupport reports whether the source language must support the
+	// feature.
+	NeedsSourceSupport bool `json:"needs_source_support"`
+	// NeedsTargetSupport reports whether the target language must support the
+	// feature.
+	NeedsTargetSupport bool `json:"needs_target_support"`
 }
 
 // LanguageResource is an API resource with its features, keyed by feature
 // name, as returned by [Client.GetLanguageResources].
 type LanguageResource struct {
-	Name     LanguageResourceName
+	// Name is the resource name.
+	Name LanguageResourceName
+	// Features are the resource's features, keyed by feature name.
 	Features map[string]ResourceFeature
 }
 
 // LanguageFeature is the support of one feature for a [LanguageSupport].
 type LanguageFeature struct {
+	// Status is the support status of the feature, e.g. "stable" or "beta".
 	Status string `json:"status"`
 }
 
@@ -67,17 +79,24 @@ type LanguageFeature struct {
 // [Client.GetLanguagesForResource].
 type LanguageSupport struct {
 	// Code is the language code as the API returns it (e.g. "en", "pt-BR").
-	Code           string                     `json:"lang"`
-	Name           string                     `json:"name"`
-	Status         string                     `json:"status"`
-	UsableAsSource bool                       `json:"usable_as_source"`
-	UsableAsTarget bool                       `json:"usable_as_target"`
-	Features       map[string]LanguageFeature `json:"features"`
+	Code string `json:"lang"`
+	// Name is the English name of the language.
+	Name string `json:"name"`
+	// Status is the support status of the language, e.g. "stable" or "beta".
+	Status string `json:"status"`
+	// UsableAsSource reports whether the language can be a source language.
+	UsableAsSource bool `json:"usable_as_source"`
+	// UsableAsTarget reports whether the language can be a target language.
+	UsableAsTarget bool `json:"usable_as_target"`
+	// Features are the language's features, keyed by feature name.
+	Features map[string]LanguageFeature `json:"features"`
 }
 
 // UsageDetail is consumption against a single limit.
 type UsageDetail struct {
+	// Count is the amount used so far.
 	Count int64
+	// Limit is the allowed amount.
 	Limit int64
 }
 
@@ -86,23 +105,23 @@ type UsageDetail struct {
 func (d UsageDetail) LimitReached() bool { return d.Count >= d.Limit }
 
 // UsageProduct is the usage of one product in the current billing period.
-// Every field is optional in the API and nil when absent.
+// Every field is optional in the API and reads as its zero value when absent.
 type UsageProduct struct {
 	// ProductType is the product, e.g. "translate" or "write". Plain string:
 	// the API may add values.
-	ProductType *string `json:"product_type"`
+	ProductType string `json:"product_type"`
 	// BillingUnit is the unit of the counts, e.g. "characters" or "minutes".
-	BillingUnit *string `json:"billing_unit"`
+	BillingUnit string `json:"billing_unit"`
 	// APIKeyUnitCount is the units used by this API key.
-	APIKeyUnitCount *int64 `json:"api_key_unit_count"`
+	APIKeyUnitCount int64 `json:"api_key_unit_count"`
 	// AccountUnitCount is the units used by the whole account.
-	AccountUnitCount *int64 `json:"account_unit_count"`
+	AccountUnitCount int64 `json:"account_unit_count"`
 }
 
 // Usage is account usage for the current billing period, from GET /v2/usage.
 // The API's flat count/limit pairs are grouped into details. A detail is nil
 // when the account does not have it (the API sends only one of its count or
-// limit, or neither); the other fields are nil when absent.
+// limit, or neither); the other fields read as their zero value when absent.
 type Usage struct {
 	// Character is the account-wide character usage (translate and write).
 	Character *UsageDetail
@@ -115,12 +134,12 @@ type Usage struct {
 	SpeechToSpeechMinutes *UsageDetail
 	// Products is the per-product usage; nil when absent.
 	Products []UsageProduct
-	// StartTime is the start of the current billing period; nil when absent
-	// or not an RFC 3339 time.
-	StartTime *time.Time
-	// EndTime is the end of the current billing period; nil when absent or
-	// not an RFC 3339 time.
-	EndTime *time.Time
+	// StartTime is the start of the current billing period; the zero time
+	// (check IsZero) when absent or not an RFC 3339 time.
+	StartTime time.Time
+	// EndTime is the end of the current billing period; the zero time (check
+	// IsZero) when absent or not an RFC 3339 time.
+	EndTime time.Time
 }
 
 // AnyCharacterLimitReached reports whether Character or APIKeyCharacter has
@@ -145,6 +164,7 @@ type usageWire struct {
 	EndTime                    json.RawMessage `json:"end_time"`
 }
 
+// UnmarshalJSON decodes the API's flat usage object into the grouped fields.
 func (u *Usage) UnmarshalJSON(b []byte) error {
 	var w usageWire
 	if err := json.Unmarshal(b, &w); err != nil {
@@ -170,17 +190,17 @@ func usageDetail(count, limit *int64) *UsageDetail {
 }
 
 // optionalTime parses an RFC 3339 time tolerantly: a missing, null,
-// non-string or unparseable value reads as nil.
-func optionalTime(raw json.RawMessage) *time.Time {
+// non-string or unparseable value reads as the zero time.
+func optionalTime(raw json.RawMessage) time.Time {
 	var str string
 	if len(raw) == 0 || json.Unmarshal(raw, &str) != nil {
-		return nil
+		return time.Time{}
 	}
 	t, err := time.Parse(time.RFC3339Nano, str)
 	if err != nil {
-		return nil
+		return time.Time{}
 	}
-	return &t
+	return t
 }
 
 // GetSourceLanguages returns the languages the API can translate text from,

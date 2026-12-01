@@ -31,15 +31,14 @@ func TestGetUsage(t *testing.T) {
 		SpeechToTextMinutes:   &deepl.UsageDetail{Count: 12, Limit: 600},
 		SpeechToSpeechMinutes: &deepl.UsageDetail{Count: 3, Limit: 60},
 		Products: []deepl.UsageProduct{
-			{ProductType: deepl.Ptr("translate"), BillingUnit: deepl.Ptr("characters"),
-				APIKeyUnitCount: deepl.Ptr(int64(900)), AccountUnitCount: deepl.Ptr(int64(5000))},
-			{ProductType: deepl.Ptr("speech_to_text")},
+			{ProductType: "translate", BillingUnit: "characters", APIKeyUnitCount: 900, AccountUnitCount: 5000},
+			{ProductType: "speech_to_text"},
 		},
 	}
-	if u.StartTime == nil || !u.StartTime.Equal(start) || u.EndTime == nil || !u.EndTime.Equal(end) {
+	if !u.StartTime.Equal(start) || !u.EndTime.Equal(end) {
 		t.Errorf("start/end = %v/%v, want %v/%v", u.StartTime, u.EndTime, start, end)
 	}
-	u.StartTime, u.EndTime = nil, nil
+	u.StartTime, u.EndTime = time.Time{}, time.Time{}
 	if !reflect.DeepEqual(u, want) {
 		t.Errorf("got %#v\nwant %#v", u, want)
 	}
@@ -60,7 +59,7 @@ func TestGetUsageAbsentFields(t *testing.T) {
 }
 
 func TestGetUsageUnparseableTime(t *testing.T) {
-	// An unparseable start_time and a missing end_time read as nil; the rest
+	// An unparseable start_time and a missing end_time read as the zero time; the rest
 	// of the usage is still returned.
 	for _, start := range []string{`"November 2026"`, `12345`} {
 		s := newStub(t, ok(`{"character_count":10,"character_limit":100,"start_time":`+start+`}`))

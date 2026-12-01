@@ -31,7 +31,7 @@ func main() {
 	}
 
 	improved, err := client.RephraseText(context.Background(),
-		"This is a sentence that could be written more clearly.", "",
+		"This is a sentence that could be written more clearly.",
 		&deepl.RephraseTextOptions{WritingStyle: deepl.WritingStyleBusiness},
 	)
 	if err != nil {
