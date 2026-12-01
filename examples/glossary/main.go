@@ -31,7 +31,7 @@ func main() {
 	}
 	ctx := context.Background()
 
-	glossary, err := client.CreateMultilingualGlossary(ctx, "Example Glossary",
+	glossary, err := client.CreateGlossary(ctx, "Example Glossary",
 		[]deepl.GlossaryDictionaryEntries{{
 			SourceLang: "en",
 			TargetLang: "de",
@@ -42,7 +42,7 @@ func main() {
 	}
 	fmt.Println("created glossary:", glossary.ID)
 
-	glossary, err = client.UpdateMultilingualGlossaryDictionary(ctx, glossary.ID,
+	glossary, err = client.UpdateGlossaryDictionary(ctx, glossary.ID,
 		deepl.GlossaryDictionaryEntries{
 			SourceLang: "en",
 			TargetLang: "de",
@@ -52,7 +52,8 @@ func main() {
 		log.Fatal(err)
 	}
 
-	dict, err := client.GetMultilingualGlossaryDictionaryEntries(ctx, glossary.ID, "en", "de")
+	dict, err := client.GetGlossaryDictionaryEntries(ctx, glossary.ID,
+		deepl.LanguagePair{SourceLang: "en", TargetLang: "de"})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -60,7 +61,7 @@ func main() {
 		fmt.Printf("%s -> %s\n", source, target)
 	}
 
-	if err := client.DeleteMultilingualGlossary(ctx, glossary.ID); err != nil {
+	if err := client.DeleteGlossary(ctx, glossary.ID); err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println("deleted glossary")

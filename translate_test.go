@@ -286,7 +286,7 @@ func TestExtraBodyParametersNeedARequestBody(t *testing.T) {
 	ctx := context.Background()
 	calls := map[string]func(*deepl.Client) error{
 		"GET":    func(c *deepl.Client) error { _, err := c.GetTranslationMemory(ctx, "a", extra); return err },
-		"DELETE": func(c *deepl.Client) error { return c.DeleteMultilingualGlossary(ctx, "a", extra) },
+		"DELETE": func(c *deepl.Client) error { return c.DeleteGlossary(ctx, "a", extra) },
 		"storage PUT": func(c *deepl.Client) error {
 			return c.UploadTranslationMemoryFile(ctx, deepl.TranslationMemoryImport{UploadURL: "http://example.invalid/x"}, []byte("x"), nil, extra)
 		},

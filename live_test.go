@@ -69,7 +69,7 @@ func TestLiveErrors(t *testing.T) {
 	if _, err := bad.GetUsage(ctx); !errors.Is(err, deepl.ErrAuthorization) {
 		t.Errorf("invalid key → %v, want ErrAuthorization", err)
 	}
-	_, err = liveClient(t).GetMultilingualGlossary(ctx, deepl.GlossaryID("00000000-0000-0000-0000-000000000000"))
+	_, err = liveClient(t).GetGlossary(ctx, deepl.GlossaryID("00000000-0000-0000-0000-000000000000"))
 	var de *deepl.Error
 	if !errors.Is(err, deepl.ErrNotFound) || !errors.As(err, &de) || de.StatusCode != 404 || de.Message == "" {
 		t.Errorf("unknown glossary → %#v, want ErrNotFound with status 404 and the API message", err)

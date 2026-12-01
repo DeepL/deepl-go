@@ -24,6 +24,8 @@ var wantGlossary = deepl.Glossary{
 	CreationTime: time.Date(2021, 8, 3, 14, 16, 18, 329_000_000, time.UTC),
 }
 
+var enDePair = deepl.LanguagePair{SourceLang: "en", TargetLang: "de"}
+
 func enDe(entries deepl.GlossaryEntries) deepl.GlossaryDictionaryEntries {
 	return deepl.GlossaryDictionaryEntries{SourceLang: "en", TargetLang: "de", Entries: entries}
 }
@@ -85,9 +87,9 @@ func TestGlossaryEntriesToTSV(t *testing.T) {
 	}
 }
 
-func TestCreateMultilingualGlossary(t *testing.T) {
+func TestCreateGlossary(t *testing.T) {
 	s := newStub(t, stubResponse{status: 201, body: glossaryJSON})
-	g, err := s.client().CreateMultilingualGlossary(context.Background(), "My Glossary",
+	g, err := s.client().CreateGlossary(context.Background(), "My Glossary",
 		[]deepl.GlossaryDictionaryEntries{
 			enDe(deepl.GlossaryEntries{"Hello": " Guten Tag ", "Bye": "Tschüss"}),
 			{SourceLang: "de", TargetLang: "en", Entries: deepl.GlossaryEntries{"Hallo": "Hello"}},
@@ -103,21 +105,37 @@ func TestCreateMultilingualGlossary(t *testing.T) {
 			`{"source_lang":"de","target_lang":"en","entries":"Hallo\tHello","entries_format":"tsv"}],"x":1}`)
 }
 
-func TestCreateMultilingualGlossaryFromCSV(t *testing.T) {
-	s := newStub(t, stubResponse{status: 201, body: glossaryJSON})
-	g, err := s.client().CreateMultilingualGlossaryFromCSV(context.Background(), "My Glossary", "en", "de",
-		"Hello,Hallo\nBye,Tschüss", nil, deepl.WithExtraBodyParameters(map[string]any{"x": nil}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertGlossary(t, g)
-	assertRequest(t, s.only(), "POST", "/v3/glossaries", "",
-		`{"name":"My Glossary","dictionaries":[{"source_lang":"en","target_lang":"de","entries":"Hello,Hallo\nBye,Tschüss","entries_format":"csv"}],"x":null}`)
+func TestGlossaryDictionaryCSV(t *testing.T) {
+	csv := deepl.GlossaryDictionaryEntries{SourceLang: "en", TargetLang: "de", CSV: "Hello,Hallo\nBye,Tschüss"}
+	const csvBody = `{"source_lang":"en","target_lang":"de","entries":"Hello,Hallo\nBye,Tschüss","entries_format":"csv"}`
+	ctx := context.Background()
+
+	t.Run("create", func(t *testing.T) {
+		s := newStub(t, stubResponse{status: 201, body: glossaryJSON})
+		if _, err := s.client().CreateGlossary(ctx, "My Glossary", []deepl.GlossaryDictionaryEntries{csv}, nil); err != nil {
+			t.Fatal(err)
+		}
+		assertRequest(t, s.only(), "POST", "/v3/glossaries", "", `{"name":"My Glossary","dictionaries":[`+csvBody+`]}`)
+	})
+	t.Run("update", func(t *testing.T) {
+		s := newStub(t, ok(glossaryJSON))
+		if _, err := s.client().UpdateGlossaryDictionary(ctx, glossaryID, csv, nil); err != nil {
+			t.Fatal(err)
+		}
+		assertRequest(t, s.only(), "PATCH", "/v3/glossaries/"+glossaryID, "", `{"dictionaries":[`+csvBody+`]}`)
+	})
+	t.Run("replace", func(t *testing.T) {
+		s := newStub(t, ok(dictInfoJSON))
+		if _, err := s.client().ReplaceGlossaryDictionary(ctx, glossaryID, csv, nil); err != nil {
+			t.Fatal(err)
+		}
+		assertRequest(t, s.only(), "PUT", "/v3/glossaries/"+glossaryID+"/dictionaries", "", csvBody)
+	})
 }
 
-func TestListMultilingualGlossaries(t *testing.T) {
+func TestListGlossaries(t *testing.T) {
 	s := newStub(t, ok(`{"glossaries":[`+glossaryJSON+`]}`))
-	gs, err := s.client().ListMultilingualGlossaries(context.Background())
+	gs, err := s.client().ListGlossaries(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,9 +146,9 @@ func TestListMultilingualGlossaries(t *testing.T) {
 	assertRequest(t, s.only(), "GET", "/v3/glossaries", "", "")
 }
 
-func TestGetMultilingualGlossary(t *testing.T) {
+func TestGetGlossary(t *testing.T) {
 	s := newStub(t, ok(glossaryJSON))
-	g, err := s.client().GetMultilingualGlossary(context.Background(), glossaryID)
+	g, err := s.client().GetGlossary(context.Background(), glossaryID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,23 +156,23 @@ func TestGetMultilingualGlossary(t *testing.T) {
 	assertRequest(t, s.only(), "GET", "/v3/glossaries/"+glossaryID, "", "")
 }
 
-func TestUpdateMultilingualGlossary(t *testing.T) {
+func TestUpdateGlossary(t *testing.T) {
 	cases := []struct {
 		name string
-		opts *deepl.UpdateMultilingualGlossaryOptions
+		opts *deepl.UpdateGlossaryOptions
 		body string
 	}{
 		{"nil options", nil, `{}`},
-		{"empty options", &deepl.UpdateMultilingualGlossaryOptions{}, `{}`},
-		{"name", &deepl.UpdateMultilingualGlossaryOptions{Name: "New"}, `{"name":"New"}`},
-		{"dictionaries", &deepl.UpdateMultilingualGlossaryOptions{
+		{"empty options", &deepl.UpdateGlossaryOptions{}, `{}`},
+		{"name", &deepl.UpdateGlossaryOptions{Name: "New"}, `{"name":"New"}`},
+		{"dictionaries", &deepl.UpdateGlossaryOptions{
 			Dictionaries: []deepl.GlossaryDictionaryEntries{enDe(deepl.GlossaryEntries{"Hi": "Hallo"})},
 		}, `{"dictionaries":[{"source_lang":"en","target_lang":"de","entries":"Hi\tHallo","entries_format":"tsv"}]}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newStub(t, ok(glossaryJSON))
-			g, err := s.client().UpdateMultilingualGlossary(context.Background(), glossaryID, tc.opts)
+			g, err := s.client().UpdateGlossary(context.Background(), glossaryID, tc.opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -164,9 +182,9 @@ func TestUpdateMultilingualGlossary(t *testing.T) {
 	}
 }
 
-func TestUpdateMultilingualGlossaryName(t *testing.T) {
+func TestUpdateGlossaryName(t *testing.T) {
 	s := newStub(t, ok(glossaryJSON))
-	g, err := s.client().UpdateMultilingualGlossaryName(context.Background(), glossaryID, "Renamed")
+	g, err := s.client().UpdateGlossaryName(context.Background(), glossaryID, "Renamed", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,10 +192,10 @@ func TestUpdateMultilingualGlossaryName(t *testing.T) {
 	assertRequest(t, s.only(), "PATCH", "/v3/glossaries/"+glossaryID, "", `{"name":"Renamed"}`)
 }
 
-func TestUpdateMultilingualGlossaryDictionary(t *testing.T) {
+func TestUpdateGlossaryDictionary(t *testing.T) {
 	s := newStub(t, ok(glossaryJSON))
-	g, err := s.client().UpdateMultilingualGlossaryDictionary(context.Background(), glossaryID,
-		enDe(deepl.GlossaryEntries{"Hi": "Hallo"}), nil)
+	g, err := s.client().UpdateGlossaryDictionary(context.Background(), glossaryID,
+		enDe(deepl.GlossaryEntries{"Hi": "Hallo"}), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,21 +204,9 @@ func TestUpdateMultilingualGlossaryDictionary(t *testing.T) {
 		`{"dictionaries":[{"source_lang":"en","target_lang":"de","entries":"Hi\tHallo","entries_format":"tsv"}]}`)
 }
 
-func TestUpdateMultilingualGlossaryDictionaryFromCSV(t *testing.T) {
-	s := newStub(t, ok(glossaryJSON))
-	g, err := s.client().UpdateMultilingualGlossaryDictionaryFromCSV(context.Background(), glossaryID,
-		"en", "de", "Hi,Hallo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertGlossary(t, g)
-	assertRequest(t, s.only(), "PATCH", "/v3/glossaries/"+glossaryID, "",
-		`{"dictionaries":[{"source_lang":"en","target_lang":"de","entries":"Hi,Hallo","entries_format":"csv"}]}`)
-}
-
-func TestReplaceMultilingualGlossaryDictionary(t *testing.T) {
+func TestReplaceGlossaryDictionary(t *testing.T) {
 	s := newStub(t, ok(dictInfoJSON))
-	info, err := s.client().ReplaceMultilingualGlossaryDictionary(context.Background(), glossaryID,
+	info, err := s.client().ReplaceGlossaryDictionary(context.Background(), glossaryID,
 		enDe(deepl.GlossaryEntries{"Hello": "Guten Tag", "Goodbye": "Tschüss"}),
 		nil)
 	if err != nil {
@@ -213,23 +219,9 @@ func TestReplaceMultilingualGlossaryDictionary(t *testing.T) {
 		`{"source_lang":"en","target_lang":"de","entries":"Goodbye\tTschüss\nHello\tGuten Tag","entries_format":"tsv"}`)
 }
 
-func TestReplaceMultilingualGlossaryDictionaryFromCSV(t *testing.T) {
-	s := newStub(t, ok(dictInfoJSON))
-	info, err := s.client().ReplaceMultilingualGlossaryDictionaryFromCSV(context.Background(), glossaryID,
-		"en", "de", "Hello,Hallo\nBye,Tschüss", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.EntryCount != 2 {
-		t.Fatalf("got %+v", info)
-	}
-	assertRequest(t, s.only(), "PUT", "/v3/glossaries/"+glossaryID+"/dictionaries", "",
-		`{"source_lang":"en","target_lang":"de","entries":"Hello,Hallo\nBye,Tschüss","entries_format":"csv"}`)
-}
-
-func TestGetMultilingualGlossaryDictionaryEntries(t *testing.T) {
+func TestGetGlossaryDictionaryEntries(t *testing.T) {
 	s := newStub(t, ok(`{"dictionaries":[{"source_lang":"en","target_lang":"de","entries":"Hello\tGuten Tag\nBye\tTschüss","entries_format":"tsv"}]}`))
-	d, err := s.client().GetMultilingualGlossaryDictionaryEntries(context.Background(), glossaryID, "en", "de")
+	d, err := s.client().GetGlossaryDictionaryEntries(context.Background(), glossaryID, enDePair)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,9 +231,9 @@ func TestGetMultilingualGlossaryDictionaryEntries(t *testing.T) {
 	assertRequest(t, s.only(), "GET", "/v3/glossaries/"+glossaryID+"/entries", "source_lang=en&target_lang=de", "")
 }
 
-func TestGetMultilingualGlossaryDictionaryEntriesNoDictionary(t *testing.T) {
+func TestGetGlossaryDictionaryEntriesNoDictionary(t *testing.T) {
 	s := newStub(t, ok(`{"dictionaries":[]}`))
-	_, err := s.client().GetMultilingualGlossaryDictionaryEntries(context.Background(), glossaryID, "en", "de")
+	_, err := s.client().GetGlossaryDictionaryEntries(context.Background(), glossaryID, enDePair)
 	var de *deepl.Error
 	if !errors.Is(err, deepl.ErrNotFound) || !errors.As(err, &de) || de.ShouldRetry || de.StatusCode != 0 {
 		t.Fatalf("got %#v, want ErrNotFound without a status", err)
@@ -251,39 +243,40 @@ func TestGetMultilingualGlossaryDictionaryEntriesNoDictionary(t *testing.T) {
 	}
 }
 
-func TestGetMultilingualGlossaryDictionaryEntriesBadTSV(t *testing.T) {
+func TestGetGlossaryDictionaryEntriesBadTSV(t *testing.T) {
 	s := newStub(t, ok(`{"dictionaries":[{"source_lang":"en","target_lang":"de","entries":"no tab","entries_format":"tsv"}]}`))
-	_, err := s.client().GetMultilingualGlossaryDictionaryEntries(context.Background(), glossaryID, "en", "de")
+	_, err := s.client().GetGlossaryDictionaryEntries(context.Background(), glossaryID, enDePair)
 	var de *deepl.Error
 	if !errors.As(err, &de) || de.StatusCode != 200 {
 		t.Fatalf("got %#v, want a *deepl.Error for the unparsable response", err)
 	}
 }
 
-func TestDeleteMultilingualGlossaryDictionary(t *testing.T) {
+func TestDeleteGlossaryDictionary(t *testing.T) {
 	s := newStub(t)
-	if err := s.client().DeleteMultilingualGlossaryDictionary(context.Background(), glossaryID, "en", "de"); err != nil {
+	if err := s.client().DeleteGlossaryDictionary(context.Background(), glossaryID, enDePair); err != nil {
 		t.Fatal(err)
 	}
 	assertRequest(t, s.only(), "DELETE", "/v3/glossaries/"+glossaryID+"/dictionaries", "source_lang=en&target_lang=de", "")
 }
 
-func TestDeleteMultilingualGlossary(t *testing.T) {
+func TestDeleteGlossary(t *testing.T) {
 	s := newStub(t)
-	if err := s.client().DeleteMultilingualGlossary(context.Background(), glossaryID); err != nil {
+	if err := s.client().DeleteGlossary(context.Background(), glossaryID); err != nil {
 		t.Fatal(err)
 	}
 	assertRequest(t, s.only(), "DELETE", "/v3/glossaries/"+glossaryID, "", "")
 }
 
-// TestMultilingualGlossaryArgumentErrors has one case per argument error the
+// TestGlossaryArgumentErrors has one case per argument error the
 // methods return; none sends a request.
-func TestMultilingualGlossaryArgumentErrors(t *testing.T) {
+func TestGlossaryArgumentErrors(t *testing.T) {
 	ctx := context.Background()
 	id := deepl.GlossaryID(glossaryID)
 	good := enDe(deepl.GlossaryEntries{"a": "b"})
 	bad := enDe(deepl.GlossaryEntries{"a": " "})
 	noEntries := enDe(nil)
+	both := deepl.GlossaryDictionaryEntries{SourceLang: "en", TargetLang: "de", Entries: deepl.GlossaryEntries{"a": "b"}, CSV: "a,b"}
 	noSource := deepl.GlossaryDictionaryEntries{TargetLang: "de", Entries: deepl.GlossaryEntries{"a": "b"}}
 	noTarget := deepl.GlossaryDictionaryEntries{SourceLang: "en", Entries: deepl.GlossaryEntries{"a": "b"}}
 	dicts := func(d ...deepl.GlossaryDictionaryEntries) []deepl.GlossaryDictionaryEntries {
@@ -291,105 +284,82 @@ func TestMultilingualGlossaryArgumentErrors(t *testing.T) {
 	}
 	type call func(*deepl.Client) error
 	create := func(name string, d []deepl.GlossaryDictionaryEntries) call {
-		return func(c *deepl.Client) error { _, err := c.CreateMultilingualGlossary(ctx, name, d, nil); return err }
-	}
-	createCSV := func(name, src, tgt string) call {
-		return func(c *deepl.Client) error {
-			_, err := c.CreateMultilingualGlossaryFromCSV(ctx, name, src, tgt, "a,b", nil)
-			return err
-		}
+		return func(c *deepl.Client) error { _, err := c.CreateGlossary(ctx, name, d, nil); return err }
 	}
 	get := func(g deepl.GlossaryID) call {
-		return func(c *deepl.Client) error { _, err := c.GetMultilingualGlossary(ctx, g); return err }
+		return func(c *deepl.Client) error { _, err := c.GetGlossary(ctx, g); return err }
 	}
 	update := func(g deepl.GlossaryID, d ...deepl.GlossaryDictionaryEntries) call {
 		return func(c *deepl.Client) error {
-			_, err := c.UpdateMultilingualGlossary(ctx, g, &deepl.UpdateMultilingualGlossaryOptions{Dictionaries: d})
+			_, err := c.UpdateGlossary(ctx, g, &deepl.UpdateGlossaryOptions{Dictionaries: d})
 			return err
 		}
 	}
 	rename := func(g deepl.GlossaryID, name string) call {
-		return func(c *deepl.Client) error { _, err := c.UpdateMultilingualGlossaryName(ctx, g, name, nil); return err }
+		return func(c *deepl.Client) error { _, err := c.UpdateGlossaryName(ctx, g, name, nil); return err }
 	}
 	updateDict := func(g deepl.GlossaryID, d deepl.GlossaryDictionaryEntries) call {
 		return func(c *deepl.Client) error {
-			_, err := c.UpdateMultilingualGlossaryDictionary(ctx, g, d, nil)
-			return err
-		}
-	}
-	updateCSV := func(g deepl.GlossaryID, src, tgt, csv string) call {
-		return func(c *deepl.Client) error {
-			_, err := c.UpdateMultilingualGlossaryDictionaryFromCSV(ctx, g, src, tgt, csv, nil)
+			_, err := c.UpdateGlossaryDictionary(ctx, g, d, nil)
 			return err
 		}
 	}
 	replace := func(g deepl.GlossaryID, d deepl.GlossaryDictionaryEntries) call {
 		return func(c *deepl.Client) error {
-			_, err := c.ReplaceMultilingualGlossaryDictionary(ctx, g, d, nil)
-			return err
-		}
-	}
-	replaceCSV := func(g deepl.GlossaryID, src, tgt, csv string) call {
-		return func(c *deepl.Client) error {
-			_, err := c.ReplaceMultilingualGlossaryDictionaryFromCSV(ctx, g, src, tgt, csv, nil)
+			_, err := c.ReplaceGlossaryDictionary(ctx, g, d, nil)
 			return err
 		}
 	}
 	entries := func(g deepl.GlossaryID, src, tgt string) call {
 		return func(c *deepl.Client) error {
-			_, err := c.GetMultilingualGlossaryDictionaryEntries(ctx, g, src, tgt)
+			_, err := c.GetGlossaryDictionaryEntries(ctx, g, deepl.LanguagePair{SourceLang: src, TargetLang: tgt})
 			return err
 		}
 	}
 	delDict := func(g deepl.GlossaryID, src, tgt string) call {
-		return func(c *deepl.Client) error { return c.DeleteMultilingualGlossaryDictionary(ctx, g, src, tgt) }
+		return func(c *deepl.Client) error {
+			return c.DeleteGlossaryDictionary(ctx, g, deepl.LanguagePair{SourceLang: src, TargetLang: tgt})
+		}
 	}
 	del := func(g deepl.GlossaryID) call {
-		return func(c *deepl.Client) error { return c.DeleteMultilingualGlossary(ctx, g) }
+		return func(c *deepl.Client) error { return c.DeleteGlossary(ctx, g) }
 	}
 
 	cases := map[string]call{
-		"Create: empty name":              create("", dicts(good)),
-		"Create: no dictionaries":         create("g", nil),
-		"Create: dictionary no entries":   create("g", dicts(good, noEntries)),
-		"Create: invalid term":            create("g", dicts(bad)),
-		"Create: empty sourceLang":        create("g", dicts(noSource)),
-		"Create: empty targetLang":        create("g", dicts(noTarget)),
-		"CreateFromCSV: empty name":       createCSV("", "en", "de"),
-		"CreateFromCSV: empty sourceLang": createCSV("g", "", "de"),
-		"CreateFromCSV: empty targetLang": createCSV("g", "en", ""),
-		"Get: empty id":                   get(""),
-		"Update: empty id":                update(""),
-		"Update: invalid term":            update(id, bad),
-		"Update: empty sourceLang":        update(id, noSource),
-		"Update: empty targetLang":        update(id, noTarget),
-		"UpdateName: empty id":            rename("", "n"),
-		"UpdateName: empty name":          rename(id, ""),
-		"UpdateDict: empty id":            updateDict("", good),
-		"UpdateDict: no entries":          updateDict(id, noEntries),
-		"UpdateDict: invalid term":        updateDict(id, bad),
-		"UpdateDict: empty sourceLang":    updateDict(id, noSource),
-		"UpdateDict: empty targetLang":    updateDict(id, noTarget),
-		"UpdateCSV: empty id":             updateCSV("", "en", "de", "a,b"),
-		"UpdateCSV: empty CSV":            updateCSV(id, "en", "de", ""),
-		"UpdateCSV: empty sourceLang":     updateCSV(id, "", "de", "a,b"),
-		"UpdateCSV: empty targetLang":     updateCSV(id, "en", "", "a,b"),
-		"Replace: empty id":               replace("", good),
-		"Replace: no entries":             replace(id, noEntries),
-		"Replace: invalid term":           replace(id, bad),
-		"Replace: empty sourceLang":       replace(id, noSource),
-		"Replace: empty targetLang":       replace(id, noTarget),
-		"ReplaceCSV: empty id":            replaceCSV("", "en", "de", "a,b"),
-		"ReplaceCSV: empty CSV":           replaceCSV(id, "en", "de", ""),
-		"ReplaceCSV: empty sourceLang":    replaceCSV(id, "", "de", "a,b"),
-		"ReplaceCSV: empty targetLang":    replaceCSV(id, "en", "", "a,b"),
-		"Entries: empty id":               entries("", "en", "de"),
-		"Entries: empty sourceLang":       entries(id, "", "de"),
-		"Entries: empty targetLang":       entries(id, "en", ""),
-		"DeleteDict: empty id":            delDict("", "en", "de"),
-		"DeleteDict: empty sourceLang":    delDict(id, "", "de"),
-		"DeleteDict: empty targetLang":    delDict(id, "en", ""),
-		"Delete: empty id":                del(""),
+		"Create: empty name":            create("", dicts(good)),
+		"Create: no dictionaries":       create("g", nil),
+		"Create: dictionary no entries": create("g", dicts(good, noEntries)),
+		"Create: both Entries and CSV":  create("g", dicts(both)),
+		"Create: invalid term":          create("g", dicts(bad)),
+		"Create: empty sourceLang":      create("g", dicts(noSource)),
+		"Create: empty targetLang":      create("g", dicts(noTarget)),
+		"Get: empty id":                 get(""),
+		"Update: empty id":              update(""),
+		"Update: dictionary no entries": update(id, noEntries),
+		"Update: both Entries and CSV":  update(id, both),
+		"Update: invalid term":          update(id, bad),
+		"Update: empty sourceLang":      update(id, noSource),
+		"Update: empty targetLang":      update(id, noTarget),
+		"UpdateName: empty id":          rename("", "n"),
+		"UpdateName: empty name":        rename(id, ""),
+		"UpdateDict: empty id":          updateDict("", good),
+		"UpdateDict: no entries":        updateDict(id, noEntries),
+		"UpdateDict: invalid term":      updateDict(id, bad),
+		"UpdateDict: empty sourceLang":  updateDict(id, noSource),
+		"UpdateDict: empty targetLang":  updateDict(id, noTarget),
+		"Replace: empty id":             replace("", good),
+		"Replace: no entries":           replace(id, noEntries),
+		"Replace: both Entries and CSV": replace(id, both),
+		"Replace: invalid term":         replace(id, bad),
+		"Replace: empty sourceLang":     replace(id, noSource),
+		"Replace: empty targetLang":     replace(id, noTarget),
+		"Entries: empty id":             entries("", "en", "de"),
+		"Entries: empty sourceLang":     entries(id, "", "de"),
+		"Entries: empty targetLang":     entries(id, "en", ""),
+		"DeleteDict: empty id":          delDict("", "en", "de"),
+		"DeleteDict: empty sourceLang":  delDict(id, "", "de"),
+		"DeleteDict: empty targetLang":  delDict(id, "en", ""),
+		"Delete: empty id":              del(""),
 	}
 	for name, fn := range cases {
 		t.Run(name, func(t *testing.T) {

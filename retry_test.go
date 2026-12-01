@@ -89,14 +89,10 @@ func TestRetryThenSuccess(t *testing.T) {
 func createCalls() map[string]func(*deepl.Client) error {
 	ctx := context.Background()
 	return map[string]func(*deepl.Client) error{
-		"CreateMultilingualGlossary": func(c *deepl.Client) error {
-			_, err := c.CreateMultilingualGlossary(ctx, "g", []deepl.GlossaryDictionaryEntries{
+		"CreateGlossary": func(c *deepl.Client) error {
+			_, err := c.CreateGlossary(ctx, "g", []deepl.GlossaryDictionaryEntries{
 				{SourceLang: "en", TargetLang: "de", Entries: deepl.GlossaryEntries{"a": "b"}},
 			}, nil)
-			return err
-		},
-		"CreateMultilingualGlossaryFromCSV": func(c *deepl.Client) error {
-			_, err := c.CreateMultilingualGlossaryFromCSV(ctx, "g", "en", "de", "a,b", nil)
 			return err
 		},
 		"CreateStyleRule": func(c *deepl.Client) error {
@@ -208,7 +204,7 @@ func TestCreateNotRetriedAfterRequestWritten(t *testing.T) {
 
 func TestNonCreateRetriedAfterRequestWritten(t *testing.T) {
 	server, hits := closingServer(t)
-	_, err := clientFor(t, server, deepl.WithMaxRetries(2)).UpdateMultilingualGlossaryName(context.Background(), deepl.GlossaryID("id"), "n", nil)
+	_, err := clientFor(t, server, deepl.WithMaxRetries(2)).UpdateGlossaryName(context.Background(), deepl.GlossaryID("id"), "n", nil)
 	var de *deepl.Error
 	if !errors.Is(err, deepl.ErrConnection) || !errors.As(err, &de) || !de.ShouldRetry || de.StatusCode != 0 {
 		t.Fatalf("got %#v, want ErrConnection with ShouldRetry true", err)
@@ -234,7 +230,7 @@ func cutOffServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
 
 func TestCutOffBody(t *testing.T) {
 	server, hits := cutOffServer(t)
-	_, err := clientFor(t, server, deepl.WithMaxRetries(2)).GetMultilingualGlossary(context.Background(), deepl.GlossaryID("id"))
+	_, err := clientFor(t, server, deepl.WithMaxRetries(2)).GetGlossary(context.Background(), deepl.GlossaryID("id"))
 	var de *deepl.Error
 	if !errors.Is(err, deepl.ErrConnection) || !errors.As(err, &de) || !de.ShouldRetry {
 		t.Fatalf("read: got %#v, want ErrConnection with ShouldRetry true", err)
@@ -244,7 +240,7 @@ func TestCutOffBody(t *testing.T) {
 	}
 
 	server, hits = cutOffServer(t)
-	_, err = clientFor(t, server, deepl.WithMaxRetries(2)).CreateMultilingualGlossaryFromCSV(context.Background(), "g", "en", "de", "a,b", nil)
+	_, err = clientFor(t, server, deepl.WithMaxRetries(2)).CreateGlossary(context.Background(), "g", []deepl.GlossaryDictionaryEntries{{SourceLang: "en", TargetLang: "de", CSV: "a,b"}}, nil)
 	if !errors.Is(err, deepl.ErrConnection) || !errors.As(err, &de) || !de.ShouldRetry {
 		t.Fatalf("create: got %#v, want ErrConnection with ShouldRetry true", err)
 	}

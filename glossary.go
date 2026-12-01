@@ -94,8 +94,8 @@ type GlossaryDictionary struct {
 	EntryCount int    `json:"entry_count"`
 }
 
-// Glossary is a multilingual glossary's metadata. Entries are
-// fetched per dictionary with [Client.GetMultilingualGlossaryDictionaryEntries].
+// Glossary is a glossary's metadata. Entries are fetched per dictionary with
+// [Client.GetGlossaryDictionaryEntries].
 type Glossary struct {
 	ID           GlossaryID           `json:"glossary_id"`
 	Name         string               `json:"name"`
@@ -103,27 +103,27 @@ type Glossary struct {
 	CreationTime time.Time            `json:"creation_time"`
 }
 
-// GlossaryDictionaryEntries is one dictionary of a glossary with its
-// entries.
+// GlossaryDictionaryEntries is one dictionary of a glossary with its entries.
+//
+// When sent, exactly one of Entries and CSV must be set: Entries go on the wire
+// as TSV, CSV as given (source term, target term per row). When returned by
+// [Client.GetGlossaryDictionaryEntries], Entries is set and CSV is empty.
 type GlossaryDictionaryEntries struct {
 	SourceLang string
 	TargetLang string
 	Entries    GlossaryEntries
+	CSV        string
 }
 
-// CreateMultilingualGlossaryOptions are the optional parameters of
-// [Client.CreateMultilingualGlossary] and
-// [Client.CreateMultilingualGlossaryFromCSV].
-type CreateMultilingualGlossaryOptions struct{}
+// CreateGlossaryOptions are the optional parameters of [Client.CreateGlossary].
+type CreateGlossaryOptions struct{}
 
-// ReplaceMultilingualGlossaryDictionaryOptions are the optional parameters of
-// [Client.ReplaceMultilingualGlossaryDictionary] and
-// [Client.ReplaceMultilingualGlossaryDictionaryFromCSV].
-type ReplaceMultilingualGlossaryDictionaryOptions struct{}
+// ListGlossariesOptions are the optional parameters of [Client.ListGlossaries].
+type ListGlossariesOptions struct{}
 
-// UpdateMultilingualGlossaryOptions are the changes of
-// [Client.UpdateMultilingualGlossary]. Only the fields set are sent.
-type UpdateMultilingualGlossaryOptions struct {
+// UpdateGlossaryOptions are the changes of [Client.UpdateGlossary]. Only the
+// fields set are sent.
+type UpdateGlossaryOptions struct {
 	// Name is the new name; "" leaves it unchanged.
 	Name string
 	// Dictionaries are merged into the glossary: each dictionary's entries are
@@ -131,6 +131,18 @@ type UpdateMultilingualGlossaryOptions struct {
 	// missing. nil leaves the dictionaries unchanged.
 	Dictionaries []GlossaryDictionaryEntries
 }
+
+// UpdateGlossaryNameOptions are the optional parameters of
+// [Client.UpdateGlossaryName].
+type UpdateGlossaryNameOptions struct{}
+
+// UpdateGlossaryDictionaryOptions are the optional parameters of
+// [Client.UpdateGlossaryDictionary].
+type UpdateGlossaryDictionaryOptions struct{}
+
+// ReplaceGlossaryDictionaryOptions are the optional parameters of
+// [Client.ReplaceGlossaryDictionary].
+type ReplaceGlossaryDictionaryOptions struct{}
 
 // dictionaryBody is one element of a request's `dictionaries` list, and the
 // body of a dictionary replace.
@@ -170,22 +182,27 @@ func glossaryPath(id GlossaryID) (string, error) {
 
 func checkLanguagePair(sourceLang, targetLang string) error {
 	if sourceLang == "" {
-		return newArgumentError("sourceLang must not be empty")
+		return newArgumentError("SourceLang must not be empty")
 	}
 	if targetLang == "" {
-		return newArgumentError("targetLang must not be empty")
+		return newArgumentError("TargetLang must not be empty")
 	}
 	return nil
 }
 
-// tsvDictionary checks a dictionary and encodes its entries as TSV. An empty
-// dictionary is an error only if requireEntries is set.
-func tsvDictionary(d GlossaryDictionaryEntries, requireEntries bool) (dictionaryBody, error) {
+// dictionary checks a dictionary and encodes its entries: Entries as TSV, or
+// CSV as given. Exactly one of them must be set.
+func (d GlossaryDictionaryEntries) dictionary() (dictionaryBody, error) {
 	if err := checkLanguagePair(d.SourceLang, d.TargetLang); err != nil {
 		return dictionaryBody{}, err
 	}
-	if requireEntries && len(d.Entries) == 0 {
-		return dictionaryBody{}, newArgumentError("glossary dictionary entries must not be empty")
+	switch {
+	case len(d.Entries) > 0 && d.CSV != "":
+		return dictionaryBody{}, newArgumentError("glossary dictionary must set only one of Entries and CSV")
+	case d.CSV != "":
+		return dictionaryBody{SourceLang: d.SourceLang, TargetLang: d.TargetLang, Entries: d.CSV, EntriesFormat: "csv"}, nil
+	case len(d.Entries) == 0:
+		return dictionaryBody{}, newArgumentError("glossary dictionary must set one of Entries and CSV")
 	}
 	tsv, err := d.Entries.ToTSV()
 	if err != nil {
@@ -194,21 +211,27 @@ func tsvDictionary(d GlossaryDictionaryEntries, requireEntries bool) (dictionary
 	return dictionaryBody{SourceLang: d.SourceLang, TargetLang: d.TargetLang, Entries: tsv, EntriesFormat: "tsv"}, nil
 }
 
-func csvDictionary(sourceLang, targetLang, csv string) (dictionaryBody, error) {
-	if err := checkLanguagePair(sourceLang, targetLang); err != nil {
-		return dictionaryBody{}, err
+func dictionaryBodies(ds []GlossaryDictionaryEntries) ([]dictionaryBody, error) {
+	var bodies []dictionaryBody
+	for _, d := range ds {
+		db, err := d.dictionary()
+		if err != nil {
+			return nil, err
+		}
+		bodies = append(bodies, db)
 	}
-	return dictionaryBody{SourceLang: sourceLang, TargetLang: targetLang, Entries: csv, EntriesFormat: "csv"}, nil
+	return bodies, nil
 }
 
-// CreateMultilingualGlossary creates a glossary with one dictionary per
-// language pair. As a create, it is retried only on 429 and on failures before
-// the request was sent, so a retry never duplicates the glossary.
+// CreateGlossary creates a glossary with one dictionary per language pair. As
+// a create, it is retried only on 429 and on failures before the request was
+// sent, so a retry never duplicates the glossary.
 //
 // It returns an [*ArgumentError] without sending a request for an empty name,
-// no dictionaries, a dictionary without entries or with an empty language, or
-// an invalid term (see [GlossaryEntries.ToTSV]).
-func (c *Client) CreateMultilingualGlossary(ctx context.Context, name string, dictionaries []GlossaryDictionaryEntries, opts *CreateMultilingualGlossaryOptions, reqOpts ...RequestOption) (Glossary, error) {
+// no dictionaries, a dictionary with an empty language, a dictionary that sets
+// neither or both of Entries and CSV, or an invalid term (see
+// [GlossaryEntries.ToTSV]).
+func (c *Client) CreateGlossary(ctx context.Context, name string, dictionaries []GlossaryDictionaryEntries, opts *CreateGlossaryOptions, reqOpts ...RequestOption) (Glossary, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return Glossary{}, err
@@ -219,49 +242,19 @@ func (c *Client) CreateMultilingualGlossary(ctx context.Context, name string, di
 	if len(dictionaries) == 0 {
 		return Glossary{}, newArgumentError("dictionaries must not be empty")
 	}
-	body := createGlossaryRequest{Name: name}
-	for _, d := range dictionaries {
-		db, err := tsvDictionary(d, true)
-		if err != nil {
-			return Glossary{}, err
-		}
-		body.Dictionaries = append(body.Dictionaries, db)
-	}
-	return c.createGlossary(ctx, rc, body)
-}
-
-// CreateMultilingualGlossaryFromCSV creates a glossary with one dictionary whose
-// entries are given as CSV (source term, target term per row). Retried like
-// [Client.CreateMultilingualGlossary].
-//
-// It returns an [*ArgumentError] without sending a request for an empty name or
-// language.
-func (c *Client) CreateMultilingualGlossaryFromCSV(ctx context.Context, name, sourceLang, targetLang, csv string, opts *CreateMultilingualGlossaryOptions, reqOpts ...RequestOption) (Glossary, error) {
-	rc, err := c.newRequestConfig(reqOpts)
+	bodies, err := dictionaryBodies(dictionaries)
 	if err != nil {
 		return Glossary{}, err
 	}
-	if name == "" {
-		return Glossary{}, newArgumentError("name must not be empty")
-	}
-	db, err := csvDictionary(sourceLang, targetLang, csv)
-	if err != nil {
-		return Glossary{}, err
-	}
-	return c.createGlossary(ctx, rc, createGlossaryRequest{Name: name, Dictionaries: []dictionaryBody{db}})
-}
-
-func (c *Client) createGlossary(ctx context.Context, rc *requestConfig, body createGlossaryRequest) (Glossary, error) {
 	var g Glossary
-	if err := c.sendJSON(ctx, rc, http.MethodPost, "/v3/glossaries", body, true, &g); err != nil {
+	if err := c.sendJSON(ctx, rc, http.MethodPost, "/v3/glossaries", createGlossaryRequest{Name: name, Dictionaries: bodies}, true, &g); err != nil {
 		return Glossary{}, err
 	}
 	return g, nil
 }
 
-// ListMultilingualGlossaries lists all glossaries and their metadata (without
-// entries).
-func (c *Client) ListMultilingualGlossaries(ctx context.Context, reqOpts ...RequestOption) ([]Glossary, error) {
+// ListGlossaries lists all glossaries and their metadata (without entries).
+func (c *Client) ListGlossaries(ctx context.Context, opts *ListGlossariesOptions, reqOpts ...RequestOption) ([]Glossary, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return nil, err
@@ -273,9 +266,9 @@ func (c *Client) ListMultilingualGlossaries(ctx context.Context, reqOpts ...Requ
 	return w.Glossaries, nil
 }
 
-// GetMultilingualGlossary fetches a glossary's metadata. It returns an
-// [*ArgumentError] for an empty id.
-func (c *Client) GetMultilingualGlossary(ctx context.Context, id GlossaryID, reqOpts ...RequestOption) (Glossary, error) {
+// GetGlossary fetches a glossary's metadata. It returns an [*ArgumentError] for
+// an empty id.
+func (c *Client) GetGlossary(ctx context.Context, id GlossaryID, reqOpts ...RequestOption) (Glossary, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return Glossary{}, err
@@ -291,35 +284,32 @@ func (c *Client) GetMultilingualGlossary(ctx context.Context, id GlossaryID, req
 	return g, nil
 }
 
-// UpdateMultilingualGlossary changes a glossary's name and merges entries into
-// its dictionaries (see [UpdateMultilingualGlossaryOptions]). Only the fields
-// set are sent; with nil options the body is {}.
+// UpdateGlossary changes a glossary's name and merges entries into its
+// dictionaries (see [UpdateGlossaryOptions]). Only the fields set are sent;
+// with nil options the body is {}.
 //
 // It returns an [*ArgumentError] without sending a request for an empty id, a
-// dictionary with an empty language, or an invalid term.
-func (c *Client) UpdateMultilingualGlossary(ctx context.Context, id GlossaryID, opts *UpdateMultilingualGlossaryOptions, reqOpts ...RequestOption) (Glossary, error) {
+// dictionary with an empty language, a dictionary that sets neither or both of
+// Entries and CSV, or an invalid term.
+func (c *Client) UpdateGlossary(ctx context.Context, id GlossaryID, opts *UpdateGlossaryOptions, reqOpts ...RequestOption) (Glossary, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return Glossary{}, err
 	}
-	var o UpdateMultilingualGlossaryOptions
+	var o UpdateGlossaryOptions
 	if opts != nil {
 		o = *opts
 	}
-	body := updateGlossaryRequest{Name: o.Name}
-	for _, d := range o.Dictionaries {
-		db, err := tsvDictionary(d, false)
-		if err != nil {
-			return Glossary{}, err
-		}
-		body.Dictionaries = append(body.Dictionaries, db)
+	bodies, err := dictionaryBodies(o.Dictionaries)
+	if err != nil {
+		return Glossary{}, err
 	}
-	return c.patchGlossary(ctx, rc, id, body)
+	return c.patchGlossary(ctx, rc, id, updateGlossaryRequest{Name: o.Name, Dictionaries: bodies})
 }
 
-// UpdateMultilingualGlossaryName renames a glossary. It returns an
-// [*ArgumentError] without sending a request for an empty id or name.
-func (c *Client) UpdateMultilingualGlossaryName(ctx context.Context, id GlossaryID, name string, reqOpts ...RequestOption) (Glossary, error) {
+// UpdateGlossaryName renames a glossary. It returns an [*ArgumentError] without
+// sending a request for an empty id or name.
+func (c *Client) UpdateGlossaryName(ctx context.Context, id GlossaryID, name string, opts *UpdateGlossaryNameOptions, reqOpts ...RequestOption) (Glossary, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return Glossary{}, err
@@ -330,34 +320,18 @@ func (c *Client) UpdateMultilingualGlossaryName(ctx context.Context, id Glossary
 	return c.patchGlossary(ctx, rc, id, updateGlossaryRequest{Name: name})
 }
 
-// UpdateMultilingualGlossaryDictionary merges the dictionary's entries into the
-// glossary's dictionary of the same language pair, creating it if missing.
+// UpdateGlossaryDictionary merges the dictionary's entries into the glossary's
+// dictionary of the same language pair, creating it if missing.
 //
 // It returns an [*ArgumentError] without sending a request for an empty id, a
-// dictionary without entries or with an empty language, or an invalid term.
-func (c *Client) UpdateMultilingualGlossaryDictionary(ctx context.Context, id GlossaryID, dictionary GlossaryDictionaryEntries, reqOpts ...RequestOption) (Glossary, error) {
+// dictionary with an empty language, a dictionary that sets neither or both of
+// Entries and CSV, or an invalid term.
+func (c *Client) UpdateGlossaryDictionary(ctx context.Context, id GlossaryID, dictionary GlossaryDictionaryEntries, opts *UpdateGlossaryDictionaryOptions, reqOpts ...RequestOption) (Glossary, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return Glossary{}, err
 	}
-	db, err := tsvDictionary(dictionary, true)
-	if err != nil {
-		return Glossary{}, err
-	}
-	return c.patchGlossary(ctx, rc, id, updateGlossaryRequest{Dictionaries: []dictionaryBody{db}})
-}
-
-// UpdateMultilingualGlossaryDictionaryFromCSV merges CSV entries into the
-// glossary's dictionary for the language pair, creating it if missing.
-//
-// It returns an [*ArgumentError] without sending a request for an empty id,
-// empty CSV content, or an empty language.
-func (c *Client) UpdateMultilingualGlossaryDictionaryFromCSV(ctx context.Context, id GlossaryID, sourceLang, targetLang, csv string, reqOpts ...RequestOption) (Glossary, error) {
-	rc, err := c.newRequestConfig(reqOpts)
-	if err != nil {
-		return Glossary{}, err
-	}
-	db, err := csvDictionaryNonEmpty(sourceLang, targetLang, csv)
+	db, err := dictionary.dictionary()
 	if err != nil {
 		return Glossary{}, err
 	}
@@ -376,42 +350,21 @@ func (c *Client) patchGlossary(ctx context.Context, rc *requestConfig, id Glossa
 	return g, nil
 }
 
-// ReplaceMultilingualGlossaryDictionary replaces the entries of the glossary's
-// dictionary for the language pair, creating it if missing.
+// ReplaceGlossaryDictionary replaces the entries of the glossary's dictionary
+// for the language pair, creating it if missing.
 //
 // It returns an [*ArgumentError] without sending a request for an empty id, a
-// dictionary without entries or with an empty language, or an invalid term.
-func (c *Client) ReplaceMultilingualGlossaryDictionary(ctx context.Context, id GlossaryID, dictionary GlossaryDictionaryEntries, opts *ReplaceMultilingualGlossaryDictionaryOptions, reqOpts ...RequestOption) (GlossaryDictionary, error) {
+// dictionary with an empty language, a dictionary that sets neither or both of
+// Entries and CSV, or an invalid term.
+func (c *Client) ReplaceGlossaryDictionary(ctx context.Context, id GlossaryID, dictionary GlossaryDictionaryEntries, opts *ReplaceGlossaryDictionaryOptions, reqOpts ...RequestOption) (GlossaryDictionary, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return GlossaryDictionary{}, err
 	}
-	db, err := tsvDictionary(dictionary, true)
+	db, err := dictionary.dictionary()
 	if err != nil {
 		return GlossaryDictionary{}, err
 	}
-	return c.putDictionary(ctx, rc, id, db)
-}
-
-// ReplaceMultilingualGlossaryDictionaryFromCSV replaces the entries of the
-// glossary's dictionary for the language pair with CSV entries, creating it if
-// missing.
-//
-// It returns an [*ArgumentError] without sending a request for an empty id,
-// empty CSV content, or an empty language.
-func (c *Client) ReplaceMultilingualGlossaryDictionaryFromCSV(ctx context.Context, id GlossaryID, sourceLang, targetLang, csv string, opts *ReplaceMultilingualGlossaryDictionaryOptions, reqOpts ...RequestOption) (GlossaryDictionary, error) {
-	rc, err := c.newRequestConfig(reqOpts)
-	if err != nil {
-		return GlossaryDictionary{}, err
-	}
-	db, err := csvDictionaryNonEmpty(sourceLang, targetLang, csv)
-	if err != nil {
-		return GlossaryDictionary{}, err
-	}
-	return c.putDictionary(ctx, rc, id, db)
-}
-
-func (c *Client) putDictionary(ctx context.Context, rc *requestConfig, id GlossaryID, db dictionaryBody) (GlossaryDictionary, error) {
 	path, err := glossaryPath(id)
 	if err != nil {
 		return GlossaryDictionary{}, err
@@ -423,18 +376,11 @@ func (c *Client) putDictionary(ctx context.Context, rc *requestConfig, id Glossa
 	return info, nil
 }
 
-func csvDictionaryNonEmpty(sourceLang, targetLang, csv string) (dictionaryBody, error) {
-	if csv == "" {
-		return dictionaryBody{}, newArgumentError("CSV content must not be empty")
-	}
-	return csvDictionary(sourceLang, targetLang, csv)
-}
-
-// GetMultilingualGlossaryDictionaryEntries fetches the entries of the glossary's
-// dictionary for the language pair. It returns an [*Error] matching
-// [ErrNotFound] when the response holds no dictionary, and an [*ArgumentError]
-// without sending a request for an empty id or language.
-func (c *Client) GetMultilingualGlossaryDictionaryEntries(ctx context.Context, id GlossaryID, sourceLang, targetLang string, reqOpts ...RequestOption) (GlossaryDictionaryEntries, error) {
+// GetGlossaryDictionaryEntries fetches the entries of the glossary's dictionary
+// for the language pair. It returns an [*Error] matching [ErrNotFound] when the
+// response holds no dictionary, and an [*ArgumentError] without sending a
+// request for an empty id or language.
+func (c *Client) GetGlossaryDictionaryEntries(ctx context.Context, id GlossaryID, pair LanguagePair, reqOpts ...RequestOption) (GlossaryDictionaryEntries, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return GlossaryDictionaryEntries{}, err
@@ -443,11 +389,11 @@ func (c *Client) GetMultilingualGlossaryDictionaryEntries(ctx context.Context, i
 	if err != nil {
 		return GlossaryDictionaryEntries{}, err
 	}
-	if err := checkLanguagePair(sourceLang, targetLang); err != nil {
+	if err := checkLanguagePair(pair.SourceLang, pair.TargetLang); err != nil {
 		return GlossaryDictionaryEntries{}, err
 	}
 	var w glossaryEntriesResponse
-	q := url.Values{"source_lang": {sourceLang}, "target_lang": {targetLang}}
+	q := url.Values{"source_lang": {pair.SourceLang}, "target_lang": {pair.TargetLang}}
 	if err := c.get(ctx, rc, path+"/entries", q, &w); err != nil {
 		return GlossaryDictionaryEntries{}, err
 	}
@@ -464,10 +410,10 @@ func (c *Client) GetMultilingualGlossaryDictionaryEntries(ctx context.Context, i
 	return GlossaryDictionaryEntries{SourceLang: d.SourceLang, TargetLang: d.TargetLang, Entries: entries}, nil
 }
 
-// DeleteMultilingualGlossaryDictionary deletes the glossary's dictionary for
-// the language pair. It returns an [*ArgumentError] without sending a request
-// for an empty id or language.
-func (c *Client) DeleteMultilingualGlossaryDictionary(ctx context.Context, id GlossaryID, sourceLang, targetLang string, reqOpts ...RequestOption) error {
+// DeleteGlossaryDictionary deletes the glossary's dictionary for the language
+// pair. It returns an [*ArgumentError] without sending a request for an empty
+// id or language.
+func (c *Client) DeleteGlossaryDictionary(ctx context.Context, id GlossaryID, pair LanguagePair, reqOpts ...RequestOption) error {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return err
@@ -476,16 +422,16 @@ func (c *Client) DeleteMultilingualGlossaryDictionary(ctx context.Context, id Gl
 	if err != nil {
 		return err
 	}
-	if err := checkLanguagePair(sourceLang, targetLang); err != nil {
+	if err := checkLanguagePair(pair.SourceLang, pair.TargetLang); err != nil {
 		return err
 	}
-	q := url.Values{"source_lang": {sourceLang}, "target_lang": {targetLang}}
+	q := url.Values{"source_lang": {pair.SourceLang}, "target_lang": {pair.TargetLang}}
 	return c.del(ctx, rc, path+"/dictionaries", q)
 }
 
-// DeleteMultilingualGlossary deletes a glossary. It returns an [*ArgumentError]
-// without sending a request for an empty id.
-func (c *Client) DeleteMultilingualGlossary(ctx context.Context, id GlossaryID, reqOpts ...RequestOption) error {
+// DeleteGlossary deletes a glossary. It returns an [*ArgumentError] without
+// sending a request for an empty id.
+func (c *Client) DeleteGlossary(ctx context.Context, id GlossaryID, reqOpts ...RequestOption) error {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return err
