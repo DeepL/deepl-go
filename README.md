@@ -99,7 +99,7 @@ create one and share it.
 - Required values are positional. Optional values are fields of a per-method
   options struct, passed as a trailing pointer: `nil` for none. Unset fields are
   not sent: empty strings, `nil` slices and `nil` pointers. `deepl.Ptr` makes a
-  pointer for the optional `*bool` and `*int` fields: `deepl.Ptr(true)`.
+  pointer for the optional pointer fields: `deepl.Ptr(true)`, `deepl.Ptr(80)`.
 - Every network method ends in `...deepl.RequestOption` for settings of one call,
   see [Per-request options](#per-request-options).
 - Resources are referred to by typed ids (`deepl.GlossaryID`, `deepl.StyleRuleID`,
@@ -670,7 +670,7 @@ Methods:
 - `DownloadTranslationMemoryExportFile(ctx, job, outputPath)`: downloads a
   completed export's TMX file to `outputPath`, which must not exist (checked
   before any request; the `*fs.PathError` from `os`). The file is removed on
-  failure. A job without a download URL is an `*ArgumentError`.
+  failure. A job without a download URL is an `*ArgumentError` (an `*Error` inside the export helpers, where the API supplied the URL).
   `DownloadTranslationMemoryExport(ctx, job, w)` streams it to an `io.Writer`
   instead.
 - `ImportTranslationMemory(ctx, r, filename, opts)` and
@@ -900,7 +900,7 @@ if err := client.DownloadDocumentFile(ctx, handle, "output.docx"); err != nil {
 - **`UploadDocument`, `UploadDocumentFile`**: return a `DocumentHandle` (`ID` and
   `Key`; its `String` hides the key). `UploadDocumentFile` sends the path's base
   name. The document is buffered in memory so the request can be retried, and
-  one larger than 100 MB, the largest size the API accepts, is an
+  one larger than 100 MiB, the largest size the API accepts, is an
   `*ArgumentError`. The upload is retried only on 429 and on failures before it
   was sent, so it is never billed twice.
 - **`GetDocumentStatus`**: a `DocumentStatus` with `ID`, `Status`,
@@ -1017,7 +1017,7 @@ fmt.Println(client != nil)
   testing only.
 
 Other limits: JSON responses are read up to 10 MiB (glossary dictionary entries
-up to 64 MiB), documents are buffered up to 100 MB, translation memory uploads up
+up to 64 MiB), documents are buffered up to 100 MiB, translation memory uploads up
 to 1 GiB. The API's error message is truncated to 200 characters.
 
 #### Retries and timeouts
@@ -1069,6 +1069,8 @@ a JSON body a `nil` value is sent as `null`; in a form or multipart body it
 removes the field. A call that sends no request body (a `GET` or `DELETE`) is an
 `*ArgumentError`.
 
+### Examples
+
 Runnable examples are in `examples/`: `translate`, `rephrase`, `glossary` and
 `document`. When running them, export the key rather than inlining it:
 
@@ -1104,9 +1106,17 @@ renames:
   `GlossaryID`, `StyleRuleID`, … (`glossary.ID`). Options use the same ids:
   `Glossary` became `GlossaryID`, `StyleRule` became `StyleRuleID`, and so on. A
   resource's id field is `ID` (`DocumentHandle{ID, Key}`, `DeveloperKey.ID`).
+- **`Filename` option.** `TranslateDocumentOptions.Filename` is gone: the reader
+  methods take `filename` as an argument and the `File` methods send the path's
+  base name. To send another name, open the file and call `UploadDocument` or
+  `TranslateDocument`.
+- **Errors before the upload.** A missing input file or an existing output path is
+  a `*fs.PathError`, returned as it is before any request. Only failures after the
+  upload or job creation are wrapped.
 - **Names.** "Multilingual" and the `Info` suffix are dropped (`Glossary`,
   `StyleRule`, `TranslationMemory`), `Lang` is used everywhere
-  (`DetectedSourceLang`, `TargetLangs`), document methods start with the verb, and
+  (`DetectedSourceLang`, `StyleRule.Lang`, `TranslationMemory.SourceLang` and
+  `TargetLangs`, `CustomInstruction.SourceLang`), document methods start with the verb, and
   readers and writers get the main method names while the path variants end in
   `File`.
 - **No wait timeouts.** `WaitOptions` and every `Timeout` field are removed: put a
@@ -1158,7 +1168,10 @@ The methods and types you are most likely to use (`…` stands for the trailing
 | `UploadTranslationMemoryFile(ctx, imp, []byte, opts)` | `UploadTranslationMemoryImport(ctx, imp, r, opts, …)` |
 | `WaitUntilTranslationMemoryJobDone(ctx, job, wait)` | `WaitForTranslationMemoryJob(ctx, jobID, …)` |
 | `ImportTranslationMemoryFromFilepath`, `ExportTranslationMemoryToFilepath` | `ImportTranslationMemoryFile`, `ExportTranslationMemoryFile` (and the reader and writer forms `ImportTranslationMemory`, `ExportTranslationMemory`) |
-| `DownloadTranslationMemoryExport(ctx, job, path)` | `DownloadTranslationMemoryExportFile(ctx, job, path, …)` |
+| `DownloadTranslationMemoryExport(ctx, job, path)` (a path) | `DownloadTranslationMemoryExportFile(ctx, job, path, …)` |
+| `DownloadTranslationMemoryExportToWriter(ctx, job, w)` | `DownloadTranslationMemoryExport(ctx, job, w, …)` (a writer: the same name now takes a different argument) |
+| `TranslationMemorySegments`, `.SegmentCount` | `TranslationMemorySegmentsPage`, `.TotalCount` |
+| `…Language` fields (`SourceLanguage`, `TargetLanguages`, `DetectedSourceLanguage`) | `SourceLang`, `TargetLangs`, `DetectedSourceLang` |
 | `deepl.Limit(n)`, `deepl.Unlimited()` | `deepl.UsageLimit(n)`, `deepl.NoUsageLimit()` |
 | `MultilingualGlossaryInfo`, `StyleRuleInfo`, `TranslationMemoryInfo` | `Glossary`, `StyleRule`, `TranslationMemory` |
 | `err.(*Error).HTTPStatusCode` | `StatusCode` |
@@ -1187,8 +1200,7 @@ export DEEPL_AUTH_KEY=your-key:fx
 go test -run '^TestLive' -v ./...
 ```
 
-This project follows TDD, [Conventional Commits][conv], and [Keep a
-Changelog][kac]. See [CONTRIBUTING.md](CONTRIBUTING.md).
+This project follows [Conventional Commits][conv] and [Keep a Changelog][kac]. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

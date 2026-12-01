@@ -9,19 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Per-request options: every network method ends in `...RequestOption`. `WithHeaders`,
   `WithTimeout` and `WithMaxRetries` also work for one call, and
   `WithExtraBodyParameters` adds fields to one request body. The new types are
-  `ClientOption`, `RequestOption` and `Option`.
+  `ClientOption` and `RequestOption`; `Option` is now an interface that satisfies both.
 - `TranslateDocument` reads from an `io.Reader` and writes to an `io.Writer`;
   `TranslateDocumentFile` works on paths. `ImportTranslationMemory` and
   `ExportTranslationMemory` do the same for translation memories, and
   `UploadTranslationMemoryImport` takes an `io.Reader`.
-- Typed ids: `GlossaryID`, `StyleRuleID`, `CustomInstructionID`, `StyleProfileID`,
-  `SpokenTermsID`, `TranslationMemoryID`, `TranslationMemoryJobID` and
-  `DeveloperKeyID`.
 - `StyleRulesPage`, `StyleProfilesPage` (with `TotalCount`), `TranslationMemoriesPage`
   (with `TotalCount`) and `TranslationMemorySegmentsPage`.
 - Options structs for every list and body-sending method, including the ones that
   have no field yet, so the API can grow without changing a signature.
-- `GlossaryDictionaryEntries.CSV`, `LanguagePair` and `CustomInstructionInput`.
+- `GlossaryDictionaryEntries.CSV` and `LanguagePair`.
+- The enum types `LanguageStatus` and `TranslationMemoryJobOperation`.
 - `ErrDocumentTranslationFailed` and `ErrTranslationMemoryJobFailed`.
 - `TranslationMemoryJob.Status()`.
 
@@ -63,11 +61,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `DetectedSourceLanguage` is `DetectedSourceLang` and `CustomTagUsageAggregateBy` is
   `UsageAggregateBy`; `Limit` and `Unlimited` are `UsageLimit` and `NoUsageLimit`.
 - Repeated `WithHeaders` options are merged instead of replacing each other.
+- Failures before an upload or job exist are returned as they are: a missing input
+  file or an existing output path is a `*fs.PathError` (v1: an `*ArgumentError` and a
+  `*DocumentTranslationError` without a handle). Only later failures are wrapped.
+- `…Language` fields are `…Lang` (`StyleRule.Lang`, `TranslationMemory.SourceLang`
+  and `TargetLangs`, `WriteResult.TargetLang`, `CustomInstruction.SourceLang`,
+  `CustomInstructionInput.SourceLang`, `LanguagePairUsage.SourceLang` and
+  `TargetLang`, the target segment's `TargetLang`).
+- `TranslationMemorySegments` is `TranslationMemorySegmentsPage` and its
+  `SegmentCount` is `TotalCount`; `TranslationMemorySegmentsOptions` is
+  `ListTranslationMemorySegmentsOptions`.
+- `CreateStyleProfileOptions.Description` and `Industry` are `string`, and the admin
+  models (`DeveloperKey`, the usage reports) hold plain values instead of pointers.
+- A bad upload or download URL returned by the API in a translation memory flow is an
+  `*Error`, not an `*ArgumentError`.
 
 ### Removed
 - The `…Ref` interfaces, `BaseRequestOptions` and every `ExtraBodyParameters` field:
   use the typed ids and `WithExtraBodyParameters`.
 - `WaitOptions`, the `Timeout` fields and `TranslationMemoryUploadURL`.
+- `TranslateDocumentOptions.Filename`: pass `filename` to `UploadDocument` or
+  `TranslateDocument`.
 - The `…FromCSV` glossary methods: set `GlossaryDictionaryEntries.CSV`.
 - `TranslationMemoryJob.Result`, its `OK` method and the `Status` field: use `Results`
   and `Status()`.
@@ -82,9 +96,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `WithHTTPClient` together with `WithProxy` or `WithInsecureSkipVerify` is an
   `*ArgumentError` instead of silently ignoring one of them.
 - The admin analytics methods reject an end date before the start date.
-- A malformed time in a response is a decode error instead of being read as absent.
+- A malformed time in a response is a decode error instead of being read as absent;
+  date-only admin times are accepted.
+- `WaitForDocument` adds `WithExtraBodyParameters` to every status poll.
 - Glossary dictionary entries up to the API's size limit can be read, and documents up
-  to the API's 100 MB limit can be uploaded (the cap was 30 MiB).
+  to the API's 100 MiB limit can be uploaded (the cap was 30 MiB).
 - The kind of an `*Error` follows its status code, so `errors.Is(err, ErrNotFound)`
   also holds for an `*Error` built from a status.
 

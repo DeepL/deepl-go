@@ -54,7 +54,7 @@
 // [ErrQuotaExceeded], [ErrConnection], [ErrDocumentNotReady],
 // [ErrDocumentTranslationFailed] and [ErrTranslationMemoryJobFailed]. Invalid
 // arguments are an [*ArgumentError], returned before any request. A cancelled or
-// expired ctx is returned as ctx.Err().
+// expired ctx is returned as ctx.Err(), except by the wrapping helpers below.
 //
 // # Retries and timeouts
 //
@@ -73,7 +73,7 @@
 // [Client.WaitForDocument] and [Client.WaitForTranslationMemoryJob] only wait.
 // They poll every 5 s and have no timeout of their own: only ctx bounds the wait,
 // so pass one with a deadline. Once the upload or job creation succeeded, every
-// failure of the first four, a ctx error included, is a
+// failure of the helpers that create and wait, a ctx error included, is a
 // [*DocumentTranslationError] or a [*TranslationMemoryJobError]. It keeps the
 // document handle or the job id so the caller can resume with the wait and
 // download methods without uploading (and paying) again.

@@ -1,7 +1,6 @@
 // Command translate demonstrates basic text translation.
 //
-// Run it with the key exported in the environment (not inline, which would
-// expose it via the process environment on shared hosts):
+// Run it with the key exported in the environment, not inline:
 //
 //	export DEEPL_AUTH_KEY=your-key:fx
 //	go run ./examples/translate
