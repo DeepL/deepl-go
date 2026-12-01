@@ -63,7 +63,7 @@ func TestLiveAdminDeveloperKey(t *testing.T) {
 		if attempt > 0 {
 			time.Sleep(time.Second)
 		}
-		keys, err := a.ListDeveloperKeys(ctx)
+		keys, err := a.ListDeveloperKeys(ctx, nil)
 		if err != nil {
 			t.Fatalf("list: %v", err)
 		}

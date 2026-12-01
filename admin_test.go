@@ -79,7 +79,7 @@ func TestNewAdminClientDefaultServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.ListDeveloperKeys(context.Background()); err != nil {
+	if _, err := a.ListDeveloperKeys(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
 	if gotURL != "https://api.deepl.com/v2/admin/developer-keys" {
@@ -93,7 +93,7 @@ func TestAdminClientAuthorizationHeader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.ListDeveloperKeys(context.Background()); err != nil {
+	if _, err := a.ListDeveloperKeys(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.only().Header.Get("Authorization"); got != "DeepL-Auth-Key admin-key" {
@@ -147,7 +147,7 @@ func TestCreateDeveloperKeyRetriesOnlyBeforeSent(t *testing.T) {
 
 func TestListDeveloperKeys(t *testing.T) {
 	s := newStub(t, ok(`[`+developerJSON+`,`+developerBareJSON+`]`))
-	keys, err := adminFor(t, s).ListDeveloperKeys(context.Background())
+	keys, err := adminFor(t, s).ListDeveloperKeys(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestListDeveloperKeys(t *testing.T) {
 
 func TestDeveloperKeyTimesWithoutZoneAreUTC(t *testing.T) {
 	s := newStub(t, ok(`[{"key_id":"k","creation_time":"2025-07-08T08:15:29","deactivated_time":"2025-07-09T10:00:00.5","is_deactivated":true}]`))
-	keys, err := adminFor(t, s).ListDeveloperKeys(context.Background())
+	keys, err := adminFor(t, s).ListDeveloperKeys(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,4 +375,34 @@ func TestGetLanguagePairUsageAnalyticsMinimal(t *testing.T) {
 	}
 	assertRequest(t, s.only(), "GET", "/v2/admin/analytics/language-pairs", "start_date=2025-09-29&end_date=2025-10-01", "")
 	assertEqual(t, report, deepl.LanguagePairUsageReport{LanguagePairUsages: []deepl.LanguagePairUsage{}})
+}
+
+func TestAnalyticsRejectEndBeforeStart(t *testing.T) {
+	ctx := context.Background()
+	cases := map[string]func(*deepl.AdminClient) error{
+		"Usage": func(a *deepl.AdminClient) error {
+			_, err := a.GetUsageAnalytics(ctx, endDate, startDate, nil)
+			return err
+		},
+		"CustomTag": func(a *deepl.AdminClient) error {
+			_, err := a.GetCustomTagUsageAnalytics(ctx, endDate, startDate, nil)
+			return err
+		},
+		"LanguagePair": func(a *deepl.AdminClient) error {
+			_, err := a.GetLanguagePairUsageAnalytics(ctx, endDate, startDate, nil)
+			return err
+		},
+	}
+	for name, fn := range cases {
+		t.Run(name, func(t *testing.T) {
+			s := newStub(t, ok(`{}`))
+			var ae *deepl.ArgumentError
+			if err := fn(adminFor(t, s)); !errors.As(err, &ae) {
+				t.Fatalf("err = %v, want *ArgumentError", err)
+			}
+			if s.count() != 0 {
+				t.Errorf("requests = %d, want 0", s.count())
+			}
+		})
+	}
 }

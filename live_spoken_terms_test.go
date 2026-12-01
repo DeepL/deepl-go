@@ -32,7 +32,7 @@ func TestLiveSpokenTerms(t *testing.T) {
 		t.Fatalf("get: %+v, %v", fetched, err)
 	}
 
-	all, err := c.ListSpokenTerms(ctx)
+	all, err := c.ListSpokenTerms(ctx, nil)
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}

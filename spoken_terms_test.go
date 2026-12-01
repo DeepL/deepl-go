@@ -87,7 +87,7 @@ func TestListSpokenTerms(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			s := newStub(t, ok(tc.resp))
-			got, err := s.client().ListSpokenTerms(context.Background())
+			got, err := s.client().ListSpokenTerms(context.Background(), nil)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -394,9 +394,13 @@ func (a *AdminClient) CreateDeveloperKey(ctx context.Context, opts *CreateDevelo
 	return key, nil
 }
 
+// ListDeveloperKeysOptions are the optional parameters of
+// [AdminClient.ListDeveloperKeys].
+type ListDeveloperKeysOptions struct{}
+
 // ListDeveloperKeys returns every developer key of the organization,
 // deactivated ones included.
-func (a *AdminClient) ListDeveloperKeys(ctx context.Context, reqOpts ...RequestOption) ([]DeveloperKey, error) {
+func (a *AdminClient) ListDeveloperKeys(ctx context.Context, opts *ListDeveloperKeysOptions, reqOpts ...RequestOption) ([]DeveloperKey, error) {
 	rc, err := a.client.newRequestConfig(reqOpts)
 	if err != nil {
 		return nil, err
@@ -473,12 +477,17 @@ func (a *AdminClient) putDeveloperKey(ctx context.Context, rc *requestConfig, ac
 // adminDate formats t as the UTC calendar day of that moment.
 func adminDate(t time.Time) string { return t.UTC().Format("2006-01-02") }
 
-func dateRange(startDate, endDate time.Time) url.Values {
-	return url.Values{"start_date": {adminDate(startDate)}, "end_date": {adminDate(endDate)}}
+// dateRange encodes the range, rejecting an end day before the start day.
+func dateRange(startDate, endDate time.Time) (url.Values, error) {
+	start, end := adminDate(startDate), adminDate(endDate)
+	if end < start {
+		return nil, newArgumentError("end date must not be before start date")
+	}
+	return url.Values{"start_date": {start}, "end_date": {end}}, nil
 }
 
 // GetUsageAnalytics returns the organization's usage from startDate to endDate,
-// both included. Each date is sent as the UTC calendar day of that moment, so
+// both included. An end day before the start day is an [*ArgumentError]. Each date is sent as the UTC calendar day of that moment, so
 // local midnight in UTC+2 (2026-10-20T00:00+02:00) is sent as 2026-10-19; use
 // UTC midnight (time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)) for a calendar
 // day. The API requires endDate after startDate and at most 366 days later.
@@ -487,7 +496,10 @@ func (a *AdminClient) GetUsageAnalytics(ctx context.Context, startDate, endDate 
 	if err != nil {
 		return AdminUsageReport{}, err
 	}
-	q := dateRange(startDate, endDate)
+	q, err := dateRange(startDate, endDate)
+	if err != nil {
+		return AdminUsageReport{}, err
+	}
 	if opts != nil && opts.GroupBy != "" {
 		q.Set("group_by", string(opts.GroupBy))
 	}
@@ -508,7 +520,10 @@ func (a *AdminClient) GetCustomTagUsageAnalytics(ctx context.Context, startDate,
 	if err != nil {
 		return CustomTagUsageReport{}, err
 	}
-	q := dateRange(startDate, endDate)
+	q, err := dateRange(startDate, endDate)
+	if err != nil {
+		return CustomTagUsageReport{}, err
+	}
 	if opts != nil {
 		if opts.AggregateBy != "" {
 			q.Set("aggregate_by", string(opts.AggregateBy))
@@ -536,7 +551,10 @@ func (a *AdminClient) GetLanguagePairUsageAnalytics(ctx context.Context, startDa
 	if err != nil {
 		return LanguagePairUsageReport{}, err
 	}
-	q := dateRange(startDate, endDate)
+	q, err := dateRange(startDate, endDate)
+	if err != nil {
+		return LanguagePairUsageReport{}, err
+	}
 	if opts != nil {
 		if opts.GroupBy != "" {
 			q.Set("group_by", string(opts.GroupBy))

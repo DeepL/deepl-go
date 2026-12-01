@@ -150,9 +150,13 @@ func (c *Client) CreateSpokenTerms(ctx context.Context, name string, termLists [
 	return st, nil
 }
 
+// ListSpokenTermsOptions are the optional parameters of
+// [Client.ListSpokenTerms].
+type ListSpokenTermsOptions struct{}
+
 // ListSpokenTerms returns every spoken terms collection of the account, without
 // the terms.
-func (c *Client) ListSpokenTerms(ctx context.Context, reqOpts ...RequestOption) ([]SpokenTerms, error) {
+func (c *Client) ListSpokenTerms(ctx context.Context, opts *ListSpokenTermsOptions, reqOpts ...RequestOption) ([]SpokenTerms, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return nil, err
