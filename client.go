@@ -11,7 +11,7 @@ import (
 )
 
 // Version is the SDK version, reported in the User-Agent.
-const Version = "1.0.0"
+const Version = "1.0.1"
 
 const (
 	freeServerURL = "https://api-free.deepl.com"
