@@ -517,7 +517,7 @@ const (
 // error is returned as it is.
 func readTMContent(r io.Reader) ([]byte, error) {
 	if r == nil {
-		return nil, newArgumentError("content reader must not be nil")
+		return nil, newArgumentError("reader must not be nil")
 	}
 	content, err := io.ReadAll(io.LimitReader(r, maxTMUploadBytes+1))
 	if err != nil {
@@ -573,7 +573,7 @@ func (c *Client) UploadTranslationMemoryImport(ctx context.Context, imp Translat
 		return err
 	}
 	if imp.UploadURL == "" {
-		return newArgumentError("the upload URL must not be empty")
+		return newArgumentError("upload URL must not be empty")
 	}
 	content, err := readTMContent(r)
 	if err != nil {
@@ -588,7 +588,7 @@ func (c *Client) UploadTranslationMemoryImport(ctx context.Context, imp Translat
 
 func (c *Client) uploadTranslationMemoryImport(ctx context.Context, rc *requestConfig, imp TranslationMemoryImport, content []byte, contentType string) error {
 	if imp.UploadURL == "" {
-		return newArgumentError("the upload URL must not be empty")
+		return newArgumentError("upload URL must not be empty")
 	}
 	if contentType == "" {
 		contentType = defaultTMContentType
@@ -701,6 +701,20 @@ func (c *Client) DownloadTranslationMemoryExport(ctx context.Context, job Transl
 	return c.download(ctx, rc, req, w, nil)
 }
 
+// exportDownloadRequest builds the download request of an export job the API
+// returned. A missing or malformed download URL is an API failure, not an
+// argument error.
+func exportDownloadRequest(job TranslationMemoryJob) (apiRequest, error) {
+	if len(job.Results) == 0 || job.Results[0].DownloadURL == "" {
+		return apiRequest{}, decodeError(http.StatusOK, "export job has no download_url; it may not have completed yet")
+	}
+	if checkStorageURL(job.Results[0].DownloadURL) != nil {
+		return apiRequest{}, decodeError(http.StatusOK, "download_url is not an absolute http or https URL")
+	}
+	return apiRequest{method: http.MethodGet, storageURL: job.Results[0].DownloadURL}, nil
+}
+
+// tmDownloadRequest builds the download request of a job the caller passed in.
 func tmDownloadRequest(job TranslationMemoryJob) (apiRequest, error) {
 	if len(job.Results) == 0 || job.Results[0].DownloadURL == "" {
 		return apiRequest{}, newArgumentError("translation memory export job has no download URL; it may not have completed yet")
@@ -774,6 +788,9 @@ func (c *Client) importTranslationMemory(ctx context.Context, rc *requestConfig,
 	}
 	// The extra body parameters belong to the job creation only.
 	rc = rc.withoutExtra()
+	if checkStorageURL(imp.UploadURL) != nil {
+		return fail(TranslationMemoryJob{}, decodeError(http.StatusOK, "upload_url is not an absolute http or https URL"))
+	}
 	if err := c.uploadTranslationMemoryImport(ctx, rc, imp, content, o.ContentType); err != nil {
 		return fail(TranslationMemoryJob{}, err)
 	}
@@ -866,7 +883,7 @@ func (c *Client) exportTranslationMemory(ctx context.Context, rc *requestConfig,
 	if err != nil {
 		return fail(job, err)
 	}
-	req, err := tmDownloadRequest(job)
+	req, err := exportDownloadRequest(job)
 	if err != nil {
 		return fail(job, err)
 	}

@@ -203,3 +203,12 @@ func TestStyleProfileArgumentErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateStyleProfileRejectsAnEmptyName(t *testing.T) {
+	s := newStub(t, ok(`{}`))
+	_, err := s.client().CreateStyleProfile(context.Background(), "", nil)
+	var ae *deepl.ArgumentError
+	if !errors.As(err, &ae) || s.count() != 0 {
+		t.Fatalf("err = %v, requests = %d, want *ArgumentError without a request", err, s.count())
+	}
+}

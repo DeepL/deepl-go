@@ -936,3 +936,41 @@ func TestTranslateDocumentChecksOptionsBeforeCreatingTheOutput(t *testing.T) {
 		t.Error("the output file must not be created")
 	}
 }
+
+func TestEmptyDocumentHandleIsArgumentError(t *testing.T) {
+	ctx := context.Background()
+	for _, h := range []deepl.DocumentHandle{{}, {ID: "doc"}, {Key: "key"}} {
+		calls := map[string]func(*deepl.Client) error{
+			"status": func(c *deepl.Client) error { _, err := c.GetDocumentStatus(ctx, h); return err },
+			"wait":   func(c *deepl.Client) error { _, err := c.WaitForDocument(ctx, h); return err },
+			"file": func(c *deepl.Client) error {
+				return c.DownloadDocumentFile(ctx, h, filepath.Join(t.TempDir(), "out.txt"))
+			},
+			"writer": func(c *deepl.Client) error { return c.DownloadDocument(ctx, h, io.Discard) },
+		}
+		for name, call := range calls {
+			t.Run(fmt.Sprintf("%s %+v", name, h), func(t *testing.T) {
+				s := newStub(t, ok(`{}`))
+				var ae *deepl.ArgumentError
+				if err := call(s.client()); !errors.As(err, &ae) || s.count() != 0 {
+					t.Fatalf("err = %v, requests = %d, want *ArgumentError without a request", err, s.count())
+				}
+			})
+		}
+	}
+}
+
+func TestWaitForDocumentSendsExtraBodyParametersOnEveryPoll(t *testing.T) {
+	s := newStub(t, ok(`{"status":"translating"}`), ok(`{"status":"done"}`))
+	c := s.client()
+	c.FakeClockForTest()
+	if _, err := c.WaitForDocument(context.Background(), docHandle, deepl.WithExtraBodyParameters(map[string]any{"x": 1})); err != nil {
+		t.Fatal(err)
+	}
+	if s.count() != 2 {
+		t.Fatalf("requests = %d, want 2", s.count())
+	}
+	for _, r := range s.requests {
+		assertRequest(t, r, "POST", "/v2/document/doc-1234567890", "", `{"document_key":"key-abcdef0123456789","x":1}`)
+	}
+}

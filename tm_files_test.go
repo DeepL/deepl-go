@@ -797,3 +797,69 @@ func TestStorageURLNotHTTP(t *testing.T) {
 		}
 	}
 }
+
+func TestDownloadTranslationMemoryExportRejectsNilWriter(t *testing.T) {
+	s := newStub(t, ok(liveLikeTMX))
+	err := s.client().DownloadTranslationMemoryExport(context.Background(), completedExport(s.server.URL+"/dl"), nil)
+	var ae *deepl.ArgumentError
+	if !errors.As(err, &ae) || s.count() != 0 {
+		t.Fatalf("err = %v, requests = %d, want *ArgumentError without a request", err, s.count())
+	}
+}
+
+func TestWrappedTranslationMemoryOperationsReturnTheLastJob(t *testing.T) {
+	failed := tmJobJSON("import", `{"status":"failed","error":{"message":"not TMX"}}`)
+	s := &tmServer{jobs: []string{failed}}
+	c := clientFor(t, s.start(t), deepl.WithMaxRetries(0))
+	job, err := c.ImportTranslationMemoryFile(context.Background(), writeTMX(t, "a.tmx", liveLikeTMX), nil)
+	var je *deepl.TranslationMemoryJobError
+	if !errors.As(err, &je) || job.Status() != deepl.TranslationMemoryJobStatusFailed {
+		t.Fatalf("import: job = %+v, err = %v, want the failed job with the error", job, err)
+	}
+
+	s = &tmServer{downloadStatus: 403, jobs: []string{exportDone}}
+	c = clientFor(t, s.start(t), deepl.WithMaxRetries(0))
+	job, err = c.ExportTranslationMemory(context.Background(), tmID, io.Discard, nil)
+	if !errors.As(err, &je) || job.Status() != deepl.TranslationMemoryJobStatusCompleted {
+		t.Fatalf("export to writer: job = %+v, err = %v, want the completed job with the error", job, err)
+	}
+	job, err = c.ExportTranslationMemoryFile(context.Background(), tmID, filepath.Join(t.TempDir(), "out.tmx"), nil)
+	if !errors.As(err, &je) || job.Status() != deepl.TranslationMemoryJobStatusCompleted {
+		t.Fatalf("export to file: job = %+v, err = %v, want the completed job with the error", job, err)
+	}
+}
+
+func TestWrappedTranslationMemoryOperationsReportBadAPIURLsAsAPIErrors(t *testing.T) {
+	var je *deepl.TranslationMemoryJobError
+	var de *deepl.Error
+	var ae *deepl.ArgumentError
+
+	// An export job without a download_url.
+	s := &tmServer{jobs: []string{tmJobJSON("export", `{"status":"completed"}`)}}
+	c := clientFor(t, s.start(t), deepl.WithMaxRetries(0))
+	for name, call := range map[string]func() error{
+		"writer": func() error {
+			_, err := c.ExportTranslationMemory(context.Background(), tmID, io.Discard, nil)
+			return err
+		},
+		"file": func() error {
+			_, err := c.ExportTranslationMemoryFile(context.Background(), tmID, filepath.Join(t.TempDir(), "o.tmx"), nil)
+			return err
+		},
+	} {
+		err := call()
+		if !errors.As(err, &je) || !errors.As(err, &de) || errors.As(err, &ae) || je.JobID != tmJobID {
+			t.Errorf("export to %s: got %#v, want a *TranslationMemoryJobError wrapping an *Error", name, err)
+		}
+	}
+
+	// An import job whose upload_url is not a URL.
+	st := newStub(t, stubResponse{status: 202, body: `{"job_id":"` + tmJobID + `","upload_url":"not-a-url"}`})
+	_, err := st.client().ImportTranslationMemory(context.Background(), strings.NewReader(liveLikeTMX), "a.tmx", nil)
+	if !errors.As(err, &je) || !errors.As(err, &de) || errors.As(err, &ae) || je.JobID != tmJobID {
+		t.Errorf("import: got %#v, want a *TranslationMemoryJobError wrapping an *Error", err)
+	}
+	if st.count() != 1 {
+		t.Errorf("requests = %d, want only the job creation", st.count())
+	}
+}

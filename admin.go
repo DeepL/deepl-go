@@ -318,9 +318,9 @@ func (r *LanguagePairUsageReport) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// adminTime reads an Admin API timestamp: RFC 3339, or without a zone (read
-// as UTC). A missing or null value reads as the zero time; any other value that
-// is not such a timestamp is an error.
+// adminTime reads an Admin API timestamp: RFC 3339, without a zone (read as
+// UTC), or a date only (UTC midnight). A missing or null value reads as the
+// zero time; any other value that is not such a timestamp is an error.
 type adminTime struct{ t time.Time }
 
 // UnmarshalJSON reads one timestamp.
@@ -333,7 +333,7 @@ func (a *adminTime) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	var last error
-	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05.999999999"} {
+	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05.999999999", "2006-01-02"} {
 		t, err := time.Parse(layout, s)
 		if err == nil {
 			a.t = t

@@ -270,3 +270,20 @@ func TestSpokenTermsArgumentErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateSpokenTermsWithoutTermListsSendsAnEmptyList(t *testing.T) {
+	s := newStub(t, stubResponse{status: 201, body: spokenJSON})
+	if _, err := s.client().CreateSpokenTerms(context.Background(), "n", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	assertRequest(t, s.only(), "POST", "/v3/spoken-terms", "", `{"name":"n","term_lists":[]}`)
+}
+
+func TestCreateSpokenTermsRejectsAnEmptyName(t *testing.T) {
+	s := newStub(t, ok(`{}`))
+	_, err := s.client().CreateSpokenTerms(context.Background(), "", []deepl.SpokenTermsEntries{{Lang: "en", Entries: []string{"a"}}}, nil)
+	var ae *deepl.ArgumentError
+	if !errors.As(err, &ae) || s.count() != 0 {
+		t.Fatalf("err = %v, requests = %d, want *ArgumentError without a request", err, s.count())
+	}
+}

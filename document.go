@@ -137,7 +137,7 @@ func (c *Client) TranslateDocument(ctx context.Context, r io.Reader, filename st
 		return DocumentStatus{}, err
 	}
 	if w == nil {
-		return DocumentStatus{}, newArgumentError("document writer must not be nil")
+		return DocumentStatus{}, newArgumentError("writer must not be nil")
 	}
 	return c.translateDocument(ctx, rc, r, filename, fields, func(h DocumentHandle) error {
 		return c.downloadDocument(ctx, rc, h, w)
@@ -299,7 +299,7 @@ func documentUploadFields(rc *requestConfig, targetLang string, o *TranslateDocu
 
 func (c *Client) uploadDocument(ctx context.Context, rc *requestConfig, content io.Reader, filename string, fields []formField) (DocumentHandle, error) {
 	if content == nil {
-		return DocumentHandle{}, newArgumentError("document reader must not be nil")
+		return DocumentHandle{}, newArgumentError("reader must not be nil")
 	}
 	if err := validateMultipartFilename(filename); err != nil {
 		return DocumentHandle{}, err
@@ -359,16 +359,12 @@ func (c *Client) documentStatus(ctx context.Context, rc *requestConfig, handle D
 // A translation that fails is an [*Error] matching
 // [ErrDocumentTranslationFailed] with the API's error message; the last status
 // is returned alongside it. Unknown statuses keep polling. A cancelled or
-// expired ctx is returned as ctx.Err(). It returns an [*ArgumentError] without
-// sending a request for a handle without an ID or a Key, or for
-// [WithExtraBodyParameters].
+// expired ctx is returned as ctx.Err(). [WithExtraBodyParameters] is added to
+// every status poll. It returns an [*ArgumentError] without sending a request
+// for a handle without an ID or a Key.
 func (c *Client) WaitForDocument(ctx context.Context, handle DocumentHandle, reqOpts ...RequestOption) (DocumentStatus, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
-		return DocumentStatus{}, err
-	}
-	// Status polls have no request body for extra parameters to go into.
-	if err := rc.checkExtraUsed(); err != nil {
 		return DocumentStatus{}, err
 	}
 	if err := checkHandle(handle); err != nil {
@@ -468,7 +464,7 @@ func (c *Client) DownloadDocument(ctx context.Context, handle DocumentHandle, w 
 		return err
 	}
 	if w == nil {
-		return newArgumentError("document writer must not be nil")
+		return newArgumentError("writer must not be nil")
 	}
 	return c.downloadDocument(ctx, rc, handle, w)
 }

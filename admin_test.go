@@ -402,3 +402,69 @@ func TestAnalyticsRejectEndBeforeStart(t *testing.T) {
 		})
 	}
 }
+
+func TestAdminTimesAreStrict(t *testing.T) {
+	const bad = `"yesterday"`
+	calls := map[string]struct {
+		body string
+		call func(*deepl.AdminClient) error
+	}{
+		"DeveloperKey": {`[{"key_id":"k","creation_time":` + bad + `}]`, func(a *deepl.AdminClient) error {
+			_, err := a.ListDeveloperKeys(context.Background(), nil)
+			return err
+		}},
+		"AdminUsageReport": {`{"usage_report":{"start_date":` + bad + `}}`, func(a *deepl.AdminClient) error {
+			_, err := a.GetUsageAnalytics(context.Background(), startDate, endDate, nil)
+			return err
+		}},
+		"KeyUsage": {`{"usage_report":{"key_and_day_usages":[{"api_key":"k","usage_date":` + bad + `}]}}`, func(a *deepl.AdminClient) error {
+			_, err := a.GetUsageAnalytics(context.Background(), startDate, endDate, nil)
+			return err
+		}},
+		"CustomTagUsageReport": {`{"custom_tag_usage_report":{"end_date":` + bad + `}}`, func(a *deepl.AdminClient) error {
+			_, err := a.GetCustomTagUsageAnalytics(context.Background(), startDate, endDate, nil)
+			return err
+		}},
+		"CustomTagUsage": {`{"custom_tag_usage_report":{"usage":[{"custom_tag":"t","usage_date":` + bad + `}]}}`, func(a *deepl.AdminClient) error {
+			_, err := a.GetCustomTagUsageAnalytics(context.Background(), startDate, endDate, nil)
+			return err
+		}},
+		"LanguagePairUsageReport": {`{"language_pair_usage_report":{"start_date":` + bad + `}}`, func(a *deepl.AdminClient) error {
+			_, err := a.GetLanguagePairUsageAnalytics(context.Background(), startDate, endDate, nil)
+			return err
+		}},
+		"LanguagePairUsage": {`{"language_pair_usage_report":{"language_pair_usages":[{"usage_date":` + bad + `}]}}`, func(a *deepl.AdminClient) error {
+			_, err := a.GetLanguagePairUsageAnalytics(context.Background(), startDate, endDate, nil)
+			return err
+		}},
+	}
+	for name, tc := range calls {
+		t.Run(name, func(t *testing.T) {
+			err := tc.call(adminFor(t, newStub(t, ok(tc.body))))
+			var de *deepl.Error
+			if !errors.As(err, &de) || !strings.Contains(de.Message, "decode") {
+				t.Fatalf("got %#v, want the decode error", err)
+			}
+		})
+	}
+
+	s := newStub(t, ok(`[{"key_id":"k","creation_time":null,"deactivated_time":"2025-07-09"}]`))
+	keys, err := adminFor(t, s).ListDeveloperKeys(context.Background(), nil)
+	if err != nil || len(keys) != 1 || !keys[0].CreationTime.IsZero() || !keys[0].DeactivatedTime.Equal(utcDay(2025, 7, 9)) {
+		t.Fatalf("keys = %+v, err = %v, want null as the zero time and a date-only value as UTC midnight", keys, err)
+	}
+	s = newStub(t, ok(`{"usage_report":{"start_date":"2025-09-29T00:00:00","end_date":"2025-10-01"}}`))
+	report, err := adminFor(t, s).GetUsageAnalytics(context.Background(), startDate, endDate, nil)
+	if err != nil || !report.StartDate.Equal(utcDay(2025, 9, 29)) || !report.EndDate.Equal(utcDay(2025, 10, 1)) {
+		t.Fatalf("report = %+v, err = %v, want zone-less and date-only values read as UTC", report, err)
+	}
+}
+
+func TestRenameDeveloperKeyRejectsAnEmptyLabel(t *testing.T) {
+	s := newStub(t, ok(`{}`))
+	_, err := adminFor(t, s).RenameDeveloperKey(context.Background(), "k", "", nil)
+	var ae *deepl.ArgumentError
+	if !errors.As(err, &ae) || s.count() != 0 {
+		t.Fatalf("err = %v, requests = %d, want *ArgumentError without a request", err, s.count())
+	}
+}

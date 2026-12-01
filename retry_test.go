@@ -434,3 +434,21 @@ func TestInvalidPerCallOptionsAreArgumentErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestErrorKindFollowsStatusCode(t *testing.T) {
+	for status, want := range map[int]error{
+		401: deepl.ErrAuthorization, 403: deepl.ErrAuthorization, 404: deepl.ErrNotFound,
+		429: deepl.ErrTooManyRequests, 456: deepl.ErrQuotaExceeded,
+	} {
+		err := error(&deepl.Error{StatusCode: status})
+		if !errors.Is(err, want) {
+			t.Errorf("status %d: errors.Is(%v) = false", status, want)
+		}
+	}
+	if err := error(&deepl.Error{StatusCode: 500}); errors.Is(err, deepl.ErrQuotaExceeded) || errors.Is(err, deepl.ErrNotFound) {
+		t.Errorf("status 500 matches a kind")
+	}
+	if err := error(&deepl.Error{}); errors.Is(err, deepl.ErrNotFound) {
+		t.Errorf("an error without a status matches a kind")
+	}
+}

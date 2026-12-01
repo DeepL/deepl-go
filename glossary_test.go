@@ -2,7 +2,9 @@ package deepl_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -371,5 +373,41 @@ func TestGlossaryArgumentErrors(t *testing.T) {
 				t.Errorf("requests = %d, want 0", s.count())
 			}
 		})
+	}
+}
+
+func TestUpdateGlossarySendsADictionaryWithoutEntries(t *testing.T) {
+	s := newStub(t, ok(glossaryJSON))
+	_, err := s.client().UpdateGlossary(context.Background(), glossaryID, &deepl.UpdateGlossaryOptions{
+		Dictionaries: []deepl.GlossaryDictionaryEntries{enDe(nil)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertRequest(t, s.only(), "PATCH", "/v3/glossaries/"+glossaryID, "",
+		`{"dictionaries":[{"source_lang":"en","target_lang":"de","entries":"","entries_format":"tsv"}]}`)
+}
+
+func TestGlossaryEntriesBeyondTheDefaultResponseCap(t *testing.T) {
+	var tsv strings.Builder
+	for i := 0; tsv.Len() < 9<<20; i++ {
+		fmt.Fprintf(&tsv, "k%07d\tv\n", i)
+	}
+	body, err := json.Marshal(map[string]any{"dictionaries": []map[string]string{
+		{"source_lang": "en", "target_lang": "de", "entries": strings.TrimSuffix(tsv.String(), "\n"), "entries_format": "tsv"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(body) <= 10<<20 {
+		t.Fatalf("test body is %d bytes, want more than 10 MiB", len(body))
+	}
+	s := newStub(t, ok(string(body)))
+	d, err := s.client().GetGlossaryDictionaryEntries(context.Background(), glossaryID, deepl.LanguagePair{SourceLang: "en", TargetLang: "de"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Entries) < 500_000 {
+		t.Errorf("entries = %d", len(d.Entries))
 	}
 }
