@@ -26,8 +26,8 @@ An MR is **High** risk when it does any of the following:
   `.github/workflows/release.yml`.
 - Removes, skips or weakens a check job in `.gitlab-ci.yml` or `.github/workflows/ci.yml`,
   or changes the Go version of the `msrv_*` or `min-toolchain` jobs.
-- Changes `ci/clean-repo-lint.sh`, or adds an internal URL, internal hostname, internal ticket
-  ID or team chat channel to any tracked file. The repository is mirrored to public GitHub.
+- Changes `ci/clean-repo-lint.sh`, or adds an internal URL, internal hostname, team chat
+  channel or person's name to any tracked file. The repository is mirrored to public GitHub.
 
 ### Medium risk
 
