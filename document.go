@@ -2,10 +2,8 @@ package deepl
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -150,8 +148,8 @@ func (c *Client) TranslateDocument(ctx context.Context, r io.Reader, filename st
 // upload's filename is the base name of inputPath. See [TranslateDocumentOptions];
 // opts may be nil. The deadline of ctx bounds the whole call.
 //
-// A missing input file is an [*ArgumentError], and an unreadable input, an
-// existing or uncreatable outputPath is the [*fs.PathError] from os, all before
+// An input file that cannot be opened (a missing one included), and an
+// existing or uncreatable outputPath, is the [*fs.PathError] from os, all before
 // any request. Once the upload succeeded, every failure is a
 // [*DocumentTranslationError], ctx errors included, and the last status read is
 // returned with it. Its Handle lets the caller resume with
@@ -166,7 +164,7 @@ func (c *Client) TranslateDocumentFile(ctx context.Context, inputPath, outputPat
 	if err != nil {
 		return DocumentStatus{}, err
 	}
-	in, err := openInputFile(inputPath)
+	in, err := os.Open(inputPath)
 	if err != nil {
 		return DocumentStatus{}, err
 	}
@@ -235,9 +233,8 @@ func (c *Client) UploadDocument(ctx context.Context, r io.Reader, filename, targ
 }
 
 // UploadDocumentFile works like [Client.UploadDocument] but reads the document
-// from inputPath and sends its base name as the filename. A missing input file
-// is an [*ArgumentError]; one that cannot be read is the [*fs.PathError] from
-// os.
+// from inputPath and sends its base name as the filename. An input file that
+// cannot be opened (a missing one included) is the [*fs.PathError] from os.
 func (c *Client) UploadDocumentFile(ctx context.Context, inputPath, targetLang string, opts *TranslateDocumentOptions, reqOpts ...RequestOption) (DocumentHandle, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
@@ -247,21 +244,12 @@ func (c *Client) UploadDocumentFile(ctx context.Context, inputPath, targetLang s
 	if err != nil {
 		return DocumentHandle{}, err
 	}
-	f, err := openInputFile(inputPath)
+	f, err := os.Open(inputPath)
 	if err != nil {
 		return DocumentHandle{}, err
 	}
 	defer func() { _ = f.Close() }()
 	return c.uploadDocument(ctx, rc, f, filepath.Base(inputPath), fields)
-}
-
-// openInputFile opens path, mapping a missing file to an [*ArgumentError].
-func openInputFile(path string) (*os.File, error) {
-	f, err := os.Open(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, newArgumentError("input file does not exist: " + path)
-	}
-	return f, err
 }
 
 // documentUploadFields checks the upload arguments and builds the multipart
@@ -330,10 +318,23 @@ func (c *Client) uploadDocument(ctx context.Context, rc *requestConfig, content 
 	return h, nil
 }
 
-// GetDocumentStatus fetches the current status of a document translation.
+// checkHandle rejects a handle without an ID or a Key.
+func checkHandle(h DocumentHandle) error {
+	if h.ID == "" || h.Key == "" {
+		return newArgumentError("document handle must have an ID and a Key")
+	}
+	return nil
+}
+
+// GetDocumentStatus fetches the current status of a document translation. It
+// returns an [*ArgumentError] without sending a request for a handle without an
+// ID or a Key.
 func (c *Client) GetDocumentStatus(ctx context.Context, handle DocumentHandle, reqOpts ...RequestOption) (DocumentStatus, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
+		return DocumentStatus{}, err
+	}
+	if err := checkHandle(handle); err != nil {
 		return DocumentStatus{}, err
 	}
 	return c.documentStatus(ctx, rc, handle)
@@ -357,10 +358,19 @@ func (c *Client) documentStatus(ctx context.Context, rc *requestConfig, handle D
 // A translation that fails is an [*Error] matching
 // [ErrDocumentTranslationFailed] with the API's error message; the last status
 // is returned alongside it. Unknown statuses keep polling. A cancelled or
-// expired ctx is returned as ctx.Err().
+// expired ctx is returned as ctx.Err(). It returns an [*ArgumentError] without
+// sending a request for a handle without an ID or a Key, or for
+// [WithExtraBodyParameters].
 func (c *Client) WaitForDocument(ctx context.Context, handle DocumentHandle, reqOpts ...RequestOption) (DocumentStatus, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
+		return DocumentStatus{}, err
+	}
+	// Status polls have no request body for extra parameters to go into.
+	if err := rc.checkExtraUsed(); err != nil {
+		return DocumentStatus{}, err
+	}
+	if err := checkHandle(handle); err != nil {
 		return DocumentStatus{}, err
 	}
 	return c.waitForDocument(ctx, rc, handle)
@@ -399,6 +409,9 @@ func (c *Client) waitForDocument(ctx context.Context, rc *requestConfig, handle 
 func (c *Client) DownloadDocumentFile(ctx context.Context, handle DocumentHandle, outputPath string, reqOpts ...RequestOption) error {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
+		return err
+	}
+	if err := checkHandle(handle); err != nil {
 		return err
 	}
 	req, err := documentResultRequest(handle, rc)
@@ -448,6 +461,9 @@ func (c *Client) downloadToFile(ctx context.Context, rc *requestConfig, req apiR
 func (c *Client) DownloadDocument(ctx context.Context, handle DocumentHandle, w io.Writer, reqOpts ...RequestOption) error {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
+		return err
+	}
+	if err := checkHandle(handle); err != nil {
 		return err
 	}
 	if w == nil {

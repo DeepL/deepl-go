@@ -335,7 +335,6 @@ func TestGlossaryArgumentErrors(t *testing.T) {
 		"Create: empty targetLang":      create("g", dicts(noTarget)),
 		"Get: empty id":                 get(""),
 		"Update: empty id":              update(""),
-		"Update: dictionary no entries": update(id, noEntries),
 		"Update: both Entries and CSV":  update(id, both),
 		"Update: invalid term":          update(id, bad),
 		"Update: empty sourceLang":      update(id, noSource),

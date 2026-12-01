@@ -145,10 +145,10 @@ type Usage struct {
 	// Products is the per-product usage; nil when absent.
 	Products []UsageProduct
 	// StartTime is the start of the current billing period; the zero time
-	// (check IsZero) when absent or not an RFC 3339 time.
+	// (check IsZero) when absent.
 	StartTime time.Time
 	// EndTime is the end of the current billing period; the zero time (check
-	// IsZero) when absent or not an RFC 3339 time.
+	// IsZero) when absent.
 	EndTime time.Time
 }
 
@@ -180,14 +180,22 @@ func (u *Usage) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(b, &w); err != nil {
 		return err
 	}
+	start, err := parseTime(w.StartTime)
+	if err != nil {
+		return err
+	}
+	end, err := parseTime(w.EndTime)
+	if err != nil {
+		return err
+	}
 	*u = Usage{
 		Character:             usageDetail(w.CharacterCount, w.CharacterLimit),
 		APIKeyCharacter:       usageDetail(w.APIKeyCharacterCount, w.APIKeyCharacterLimit),
 		SpeechToTextMinutes:   usageDetail(w.SpeechToTextMinutesCount, w.SpeechToTextMinutesLimit),
 		SpeechToSpeechMinutes: usageDetail(w.SpeechToSpeechMinutesCount, w.SpeechToSpeechMinutesLimit),
 		Products:              w.Products,
-		StartTime:             optionalTime(w.StartTime),
-		EndTime:               optionalTime(w.EndTime),
+		StartTime:             start,
+		EndTime:               end,
 	}
 	return nil
 }
@@ -199,18 +207,17 @@ func usageDetail(count, limit *int64) *UsageDetail {
 	return &UsageDetail{Count: *count, Limit: *limit}
 }
 
-// optionalTime parses an RFC 3339 time tolerantly: a missing, null,
-// non-string or unparseable value reads as the zero time.
-func optionalTime(raw json.RawMessage) time.Time {
+// parseTime parses an RFC 3339 time. A missing or null value reads as the zero
+// time; any other value that is not an RFC 3339 string is an error.
+func parseTime(raw json.RawMessage) (time.Time, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return time.Time{}, nil
+	}
 	var str string
-	if len(raw) == 0 || json.Unmarshal(raw, &str) != nil {
-		return time.Time{}
+	if err := json.Unmarshal(raw, &str); err != nil {
+		return time.Time{}, err
 	}
-	t, err := time.Parse(time.RFC3339Nano, str)
-	if err != nil {
-		return time.Time{}
-	}
-	return t
+	return time.Parse(time.RFC3339Nano, str)
 }
 
 // GetSourceLanguages returns the languages the API can translate text from,

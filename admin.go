@@ -305,21 +305,28 @@ func (r *LanguagePairUsageReport) UnmarshalJSON(b []byte) error {
 }
 
 // adminTime reads an Admin API timestamp: RFC 3339, or without a zone (read
-// as UTC). A missing, null or unparseable value reads as the zero time.
+// as UTC). A missing or null value reads as the zero time; any other value that
+// is not such a timestamp is an error.
 type adminTime struct{ t time.Time }
 
 func (a *adminTime) UnmarshalJSON(b []byte) error {
-	var s string
-	if json.Unmarshal(b, &s) != nil {
+	if string(b) == "null" {
 		return nil
 	}
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return err
+	}
+	var last error
 	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05.999999999"} {
-		if t, err := time.Parse(layout, s); err == nil {
+		t, err := time.Parse(layout, s)
+		if err == nil {
 			a.t = t
 			return nil
 		}
+		last = err
 	}
-	return nil
+	return last
 }
 
 // CreateDeveloperKeyOptions are the optional parameters of
@@ -428,11 +435,14 @@ func (a *AdminClient) DeactivateDeveloperKey(ctx context.Context, id DeveloperKe
 }
 
 // RenameDeveloperKey changes the label of a developer key. It returns an
-// [*ArgumentError] without sending a request for an empty id.
+// [*ArgumentError] without sending a request for an empty id or label.
 func (a *AdminClient) RenameDeveloperKey(ctx context.Context, id DeveloperKeyID, label string, opts *RenameDeveloperKeyOptions, reqOpts ...RequestOption) (DeveloperKey, error) {
 	rc, err := a.client.newRequestConfig(reqOpts)
 	if err != nil {
 		return DeveloperKey{}, err
+	}
+	if label == "" {
+		return DeveloperKey{}, newArgumentError("label must not be empty")
 	}
 	return a.putDeveloperKey(ctx, rc, "label", id, map[string]any{"label": label})
 }

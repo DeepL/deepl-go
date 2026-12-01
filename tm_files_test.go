@@ -280,9 +280,9 @@ func TestDownloadTranslationMemoryExportWithoutURL(t *testing.T) {
 			s := newStub(t, ok(liveLikeTMX))
 			out := filepath.Join(t.TempDir(), "export.tmx")
 			err := s.client().DownloadTranslationMemoryExportFile(context.Background(), job, out)
-			var de *deepl.Error
-			if !errors.As(err, &de) || !strings.Contains(de.Message, "no download URL") {
-				t.Fatalf("got %#v, want *Error", err)
+			var ae *deepl.ArgumentError
+			if !errors.As(err, &ae) || !strings.Contains(ae.Message, "no download URL") {
+				t.Fatalf("got %#v, want *ArgumentError", err)
 			}
 			if s.count() != 0 {
 				t.Errorf("requests = %d, want 0", s.count())
@@ -783,9 +783,9 @@ func TestStorageURLNotHTTP(t *testing.T) {
 				}
 				sleeps := c.RecordSleepsForTest(0.5)
 				err = call(c)
-				var de *deepl.Error
-				if !errors.As(err, &de) || de.ShouldRetry || de.StatusCode != 0 {
-					t.Fatalf("got %#v, want a non-retryable *Error", err)
+				var ae *deepl.ArgumentError
+				if !errors.As(err, &ae) {
+					t.Fatalf("got %#v, want *ArgumentError", err)
 				}
 				if errors.Is(err, deepl.ErrConnection) || strings.Contains(err.Error(), "X-Amz-Signature") {
 					t.Errorf("err = %v, want no kind and no URL", err)

@@ -165,11 +165,15 @@ func (c *Client) ListStyleProfiles(ctx context.Context, opts *ListStyleProfilesO
 // CreateStyleProfile creates a style profile; only name is required (see
 // [CreateStyleProfileOptions]). If any linked id cannot be used, the API
 // rejects the request and creates nothing. As a create, it is retried only on
-// 429 and on failures before the request was sent.
+// 429 and on failures before the request was sent. It returns an
+// [*ArgumentError] without sending a request for an empty name.
 func (c *Client) CreateStyleProfile(ctx context.Context, name string, opts *CreateStyleProfileOptions, reqOpts ...RequestOption) (StyleProfile, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return StyleProfile{}, err
+	}
+	if name == "" {
+		return StyleProfile{}, newArgumentError("name must not be empty")
 	}
 	var o CreateStyleProfileOptions
 	if opts != nil {
@@ -177,7 +181,6 @@ func (c *Client) CreateStyleProfile(ctx context.Context, name string, opts *Crea
 	}
 	body := newStyleProfileRequest("", optionalString(o.Description), optionalString(o.Industry), o.GlossaryIDs, o.StyleRuleIDs,
 		o.TranslationMemoryIDs, o.GlossaryPriorityOrderEnabled)
-	// name is always sent, also when empty; the API rejects an empty one.
 	req := struct {
 		Name string `json:"name"`
 		styleProfileRequest

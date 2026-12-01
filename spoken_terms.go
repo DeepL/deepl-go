@@ -125,12 +125,17 @@ func spokenTermsPathAndLang(id SpokenTermsID, lang string) (string, url.Values, 
 // As a create, it is retried only on 429 and on failures before the request was
 // sent, so a retry never duplicates the collection.
 //
-// It returns an [*ArgumentError] without sending a request for a term list with
-// an empty language or an invalid term (see [SpokenTermsEntries]).
+// It returns an [*ArgumentError] without sending a request for an empty name, a
+// term list with an empty language or an invalid term (see
+// [SpokenTermsEntries]). An empty list of term lists is sent as is: the API
+// schema requires the field but no entry.
 func (c *Client) CreateSpokenTerms(ctx context.Context, name string, termLists []SpokenTermsEntries, opts *CreateSpokenTermsOptions, reqOpts ...RequestOption) (SpokenTerms, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return SpokenTerms{}, err
+	}
+	if name == "" {
+		return SpokenTerms{}, newArgumentError("name must not be empty")
 	}
 	bodies, err := spokenTermsBodies(termLists)
 	if err != nil {

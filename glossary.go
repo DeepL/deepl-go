@@ -171,6 +171,10 @@ type glossaryEntriesResponse struct {
 	Dictionaries []dictionaryBody `json:"dictionaries"`
 }
 
+// maxGlossaryEntriesResponse caps the response of the glossary entries
+// endpoint, which carries up to 10 MiB of entries in JSON.
+const maxGlossaryEntriesResponse = 64 * 1024 * 1024
+
 // glossaryPath returns the glossary's URL path, or an [*ArgumentError] for an
 // empty id.
 func glossaryPath(id GlossaryID) (string, error) {
@@ -191,8 +195,9 @@ func checkLanguagePair(sourceLang, targetLang string) error {
 }
 
 // dictionary checks a dictionary and encodes its entries: Entries as TSV, or
-// CSV as given. Exactly one of them must be set.
-func (d GlossaryDictionaryEntries) dictionary() (dictionaryBody, error) {
+// CSV as given. Exactly one of them must be set, unless allowEmpty is set: then
+// a dictionary with neither is sent with empty TSV entries.
+func (d GlossaryDictionaryEntries) dictionary(allowEmpty bool) (dictionaryBody, error) {
 	if err := checkLanguagePair(d.SourceLang, d.TargetLang); err != nil {
 		return dictionaryBody{}, err
 	}
@@ -201,7 +206,7 @@ func (d GlossaryDictionaryEntries) dictionary() (dictionaryBody, error) {
 		return dictionaryBody{}, newArgumentError("glossary dictionary must set only one of Entries and CSV")
 	case d.CSV != "":
 		return dictionaryBody{SourceLang: d.SourceLang, TargetLang: d.TargetLang, Entries: d.CSV, EntriesFormat: "csv"}, nil
-	case len(d.Entries) == 0:
+	case len(d.Entries) == 0 && !allowEmpty:
 		return dictionaryBody{}, newArgumentError("glossary dictionary must set one of Entries and CSV")
 	}
 	tsv, err := d.Entries.ToTSV()
@@ -211,10 +216,10 @@ func (d GlossaryDictionaryEntries) dictionary() (dictionaryBody, error) {
 	return dictionaryBody{SourceLang: d.SourceLang, TargetLang: d.TargetLang, Entries: tsv, EntriesFormat: "tsv"}, nil
 }
 
-func dictionaryBodies(ds []GlossaryDictionaryEntries) ([]dictionaryBody, error) {
+func dictionaryBodies(ds []GlossaryDictionaryEntries, allowEmpty bool) ([]dictionaryBody, error) {
 	var bodies []dictionaryBody
 	for _, d := range ds {
-		db, err := d.dictionary()
+		db, err := d.dictionary(allowEmpty)
 		if err != nil {
 			return nil, err
 		}
@@ -242,7 +247,7 @@ func (c *Client) CreateGlossary(ctx context.Context, name string, dictionaries [
 	if len(dictionaries) == 0 {
 		return Glossary{}, newArgumentError("dictionaries must not be empty")
 	}
-	bodies, err := dictionaryBodies(dictionaries)
+	bodies, err := dictionaryBodies(dictionaries, false)
 	if err != nil {
 		return Glossary{}, err
 	}
@@ -289,8 +294,9 @@ func (c *Client) GetGlossary(ctx context.Context, id GlossaryID, reqOpts ...Requ
 // with nil options the body is {}.
 //
 // It returns an [*ArgumentError] without sending a request for an empty id, a
-// dictionary with an empty language, a dictionary that sets neither or both of
-// Entries and CSV, or an invalid term.
+// dictionary with an empty language, a dictionary that sets both Entries and
+// CSV, or an invalid term. A dictionary that sets neither is sent with no
+// entries, which creates the dictionary empty if it is missing.
 func (c *Client) UpdateGlossary(ctx context.Context, id GlossaryID, opts *UpdateGlossaryOptions, reqOpts ...RequestOption) (Glossary, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
@@ -300,7 +306,7 @@ func (c *Client) UpdateGlossary(ctx context.Context, id GlossaryID, opts *Update
 	if opts != nil {
 		o = *opts
 	}
-	bodies, err := dictionaryBodies(o.Dictionaries)
+	bodies, err := dictionaryBodies(o.Dictionaries, true)
 	if err != nil {
 		return Glossary{}, err
 	}
@@ -331,7 +337,7 @@ func (c *Client) UpdateGlossaryDictionary(ctx context.Context, id GlossaryID, di
 	if err != nil {
 		return Glossary{}, err
 	}
-	db, err := dictionary.dictionary()
+	db, err := dictionary.dictionary(false)
 	if err != nil {
 		return Glossary{}, err
 	}
@@ -361,7 +367,7 @@ func (c *Client) ReplaceGlossaryDictionary(ctx context.Context, id GlossaryID, d
 	if err != nil {
 		return GlossaryDictionary{}, err
 	}
-	db, err := dictionary.dictionary()
+	db, err := dictionary.dictionary(false)
 	if err != nil {
 		return GlossaryDictionary{}, err
 	}
@@ -394,7 +400,9 @@ func (c *Client) GetGlossaryDictionaryEntries(ctx context.Context, id GlossaryID
 	}
 	var w glossaryEntriesResponse
 	q := url.Values{"source_lang": {pair.SourceLang}, "target_lang": {pair.TargetLang}}
-	if err := c.get(ctx, rc, path+"/entries", q, &w); err != nil {
+	// The API allows 10 MiB of entries; JSON escaping of tabs and newlines can
+	// double that.
+	if err := c.doJSON(ctx, rc, apiRequest{method: http.MethodGet, path: path + "/entries", query: q, maxResponse: maxGlossaryEntriesResponse}, &w); err != nil {
 		return GlossaryDictionaryEntries{}, err
 	}
 	if len(w.Dictionaries) == 0 {

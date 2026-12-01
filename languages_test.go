@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -59,17 +60,13 @@ func TestGetUsageAbsentFields(t *testing.T) {
 }
 
 func TestGetUsageUnparseableTime(t *testing.T) {
-	// An unparseable start_time and a missing end_time read as the zero time; the rest
-	// of the usage is still returned.
+	// A value that is not an RFC 3339 time fails the call with the decode error.
 	for _, start := range []string{`"November 2026"`, `12345`} {
 		s := newStub(t, ok(`{"character_count":10,"character_limit":100,"start_time":`+start+`}`))
-		u, err := s.client().GetUsage(context.Background())
-		if err != nil {
-			t.Fatalf("start_time %s: %v", start, err)
-		}
-		want := deepl.Usage{Character: &deepl.UsageDetail{Count: 10, Limit: 100}}
-		if !reflect.DeepEqual(u, want) {
-			t.Errorf("start_time %s: got %#v\nwant %#v", start, u, want)
+		_, err := s.client().GetUsage(context.Background())
+		var de *deepl.Error
+		if !errors.As(err, &de) || de.StatusCode != 200 || !strings.Contains(de.Message, "decode") {
+			t.Errorf("start_time %s: got %#v, want the decode error", start, err)
 		}
 	}
 }

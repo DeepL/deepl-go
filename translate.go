@@ -75,8 +75,9 @@ type translateResponse struct {
 type TranslateTextOptions struct {
 	// SourceLang is the language of the text; "" lets DeepL detect it.
 	SourceLang string
-	// GlossaryID is a single glossary. Mutually exclusive with GlossaryIDs;
-	// requires SourceLang.
+	// GlossaryID is a single glossary. Mutually exclusive with GlossaryIDs. The
+	// SDK does not require SourceLang with a glossary here (documents do); it
+	// sends the request and the API decides.
 	GlossaryID GlossaryID
 	// GlossaryIDs are up to five glossaries. Mutually exclusive with GlossaryID.
 	GlossaryIDs []GlossaryID

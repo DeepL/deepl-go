@@ -177,9 +177,9 @@ func TestTranslateDocumentUploadArgumentErrors(t *testing.T) {
 func TestTranslateDocumentUploadMissingInputFile(t *testing.T) {
 	s := newStub(t, ok(handleJSON))
 	_, err := s.client().UploadDocumentFile(context.Background(), filepath.Join(t.TempDir(), "missing.txt"), "DE", nil)
-	var ae *deepl.ArgumentError
-	if !errors.As(err, &ae) {
-		t.Fatalf("got %v, want *ArgumentError", err)
+	var pe *fs.PathError
+	if !errors.As(err, &pe) || !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("got %v, want the untouched *fs.PathError", err)
 	}
 	if s.count() != 0 {
 		t.Errorf("%d requests sent, want none", s.count())
@@ -526,15 +526,15 @@ func TestTranslateDocumentWrapsFailureAfterUploadForWriter(t *testing.T) {
 	}
 }
 
-func TestTranslateDocumentMissingInputIsArgumentError(t *testing.T) {
+func TestTranslateDocumentMissingInputIsPathError(t *testing.T) {
 	d := &documentServer{}
 	c := clientFor(t, d.start(t))
 	out := filepath.Join(t.TempDir(), "out.txt")
 	_, err := c.TranslateDocumentFile(context.Background(), filepath.Join(t.TempDir(), "missing"), out, "DE", nil)
-	var ae *deepl.ArgumentError
+	var pe *fs.PathError
 	var dte *deepl.DocumentTranslationError
-	if !errors.As(err, &ae) || errors.As(err, &dte) {
-		t.Fatalf("got %#v, want an unwrapped *ArgumentError", err)
+	if !errors.As(err, &pe) || errors.As(err, &dte) {
+		t.Fatalf("got %#v, want an unwrapped *fs.PathError", err)
 	}
 	if d.hits.Load() != 0 {
 		t.Errorf("%d requests sent, want none", d.hits.Load())

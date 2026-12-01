@@ -46,6 +46,8 @@ type apiRequest struct {
 	// URL and path. It gets no Authorization and no caller headers, and a non-2xx
 	// answer is an [*Error] without a kind.
 	storageURL string
+	// maxResponse caps a buffered success response; 0 means maxJSONBody.
+	maxResponse int
 }
 
 // response is a successful (2xx) answer. For buffered calls body holds the
@@ -225,6 +227,7 @@ func (c *Client) attempt(ctx context.Context, rc *requestConfig, r apiRequest, f
 		if r.storageURL != "" {
 			// Not a DeepL API answer: the API's status mapping does not apply.
 			e.kind = nil
+			e.storage = true
 			e.Message = "pre-signed storage URL returned an error: " + e.Message
 		}
 		if r.documentDownload && resp.StatusCode == http.StatusServiceUnavailable {
@@ -244,7 +247,11 @@ func (c *Client) attempt(ctx context.Context, rc *requestConfig, r apiRequest, f
 		}
 		return &response{status: resp.StatusCode, stream: &cancelOnClose{ReadCloser: resp.Body, cancel: cancel}}, nil
 	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, maxJSONBody+1))
+	limit := maxJSONBody
+	if r.maxResponse > 0 {
+		limit = r.maxResponse
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
 	_ = resp.Body.Close()
 	release()
 	if err != nil {
@@ -258,8 +265,8 @@ func (c *Client) attempt(ctx context.Context, rc *requestConfig, r apiRequest, f
 		}
 		return nil, &attemptError{err: connectionError(msg, true, cause), retry: !r.create}
 	}
-	if len(b) > maxJSONBody {
-		return nil, decodeError(resp.StatusCode, "response body exceeded the maximum of "+strconv.Itoa(maxJSONBody)+" bytes")
+	if len(b) > limit {
+		return nil, decodeError(resp.StatusCode, "response body exceeded the maximum of "+strconv.Itoa(limit)+" bytes")
 	}
 	return &response{status: resp.StatusCode, body: b}, nil
 }
@@ -384,7 +391,7 @@ func (c *Client) setHeaders(req *http.Request, rc *requestConfig, contentType st
 func checkStorageURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return &Error{Message: "pre-signed storage URL is not an absolute http or https URL"}
+		return newArgumentError("pre-signed storage URL is not an absolute http or https URL")
 	}
 	return nil
 }

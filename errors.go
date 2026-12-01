@@ -53,12 +53,15 @@ type Error struct {
 
 	kind error
 	err  error
+	// storage marks an error of a pre-signed storage transfer, which never
+	// takes a kind from its status.
+	storage bool
 }
 
 func (e *Error) Error() string {
 	prefix := "deepl: error"
-	if e.kind != nil {
-		prefix = e.kind.Error()
+	if k := e.kindOf(); k != nil {
+		prefix = k.Error()
 	}
 	msg := prefix
 	if e.Message != "" {
@@ -71,7 +74,34 @@ func (e *Error) Error() string {
 }
 
 // Is reports whether target is the error's kind sentinel.
-func (e *Error) Is(target error) bool { return e.kind != nil && e.kind == target }
+func (e *Error) Is(target error) bool {
+	k := e.kindOf()
+	return k != nil && k == target
+}
+
+// kindOf is the error's kind sentinel. An error built without one takes it from
+// its StatusCode, so an [*Error]{StatusCode: 456} matches [ErrQuotaExceeded].
+func (e *Error) kindOf() error {
+	if e.kind != nil || e.storage {
+		return e.kind
+	}
+	return kindForStatus(e.StatusCode)
+}
+
+// kindForStatus maps an HTTP status to its kind sentinel; nil when it has none.
+func kindForStatus(status int) error {
+	switch status {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return ErrAuthorization
+	case http.StatusNotFound:
+		return ErrNotFound
+	case http.StatusTooManyRequests:
+		return ErrTooManyRequests
+	case 456:
+		return ErrQuotaExceeded
+	}
+	return nil
+}
 
 // Unwrap returns the underlying cause, if any (for example a transport error).
 func (e *Error) Unwrap() error { return e.err }
@@ -142,22 +172,11 @@ func causeMessage(err error) string {
 // statusError maps a non-success HTTP status to an [*Error] (B7). shouldRetry is
 // decided by the caller, since creates and other requests differ (B4).
 func statusError(status int, body []byte, shouldRetry bool) *Error {
-	var kind error
-	switch status {
-	case http.StatusUnauthorized, http.StatusForbidden:
-		kind = ErrAuthorization
-	case http.StatusNotFound:
-		kind = ErrNotFound
-	case http.StatusTooManyRequests:
-		kind = ErrTooManyRequests
-	case 456:
-		kind = ErrQuotaExceeded
-	}
 	return &Error{
 		Message:     errorMessage(status, body),
 		StatusCode:  status,
 		ShouldRetry: shouldRetry,
-		kind:        kind,
+		kind:        kindForStatus(status),
 	}
 }
 

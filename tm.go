@@ -506,7 +506,7 @@ const (
 	defaultTMContentType = "application/xml"
 	// maxTMUploadBytes is the API's documented limit for an import file (1 GB).
 	// The content is buffered in memory so a retry can re-send it.
-	maxTMUploadBytes = 1 << 30
+	maxTMUploadBytes = 1_000_000_000
 )
 
 // readTMContent reads an import file into memory: it is buffered so the upload
@@ -560,11 +560,10 @@ type UploadTranslationMemoryImportOptions struct {
 //
 // A non-2xx answer is an [*Error] without a kind (a 403 does not match
 // [ErrAuthorization]) with StatusCode set; ShouldRetry is true for 429 and
-// 5xx, which are retried like any other request. An upload URL that is not an
-// absolute http or https URL is such an [*Error] too, returned without a
-// request or retry. It returns an [*ArgumentError] without sending a request
-// for an empty upload URL, a nil r, or empty or oversize content; an error
-// from r is returned as it is.
+// 5xx, which are retried like any other request. It returns an
+// [*ArgumentError] without sending a request for an upload URL that is empty
+// or not an absolute http or https URL, a nil r, or empty or oversize content;
+// an error from r is returned as it is.
 func (c *Client) UploadTranslationMemoryImport(ctx context.Context, imp TranslationMemoryImport, r io.Reader, opts *UploadTranslationMemoryImportOptions, reqOpts ...RequestOption) error {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
@@ -654,8 +653,8 @@ func (c *Client) waitForTranslationMemoryJob(ctx context.Context, rc *requestCon
 //
 // The download URL is storage outside the DeepL API; requests and errors are
 // as for [Client.UploadTranslationMemoryImport]. A job without a download URL
-// (not completed, or not an export) is an [*Error], returned before the file is
-// created.
+// (not completed, or not an export) is an [*ArgumentError], returned before the
+// file is created.
 func (c *Client) DownloadTranslationMemoryExportFile(ctx context.Context, job TranslationMemoryJob, outputPath string, reqOpts ...RequestOption) error {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
@@ -689,6 +688,9 @@ func (c *Client) DownloadTranslationMemoryExport(ctx context.Context, job Transl
 	if err != nil {
 		return err
 	}
+	if w == nil {
+		return newArgumentError("writer must not be nil")
+	}
 	req, err := tmDownloadRequest(job)
 	if err != nil {
 		return err
@@ -698,7 +700,7 @@ func (c *Client) DownloadTranslationMemoryExport(ctx context.Context, job Transl
 
 func tmDownloadRequest(job TranslationMemoryJob) (apiRequest, error) {
 	if len(job.Results) == 0 || job.Results[0].DownloadURL == "" {
-		return apiRequest{}, &Error{Message: "translation memory export job has no download URL; it may not have completed yet"}
+		return apiRequest{}, newArgumentError("translation memory export job has no download URL; it may not have completed yet")
 	}
 	return apiRequest{method: http.MethodGet, storageURL: job.Results[0].DownloadURL}, nil
 }
@@ -715,8 +717,9 @@ func tmDownloadRequest(job TranslationMemoryJob) (apiRequest, error) {
 // [*ArgumentError], and an error from r is returned as it is, all before any
 // request. Once the job was created, every failure is a
 // [*TranslationMemoryJobError], ctx errors included: JobID is set, and Job
-// after the first status request. The job creation is retried like every
-// create, only on 429 and on failures before the request was sent.
+// after the first status request; the last job read is returned with the error.
+// The job creation is retried like every create, only on 429 and on failures
+// before the request was sent.
 func (c *Client) ImportTranslationMemory(ctx context.Context, r io.Reader, filename string, opts *ImportTranslationMemoryOptions, reqOpts ...RequestOption) (TranslationMemoryJob, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
@@ -763,17 +766,17 @@ func (c *Client) importTranslationMemory(ctx context.Context, rc *requestConfig,
 		return TranslationMemoryJob{}, err
 	}
 	var last *TranslationMemoryJob
-	fail := func(err error) (TranslationMemoryJob, error) {
-		return TranslationMemoryJob{}, &TranslationMemoryJobError{JobID: imp.JobID, Job: last, Err: err}
+	fail := func(job TranslationMemoryJob, err error) (TranslationMemoryJob, error) {
+		return job, &TranslationMemoryJobError{JobID: imp.JobID, Job: last, Err: err}
 	}
 	// The extra body parameters belong to the job creation only.
 	rc = rc.withoutExtra()
 	if err := c.uploadTranslationMemoryImport(ctx, rc, imp, content, o.ContentType); err != nil {
-		return fail(err)
+		return fail(TranslationMemoryJob{}, err)
 	}
 	job, err := c.waitForTranslationMemoryJob(ctx, rc, imp.JobID, func(j TranslationMemoryJob) { last = &j })
 	if err != nil {
-		return fail(err)
+		return fail(job, err)
 	}
 	return job, nil
 }
@@ -789,8 +792,9 @@ type ExportTranslationMemoryOptions struct{}
 //
 // An empty id is an [*ArgumentError], returned before the job exists. Once the
 // job was created, every failure is a [*TranslationMemoryJobError], ctx errors
-// included: JobID is set, and Job after the first status request. A failed
-// download may have written part of the file to w.
+// included: JobID is set, and Job after the first status request; the last job
+// read is returned with the error. A failed download may have written part of
+// the file to w.
 func (c *Client) ExportTranslationMemory(ctx context.Context, id TranslationMemoryID, w io.Writer, opts *ExportTranslationMemoryOptions, reqOpts ...RequestOption) (TranslationMemoryJob, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
@@ -835,7 +839,7 @@ func (c *Client) ExportTranslationMemoryFile(ctx context.Context, id Translation
 	if err != nil {
 		_ = out.Close()
 		_ = os.Remove(outputPath)
-		return TranslationMemoryJob{}, err
+		return job, err
 	}
 	return job, nil
 }
@@ -852,19 +856,19 @@ func (c *Client) exportTranslationMemory(ctx context.Context, rc *requestConfig,
 		return TranslationMemoryJob{}, err
 	}
 	var last *TranslationMemoryJob
-	fail := func(err error) (TranslationMemoryJob, error) {
-		return TranslationMemoryJob{}, &TranslationMemoryJobError{JobID: exp.JobID, Job: last, Err: err}
+	fail := func(job TranslationMemoryJob, err error) (TranslationMemoryJob, error) {
+		return job, &TranslationMemoryJobError{JobID: exp.JobID, Job: last, Err: err}
 	}
 	job, err := c.waitForTranslationMemoryJob(ctx, rc, exp.JobID, func(j TranslationMemoryJob) { last = &j })
 	if err != nil {
-		return fail(err)
+		return fail(job, err)
 	}
 	req, err := tmDownloadRequest(job)
 	if err != nil {
-		return fail(err)
+		return fail(job, err)
 	}
 	if err := download(req); err != nil {
-		return fail(err)
+		return fail(job, err)
 	}
 	return job, nil
 }
