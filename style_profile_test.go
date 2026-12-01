@@ -29,8 +29,8 @@ var (
 	wantProfile = deepl.StyleProfile{
 		ID:                           profileID,
 		Name:                         "Legal, German",
-		Description:                  deepl.Ptr("Contract wording."),
-		Industry:                     deepl.Ptr("Legal"),
+		Description:                  "Contract wording.",
+		Industry:                     "Legal",
 		GlossaryIDs:                  []deepl.GlossaryID{"g1", "g2"},
 		StyleRuleIDs:                 []deepl.StyleRuleID{"s1"},
 		TranslationMemoryIDs:         []deepl.TranslationMemoryID{"tm1"},
@@ -60,12 +60,13 @@ func TestListStyleProfiles(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newStub(t, ok(`{"style_profiles":[`+profileJSON+`,`+profileBareJSON+`],"total_count":2}`))
-			profiles, err := s.client().ListStyleProfiles(context.Background(), tc.opts)
+			page, err := s.client().ListStyleProfiles(context.Background(), tc.opts)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(profiles, []deepl.StyleProfile{wantProfile, wantProfileBare}) {
-				t.Fatalf("got %+v", profiles)
+			want := deepl.StyleProfilesPage{StyleProfiles: []deepl.StyleProfile{wantProfile, wantProfileBare}, TotalCount: 2}
+			if !reflect.DeepEqual(page, want) {
+				t.Fatalf("got %+v", page)
 			}
 			assertRequest(t, s.only(), "GET", "/v3/style_profiles", tc.query, "")
 		})

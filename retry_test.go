@@ -100,7 +100,7 @@ func createCalls() map[string]func(*deepl.Client) error {
 			return err
 		},
 		"CreateStyleRule": func(c *deepl.Client) error {
-			_, err := c.CreateStyleRule(ctx, "s", "en", nil, nil, nil)
+			_, err := c.CreateStyleRule(ctx, "s", "en", nil)
 			return err
 		},
 		"CreateStyleProfile": func(c *deepl.Client) error {
@@ -120,7 +120,7 @@ func createCalls() map[string]func(*deepl.Client) error {
 			return err
 		},
 		"CreateStyleRuleCustomInstruction": func(c *deepl.Client) error {
-			_, err := c.CreateStyleRuleCustomInstruction(ctx, deepl.StyleRuleID("id"), "l", "p", "", nil)
+			_, err := c.CreateStyleRuleCustomInstruction(ctx, deepl.StyleRuleID("id"), deepl.CustomInstructionInput{Label: "l", Prompt: "p"}, nil)
 			return err
 		},
 	}

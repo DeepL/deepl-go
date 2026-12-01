@@ -18,13 +18,14 @@ type CustomInstruction struct {
 	ID     CustomInstructionID `json:"id"`
 	Label  string              `json:"label"`
 	Prompt string              `json:"prompt"`
-	// SourceLang scopes the instruction to a source language; nil when
+	// SourceLang scopes the instruction to a source language; empty when
 	// absent.
-	SourceLang *string `json:"source_language"`
+	SourceLang string `json:"source_language"`
 }
 
-// CustomInstructionInput is a custom instruction to create with
-// [Client.CreateStyleRule]. An empty SourceLang is not sent.
+// CustomInstructionInput is a custom instruction to send with
+// [Client.CreateStyleRule], [Client.CreateStyleRuleCustomInstruction] or
+// [Client.UpdateStyleRuleCustomInstruction]. An empty SourceLang is not sent.
 type CustomInstructionInput struct {
 	Label      string `json:"label"`
 	Prompt     string `json:"prompt"`
@@ -33,7 +34,7 @@ type CustomInstructionInput struct {
 
 // StyleRule is a style rule list: named per-language conventions plus
 // optional custom instructions. ConfiguredRules and CustomInstructions are nil
-// when absent, as in a [Client.GetAllStyleRules] response without Detailed.
+// when absent, as in a [Client.ListStyleRules] response without Detailed.
 type StyleRule struct {
 	ID                 StyleRuleID         `json:"style_id"`
 	Name               string              `json:"name"`
@@ -45,13 +46,14 @@ type StyleRule struct {
 	CustomInstructions []CustomInstruction `json:"custom_instructions"`
 }
 
-type styleRuleList struct {
+// StyleRulesPage is one page of style rule lists.
+type StyleRulesPage struct {
 	StyleRules []StyleRule `json:"style_rules"`
 }
 
-// GetAllStyleRulesOptions are the optional parameters of
-// [Client.GetAllStyleRules]. Unset fields are not sent.
-type GetAllStyleRulesOptions struct {
+// ListStyleRulesOptions are the optional parameters of
+// [Client.ListStyleRules]. Unset fields are not sent.
+type ListStyleRulesOptions struct {
 	// Page is the 0-based page; the API defaults to 0.
 	Page *int
 	// PageSize is the number of style rule lists per page; the API defaults
@@ -62,7 +64,13 @@ type GetAllStyleRulesOptions struct {
 }
 
 // CreateStyleRuleOptions are the optional parameters of [Client.CreateStyleRule].
-type CreateStyleRuleOptions struct{}
+// Nil or empty fields are not sent.
+type CreateStyleRuleOptions struct {
+	// ConfiguredRules are the rules to configure.
+	ConfiguredRules ConfiguredRules
+	// CustomInstructions are the custom instructions to add.
+	CustomInstructions []CustomInstructionInput
+}
 
 // UpdateStyleRuleNameOptions are the optional parameters of
 // [Client.UpdateStyleRuleName].
@@ -109,22 +117,22 @@ func customInstructionPath(styleRuleID StyleRuleID, id CustomInstructionID) (str
 	return path + "/custom_instructions/" + escapePath(string(id)), nil
 }
 
-func customInstructionBody(label, prompt, sourceLang string) (CustomInstructionInput, error) {
-	if label == "" {
-		return CustomInstructionInput{}, newArgumentError("label must not be empty")
+func checkCustomInstruction(in CustomInstructionInput) error {
+	if in.Label == "" {
+		return newArgumentError("label must not be empty")
 	}
-	if prompt == "" {
-		return CustomInstructionInput{}, newArgumentError("prompt must not be empty")
+	if in.Prompt == "" {
+		return newArgumentError("prompt must not be empty")
 	}
-	return CustomInstructionInput{Label: label, Prompt: prompt, SourceLang: sourceLang}, nil
+	return nil
 }
 
-// GetAllStyleRules returns one page of the account's style rule lists (see
-// [GetAllStyleRulesOptions]; nil for the API's defaults).
-func (c *Client) GetAllStyleRules(ctx context.Context, opts *GetAllStyleRulesOptions, reqOpts ...RequestOption) ([]StyleRule, error) {
+// ListStyleRules returns one page of the account's style rule lists (see
+// [ListStyleRulesOptions]; nil for the API's defaults).
+func (c *Client) ListStyleRules(ctx context.Context, opts *ListStyleRulesOptions, reqOpts ...RequestOption) (StyleRulesPage, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
-		return nil, err
+		return StyleRulesPage{}, err
 	}
 	q := url.Values{}
 	if opts != nil {
@@ -138,21 +146,20 @@ func (c *Client) GetAllStyleRules(ctx context.Context, opts *GetAllStyleRulesOpt
 			q.Set("detailed", strconv.FormatBool(*opts.Detailed))
 		}
 	}
-	var w styleRuleList
-	if err := c.get(ctx, rc, "/v3/style_rules", q, &w); err != nil {
-		return nil, err
+	var page StyleRulesPage
+	if err := c.get(ctx, rc, "/v3/style_rules", q, &page); err != nil {
+		return StyleRulesPage{}, err
 	}
-	return w.StyleRules, nil
+	return page, nil
 }
 
-// CreateStyleRule creates a style rule list for language. configuredRules and
-// customInstructions are optional; nil or empty ones are not sent. As a
-// create, it is retried only on 429 and on failures before the request was
+// CreateStyleRule creates a style rule list for language; the rules and custom
+// instructions are optional (see [CreateStyleRuleOptions]). As a create, it is retried only on 429 and on failures before the request was
 // sent.
 //
 // It returns an [*ArgumentError] without sending a request for an empty name
 // or language.
-func (c *Client) CreateStyleRule(ctx context.Context, name, language string, configuredRules ConfiguredRules, customInstructions []CustomInstructionInput, opts *CreateStyleRuleOptions, reqOpts ...RequestOption) (StyleRule, error) {
+func (c *Client) CreateStyleRule(ctx context.Context, name, language string, opts *CreateStyleRuleOptions, reqOpts ...RequestOption) (StyleRule, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return StyleRule{}, err
@@ -163,7 +170,11 @@ func (c *Client) CreateStyleRule(ctx context.Context, name, language string, con
 	if language == "" {
 		return StyleRule{}, newArgumentError("language must not be empty")
 	}
-	body := createStyleRuleRequest{Name: name, Language: language, ConfiguredRules: configuredRules, CustomInstructions: customInstructions}
+	body := createStyleRuleRequest{Name: name, Language: language}
+	if opts != nil {
+		body.ConfiguredRules = opts.ConfiguredRules
+		body.CustomInstructions = opts.CustomInstructions
+	}
 	var sr StyleRule
 	if err := c.sendJSON(ctx, rc, http.MethodPost, "/v3/style_rules", body, true, &sr); err != nil {
 		return StyleRule{}, err
@@ -249,12 +260,12 @@ func (c *Client) DeleteStyleRule(ctx context.Context, id StyleRuleID, reqOpts ..
 }
 
 // CreateStyleRuleCustomInstruction adds a custom instruction to a style rule
-// list and returns it. sourceLang "" is not sent. As a create, it is
+// list and returns it (see [CustomInstructionInput]). As a create, it is
 // retried only on 429 and on failures before the request was sent.
 //
 // It returns an [*ArgumentError] without sending a request for an empty id, or
 // an empty label or prompt.
-func (c *Client) CreateStyleRuleCustomInstruction(ctx context.Context, id StyleRuleID, label, prompt, sourceLang string, opts *CreateStyleRuleCustomInstructionOptions, reqOpts ...RequestOption) (CustomInstruction, error) {
+func (c *Client) CreateStyleRuleCustomInstruction(ctx context.Context, id StyleRuleID, in CustomInstructionInput, opts *CreateStyleRuleCustomInstructionOptions, reqOpts ...RequestOption) (CustomInstruction, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return CustomInstruction{}, err
@@ -263,12 +274,11 @@ func (c *Client) CreateStyleRuleCustomInstruction(ctx context.Context, id StyleR
 	if err != nil {
 		return CustomInstruction{}, err
 	}
-	body, err := customInstructionBody(label, prompt, sourceLang)
-	if err != nil {
+	if err := checkCustomInstruction(in); err != nil {
 		return CustomInstruction{}, err
 	}
 	var ci CustomInstruction
-	if err := c.sendJSON(ctx, rc, http.MethodPost, path+"/custom_instructions", body, true, &ci); err != nil {
+	if err := c.sendJSON(ctx, rc, http.MethodPost, path+"/custom_instructions", in, true, &ci); err != nil {
 		return CustomInstruction{}, err
 	}
 	return ci, nil
@@ -294,11 +304,11 @@ func (c *Client) GetStyleRuleCustomInstruction(ctx context.Context, id StyleRule
 }
 
 // UpdateStyleRuleCustomInstruction replaces a custom instruction's label,
-// prompt and source language (sourceLang "" is not sent) and returns it.
+// prompt and source language and returns it (see [CustomInstructionInput]).
 //
 // It returns an [*ArgumentError] without sending a request for an empty id, or
 // an empty label or prompt.
-func (c *Client) UpdateStyleRuleCustomInstruction(ctx context.Context, id StyleRuleID, instructionID CustomInstructionID, label, prompt, sourceLang string, opts *UpdateStyleRuleCustomInstructionOptions, reqOpts ...RequestOption) (CustomInstruction, error) {
+func (c *Client) UpdateStyleRuleCustomInstruction(ctx context.Context, id StyleRuleID, instructionID CustomInstructionID, in CustomInstructionInput, opts *UpdateStyleRuleCustomInstructionOptions, reqOpts ...RequestOption) (CustomInstruction, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return CustomInstruction{}, err
@@ -307,12 +317,11 @@ func (c *Client) UpdateStyleRuleCustomInstruction(ctx context.Context, id StyleR
 	if err != nil {
 		return CustomInstruction{}, err
 	}
-	body, err := customInstructionBody(label, prompt, sourceLang)
-	if err != nil {
+	if err := checkCustomInstruction(in); err != nil {
 		return CustomInstruction{}, err
 	}
 	var ci CustomInstruction
-	if err := c.sendJSON(ctx, rc, http.MethodPut, path, body, false, &ci); err != nil {
+	if err := c.sendJSON(ctx, rc, http.MethodPut, path, in, false, &ci); err != nil {
 		return CustomInstruction{}, err
 	}
 	return ci, nil

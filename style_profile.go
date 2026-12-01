@@ -13,10 +13,10 @@ import (
 type StyleProfile struct {
 	ID   StyleProfileID `json:"style_profile_id"`
 	Name string         `json:"name"`
-	// Description is nil when the style profile has none.
-	Description *string `json:"description"`
-	// Industry is nil when the style profile has none.
-	Industry *string `json:"industry"`
+	// Description is empty when the style profile has none.
+	Description string `json:"description"`
+	// Industry is empty when the style profile has none.
+	Industry string `json:"industry"`
 	// GlossaryIDs are the linked glossaries, highest priority first.
 	GlossaryIDs []GlossaryID `json:"glossary_ids"`
 	// StyleRuleIDs are the linked style rule lists.
@@ -30,8 +30,12 @@ type StyleProfile struct {
 	UpdatedTime                  time.Time `json:"updated_time"`
 }
 
-type styleProfileList struct {
+// StyleProfilesPage is one page of style profiles.
+type StyleProfilesPage struct {
 	StyleProfiles []StyleProfile `json:"style_profiles"`
+	// TotalCount is the number of style profiles available to the account,
+	// across all pages.
+	TotalCount int `json:"total_count"`
 }
 
 // ListStyleProfilesOptions are the optional parameters of
@@ -57,7 +61,7 @@ type CreateStyleProfileOptions struct {
 	GlossaryIDs []GlossaryID
 	// StyleRuleIDs are the style rule lists to link.
 	StyleRuleIDs []StyleRuleID
-	// TranslationMemoryIDs are the translation memories to link,
+	// TranslationMemoryIDs are the translation memories to link.
 	TranslationMemoryIDs []TranslationMemoryID
 	// GlossaryPriorityOrderEnabled makes the order of GlossaryIDs set the
 	// glossaries' priority.
@@ -130,10 +134,10 @@ func styleProfilePath(id StyleProfileID) (string, error) {
 // ListStyleProfiles returns one page of the style profiles available to the
 // account, newest first, including shared ones (see
 // [ListStyleProfilesOptions]; nil for the API's defaults).
-func (c *Client) ListStyleProfiles(ctx context.Context, opts *ListStyleProfilesOptions, reqOpts ...RequestOption) ([]StyleProfile, error) {
+func (c *Client) ListStyleProfiles(ctx context.Context, opts *ListStyleProfilesOptions, reqOpts ...RequestOption) (StyleProfilesPage, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
-		return nil, err
+		return StyleProfilesPage{}, err
 	}
 	q := url.Values{}
 	if opts != nil {
@@ -144,11 +148,11 @@ func (c *Client) ListStyleProfiles(ctx context.Context, opts *ListStyleProfilesO
 			q.Set("page_size", strconv.Itoa(*opts.PageSize))
 		}
 	}
-	var w styleProfileList
-	if err := c.get(ctx, rc, "/v3/style_profiles", q, &w); err != nil {
-		return nil, err
+	var page StyleProfilesPage
+	if err := c.get(ctx, rc, "/v3/style_profiles", q, &page); err != nil {
+		return StyleProfilesPage{}, err
 	}
-	return w.StyleProfiles, nil
+	return page, nil
 }
 
 // CreateStyleProfile creates a style profile; only name is required (see
@@ -179,7 +183,7 @@ func (c *Client) CreateStyleProfile(ctx context.Context, name string, opts *Crea
 }
 
 // GetStyleProfile fetches a style profile. It returns an [*ArgumentError]
-// without sending a request for a nil style profile or one without an id.
+// without sending a request for an empty id.
 func (c *Client) GetStyleProfile(ctx context.Context, id StyleProfileID, reqOpts ...RequestOption) (StyleProfile, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
