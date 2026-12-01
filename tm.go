@@ -14,13 +14,13 @@ import (
 	"time"
 )
 
-// TranslationMemoryInfo describes a translation memory, without its segments.
-type TranslationMemoryInfo struct {
-	TranslationMemoryID string   `json:"translation_memory_id"`
-	Name                string   `json:"name"`
-	SourceLanguage      string   `json:"source_language"`
-	TargetLanguages     []string `json:"target_languages"`
-	SegmentCount        int      `json:"segment_count"`
+// TranslationMemory describes a translation memory, without its segments.
+type TranslationMemory struct {
+	ID           TranslationMemoryID `json:"translation_memory_id"`
+	Name         string              `json:"name"`
+	SourceLang   string              `json:"source_language"`
+	TargetLangs  []string            `json:"target_languages"`
+	SegmentCount int                 `json:"segment_count"`
 	// CreationTime is nil when absent.
 	CreationTime *time.Time `json:"creation_time,omitempty"`
 	// UpdatedTime is nil when absent.
@@ -28,7 +28,7 @@ type TranslationMemoryInfo struct {
 }
 
 type translationMemoryList struct {
-	TranslationMemories []TranslationMemoryInfo `json:"translation_memories"`
+	TranslationMemories []TranslationMemory `json:"translation_memories"`
 }
 
 // ListTranslationMemoriesOptions are the optional parameters of
@@ -45,7 +45,7 @@ type ListTranslationMemoriesOptions struct {
 // [TranslationMemorySegment].
 type TranslationMemoryTargetSegment struct {
 	TargetSegmentID string `json:"target_segment_id"`
-	TargetLanguage  string `json:"target_language"`
+	TargetLang      string `json:"target_language"`
 	TargetText      string `json:"target_text"`
 	// CreationTime is nil when absent.
 	CreationTime *time.Time `json:"creation_time,omitempty"`
@@ -101,7 +101,7 @@ type TranslationMemorySegmentsOptions struct {
 // [Client.CreateTranslationMemoryImport]. Upload the file to UploadURL, then
 // poll the job with [Client.GetTranslationMemoryJob].
 type TranslationMemoryImport struct {
-	JobID string `json:"job_id"`
+	JobID TranslationMemoryJobID `json:"job_id"`
 	// UploadURL is a pre-signed storage URL; no DeepL auth header is sent to it.
 	UploadURL string `json:"upload_url"`
 	// ExpiresAt is when UploadURL stops accepting uploads; nil when absent.
@@ -116,17 +116,14 @@ type CreateTranslationMemoryImportOptions struct {
 	ContentType string
 	// DisplayName is the name of the new translation memory.
 	DisplayName string
-	// ExtraBodyParameters are added to the request body last and replace
-	// fields the SDK sets with the same key; a nil value is sent as null.
-	ExtraBodyParameters map[string]any
 }
 
 // TranslationMemoryExport is an export job created by
 // [Client.CreateTranslationMemoryExport].
 type TranslationMemoryExport struct {
-	JobID string
+	JobID TranslationMemoryJobID
 	// TranslationMemoryID is the exported translation memory; nil when absent.
-	TranslationMemoryID *string
+	TranslationMemoryID *TranslationMemoryID
 	// ReusedExisting reports that the API reused a recent export (200) instead
 	// of starting a new one (202).
 	ReusedExisting bool
@@ -158,7 +155,7 @@ type TranslationMemoryJobResult struct {
 	ErrorMessage *string
 	// TranslationMemoryID is the translation memory a completed import
 	// created.
-	TranslationMemoryID *string
+	TranslationMemoryID *TranslationMemoryID
 	// SkippedSegmentCount is the number of segments an import skipped.
 	SkippedSegmentCount *int64
 }
@@ -168,7 +165,7 @@ type TranslationMemoryJobResult struct {
 // source_file, a result's status_metadata and error) are flattened. The
 // optional fields are nil when absent.
 type TranslationMemoryJob struct {
-	JobID string
+	ID TranslationMemoryJobID
 	// Operation is "import" or "export".
 	Operation string
 	// Product is "translation_memory".
@@ -177,7 +174,7 @@ type TranslationMemoryJob struct {
 	CreationTime time.Time
 	UpdatedTime  time.Time
 	// TranslationMemoryID is the exported translation memory.
-	TranslationMemoryID *string
+	TranslationMemoryID *TranslationMemoryID
 	// DisplayName is the name an import gives the new translation memory.
 	DisplayName *string
 	// SourceContentType is the declared content type of an imported file.
@@ -203,18 +200,18 @@ func (j TranslationMemoryJob) OK() bool {
 }
 
 type translationMemoryJobWire struct {
-	JobID        string    `json:"job_id"`
-	Operation    string    `json:"operation"`
-	Product      string    `json:"product"`
-	CreationTime time.Time `json:"creation_time"`
-	UpdatedTime  time.Time `json:"updated_time"`
+	JobID        TranslationMemoryJobID `json:"job_id"`
+	Operation    string                 `json:"operation"`
+	Product      string                 `json:"product"`
+	CreationTime time.Time              `json:"creation_time"`
+	UpdatedTime  time.Time              `json:"updated_time"`
 	SourceFile   *struct {
 		ContentType   *string `json:"content_type"`
 		ContentLength *int64  `json:"content_length"`
 	} `json:"source_file"`
 	Parameters *struct {
-		TranslationMemoryID *string `json:"translation_memory_id"`
-		DisplayName         *string `json:"display_name"`
+		TranslationMemoryID *TranslationMemoryID `json:"translation_memory_id"`
+		DisplayName         *string              `json:"display_name"`
 	} `json:"parameters"`
 	Results []struct {
 		Status         TranslationMemoryJobStatus `json:"status"`
@@ -226,8 +223,8 @@ type translationMemoryJobWire struct {
 		Error       *struct {
 			Message *string `json:"message"`
 		} `json:"error"`
-		TranslationMemoryID *string `json:"translation_memory_id"`
-		SkippedSegmentCount *int64  `json:"skipped_segment_count"`
+		TranslationMemoryID *TranslationMemoryID `json:"translation_memory_id"`
+		SkippedSegmentCount *int64               `json:"skipped_segment_count"`
 	} `json:"results"`
 }
 
@@ -237,7 +234,7 @@ func (j *TranslationMemoryJob) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	*j = TranslationMemoryJob{
-		JobID:        w.JobID,
+		ID:           w.JobID,
 		Operation:    w.Operation,
 		Product:      w.Product,
 		CreationTime: w.CreationTime,
@@ -278,34 +275,23 @@ func (j *TranslationMemoryJob) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// TranslationMemoryJobRef addresses a translation memory job by id
-// ([TranslationMemoryJobID]) or as a [TranslationMemoryJob].
-type TranslationMemoryJobRef interface{ translationMemoryJobID() string }
-
-// TranslationMemoryJobID is a translation memory job id, usable wherever a
-// [TranslationMemoryJobRef] is accepted.
-type TranslationMemoryJobID string
-
-func (id TranslationMemoryJobID) translationMemoryJobID() string { return string(id) }
-func (j TranslationMemoryJob) translationMemoryJobID() string    { return j.JobID }
-
 // translationMemoryPath returns the translation memory's URL path, or an
-// [*ArgumentError] for a nil translation memory (also a nil
-// *TranslationMemoryInfo) or one without an id.
-func translationMemoryPath(translationMemory TranslationMemoryRef) (string, error) {
-	if p, isPtr := translationMemory.(*TranslationMemoryInfo); isPtr && p == nil {
-		translationMemory = nil
+// [*ArgumentError] for an empty id.
+func translationMemoryPath(id TranslationMemoryID) (string, error) {
+	if id == "" {
+		return "", newArgumentError("translation memory id must not be empty")
 	}
-	if translationMemory == nil || translationMemory.translationMemoryID() == "" {
-		return "", newArgumentError("translationMemory must not be empty")
-	}
-	return "/v3/translation_memories/" + escapePath(translationMemory.translationMemoryID()), nil
+	return "/v3/translation_memories/" + escapePath(string(id)), nil
 }
 
 // ListTranslationMemories returns one page of the account's translation
 // memories (see [ListTranslationMemoriesOptions]; nil for the API's
 // defaults). The total count is not returned.
-func (c *Client) ListTranslationMemories(ctx context.Context, opts *ListTranslationMemoriesOptions) ([]TranslationMemoryInfo, error) {
+func (c *Client) ListTranslationMemories(ctx context.Context, opts *ListTranslationMemoriesOptions, reqOpts ...RequestOption) ([]TranslationMemory, error) {
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return nil, err
+	}
 	q := url.Values{}
 	if opts != nil {
 		if opts.Page != nil {
@@ -316,7 +302,7 @@ func (c *Client) ListTranslationMemories(ctx context.Context, opts *ListTranslat
 		}
 	}
 	var w translationMemoryList
-	if err := c.get(ctx, "/v3/translation_memories", q, &w); err != nil {
+	if err := c.get(ctx, rc, "/v3/translation_memories", q, &w); err != nil {
 		return nil, err
 	}
 	return w.TranslationMemories, nil
@@ -325,14 +311,18 @@ func (c *Client) ListTranslationMemories(ctx context.Context, opts *ListTranslat
 // GetTranslationMemory fetches a translation memory. It returns an
 // [*ArgumentError] without sending a request for a nil translation memory or
 // one without an id.
-func (c *Client) GetTranslationMemory(ctx context.Context, translationMemory TranslationMemoryRef) (TranslationMemoryInfo, error) {
-	path, err := translationMemoryPath(translationMemory)
+func (c *Client) GetTranslationMemory(ctx context.Context, id TranslationMemoryID, reqOpts ...RequestOption) (TranslationMemory, error) {
+	path, err := translationMemoryPath(id)
 	if err != nil {
-		return TranslationMemoryInfo{}, err
+		return TranslationMemory{}, err
 	}
-	var tm TranslationMemoryInfo
-	if err := c.get(ctx, path, nil, &tm); err != nil {
-		return TranslationMemoryInfo{}, err
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return TranslationMemory{}, err
+	}
+	var tm TranslationMemory
+	if err := c.get(ctx, rc, path, nil, &tm); err != nil {
+		return TranslationMemory{}, err
 	}
 	return tm, nil
 }
@@ -340,12 +330,16 @@ func (c *Client) GetTranslationMemory(ctx context.Context, translationMemory Tra
 // DeleteTranslationMemory deletes a translation memory and its segments. It
 // returns an [*ArgumentError] without sending a request for a nil translation
 // memory or one without an id.
-func (c *Client) DeleteTranslationMemory(ctx context.Context, translationMemory TranslationMemoryRef) error {
-	path, err := translationMemoryPath(translationMemory)
+func (c *Client) DeleteTranslationMemory(ctx context.Context, id TranslationMemoryID, reqOpts ...RequestOption) error {
+	path, err := translationMemoryPath(id)
 	if err != nil {
 		return err
 	}
-	return c.del(ctx, path, nil)
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return err
+	}
+	return c.del(ctx, rc, path, nil)
 }
 
 // ListTranslationMemorySegments returns one page of a translation memory's
@@ -354,8 +348,12 @@ func (c *Client) DeleteTranslationMemory(ctx context.Context, translationMemory 
 // fetch the next one; it is nil on the last page. It returns an
 // [*ArgumentError] without sending a request for a nil translation memory or
 // one without an id.
-func (c *Client) ListTranslationMemorySegments(ctx context.Context, translationMemory TranslationMemoryRef, opts *TranslationMemorySegmentsOptions) (TranslationMemorySegments, error) {
-	path, err := translationMemoryPath(translationMemory)
+func (c *Client) ListTranslationMemorySegments(ctx context.Context, id TranslationMemoryID, opts *TranslationMemorySegmentsOptions, reqOpts ...RequestOption) (TranslationMemorySegments, error) {
+	path, err := translationMemoryPath(id)
+	if err != nil {
+		return TranslationMemorySegments{}, err
+	}
+	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return TranslationMemorySegments{}, err
 	}
@@ -375,7 +373,7 @@ func (c *Client) ListTranslationMemorySegments(ctx context.Context, translationM
 		}
 	}
 	var segs TranslationMemorySegments
-	if err := c.get(ctx, path+"/segments", q, &segs); err != nil {
+	if err := c.get(ctx, rc, path+"/segments", q, &segs); err != nil {
 		return TranslationMemorySegments{}, err
 	}
 	return segs, nil
@@ -389,12 +387,16 @@ func (c *Client) ListTranslationMemorySegments(ctx context.Context, translationM
 //
 // It returns an [*ArgumentError] without sending a request for an empty
 // fileName or a contentLength that is not positive.
-func (c *Client) CreateTranslationMemoryImport(ctx context.Context, fileName string, contentLength int64, opts *CreateTranslationMemoryImportOptions) (TranslationMemoryImport, error) {
+func (c *Client) CreateTranslationMemoryImport(ctx context.Context, fileName string, contentLength int64, opts *CreateTranslationMemoryImportOptions, reqOpts ...RequestOption) (TranslationMemoryImport, error) {
 	if fileName == "" {
 		return TranslationMemoryImport{}, newArgumentError("fileName must not be empty")
 	}
 	if contentLength <= 0 {
 		return TranslationMemoryImport{}, newArgumentError("contentLength must be greater than 0")
+	}
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return TranslationMemoryImport{}, err
 	}
 	var o CreateTranslationMemoryImportOptions
 	if opts != nil {
@@ -416,7 +418,7 @@ func (c *Client) CreateTranslationMemoryImport(ctx context.Context, fileName str
 		body.Parameters = &parameters{DisplayName: o.DisplayName}
 	}
 	var imp TranslationMemoryImport
-	if err := c.sendJSON(ctx, http.MethodPost, "/v3/translation_memories/import", body, o.ExtraBodyParameters, true, &imp); err != nil {
+	if err := c.sendJSON(ctx, rc, http.MethodPost, "/v3/translation_memories/import", body, true, &imp); err != nil {
 		return TranslationMemoryImport{}, err
 	}
 	return imp, nil
@@ -428,21 +430,27 @@ func (c *Client) CreateTranslationMemoryImport(ctx context.Context, fileName str
 // and ReusedExisting is true. As a create, it is retried only on 429 and on
 // failures before the request was sent.
 //
-// It returns an [*ArgumentError] without sending a request for a nil
-// translation memory or one without an id.
-func (c *Client) CreateTranslationMemoryExport(ctx context.Context, translationMemory TranslationMemoryRef) (TranslationMemoryExport, error) {
-	path, err := translationMemoryPath(translationMemory)
+// It returns an [*ArgumentError] without sending a request for an empty id.
+func (c *Client) CreateTranslationMemoryExport(ctx context.Context, id TranslationMemoryID, reqOpts ...RequestOption) (TranslationMemoryExport, error) {
+	path, err := translationMemoryPath(id)
 	if err != nil {
 		return TranslationMemoryExport{}, err
 	}
-	resp, err := c.execute(ctx, apiRequest{method: http.MethodPost, path: path + "/export", create: true}, false)
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return TranslationMemoryExport{}, err
+	}
+	if err := rc.noBody(); err != nil {
+		return TranslationMemoryExport{}, err
+	}
+	resp, err := c.execute(ctx, rc, apiRequest{method: http.MethodPost, path: path + "/export", create: true}, false)
 	if err != nil {
 		return TranslationMemoryExport{}, err
 	}
 	var w struct {
-		JobID      string `json:"job_id"`
+		JobID      TranslationMemoryJobID `json:"job_id"`
 		Parameters *struct {
-			TranslationMemoryID *string `json:"translation_memory_id"`
+			TranslationMemoryID *TranslationMemoryID `json:"translation_memory_id"`
 		} `json:"parameters"`
 	}
 	if err := json.Unmarshal(resp.body, &w); err != nil {
@@ -456,34 +464,26 @@ func (c *Client) CreateTranslationMemoryExport(ctx context.Context, translationM
 }
 
 // GetTranslationMemoryJob fetches the status of a translation memory import or
-// export job. It returns an [*ArgumentError] without sending a request for a
-// nil job or one without an id.
-func (c *Client) GetTranslationMemoryJob(ctx context.Context, job TranslationMemoryJobRef) (TranslationMemoryJob, error) {
-	if p, isPtr := job.(*TranslationMemoryJob); isPtr && p == nil {
-		job = nil
+// export job. It returns an [*ArgumentError] without sending a request for an
+// empty id.
+func (c *Client) GetTranslationMemoryJob(ctx context.Context, id TranslationMemoryJobID, reqOpts ...RequestOption) (TranslationMemoryJob, error) {
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return TranslationMemoryJob{}, err
 	}
-	if job == nil || job.translationMemoryJobID() == "" {
-		return TranslationMemoryJob{}, newArgumentError("job must not be empty")
+	return c.translationMemoryJob(ctx, rc, id)
+}
+
+func (c *Client) translationMemoryJob(ctx context.Context, rc *requestConfig, id TranslationMemoryJobID) (TranslationMemoryJob, error) {
+	if id == "" {
+		return TranslationMemoryJob{}, newArgumentError("job id must not be empty")
 	}
 	var j TranslationMemoryJob
-	if err := c.get(ctx, "/v3/translation_memories/jobs/"+escapePath(job.translationMemoryJobID()), nil, &j); err != nil {
+	if err := c.get(ctx, rc, "/v3/translation_memories/jobs/"+escapePath(string(id)), nil, &j); err != nil {
 		return TranslationMemoryJob{}, err
 	}
 	return j, nil
 }
-
-// TranslationMemoryImportRef is the target of
-// [Client.UploadTranslationMemoryFile]: a [TranslationMemoryImport] or its
-// upload URL as a [TranslationMemoryUploadURL].
-type TranslationMemoryImportRef interface{ translationMemoryUploadURL() string }
-
-// TranslationMemoryUploadURL is the pre-signed upload URL of a
-// [TranslationMemoryImport], usable wherever a [TranslationMemoryImportRef] is
-// accepted.
-type TranslationMemoryUploadURL string
-
-func (u TranslationMemoryUploadURL) translationMemoryUploadURL() string { return string(u) }
-func (i TranslationMemoryImport) translationMemoryUploadURL() string    { return i.UploadURL }
 
 // defaultTMContentType is the content type of a TMX file unless the caller
 // sets another.
@@ -492,19 +492,11 @@ const defaultTMContentType = "application/xml"
 // ImportTranslationMemoryOptions are the optional parameters of
 // [Client.ImportTranslationMemoryFromFilepath]. Unset fields are not sent.
 type ImportTranslationMemoryOptions struct {
-	// Timeout limits the wait for the job to finish; nil waits without limit.
-	// Zero or negative makes one status request, then fails if the job is not
-	// completed. It is not sent.
-	Timeout *time.Duration
 	// DisplayName is the name of the new translation memory.
 	DisplayName string
 	// ContentType is the file's content type, declared on the job and sent
 	// with the upload; "" means application/xml.
 	ContentType string
-	// ExtraBodyParameters are added to the job creation's request body last and
-	// replace fields the SDK sets with the same key; a nil value is sent as
-	// null.
-	ExtraBodyParameters map[string]any
 }
 
 // UploadTranslationMemoryFileOptions are the optional parameters of
@@ -524,25 +516,36 @@ type UploadTranslationMemoryFileOptions struct {
 // keeps reporting awaiting_input for a while.
 //
 // A non-2xx answer is an [*Error] without a kind (a 403 does not match
-// [ErrAuthorization]) with HTTPStatusCode set; ShouldRetry is true for 429 and
+// [ErrAuthorization]) with StatusCode set; ShouldRetry is true for 429 and
 // 5xx, which are retried like any other request. An upload URL that is not an
 // absolute http or https URL is such an [*Error] too, returned without a
-// request or retry. It returns an
-// [*ArgumentError] without sending a request for an empty upload URL.
-func (c *Client) UploadTranslationMemoryFile(ctx context.Context, translationMemoryImport TranslationMemoryImportRef, content []byte, opts *UploadTranslationMemoryFileOptions) error {
-	if p, isPtr := translationMemoryImport.(*TranslationMemoryImport); isPtr && p == nil {
-		translationMemoryImport = nil
-	}
-	if translationMemoryImport == nil || translationMemoryImport.translationMemoryUploadURL() == "" {
+// request or retry. It returns an [*ArgumentError] without sending a request
+// for an empty upload URL.
+func (c *Client) UploadTranslationMemoryFile(ctx context.Context, imp TranslationMemoryImport, content []byte, opts *UploadTranslationMemoryFileOptions, reqOpts ...RequestOption) error {
+	if imp.UploadURL == "" {
 		return newArgumentError("the upload URL must not be empty")
 	}
-	contentType := defaultTMContentType
-	if opts != nil && opts.ContentType != "" {
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return err
+	}
+	var contentType string
+	if opts != nil {
 		contentType = opts.ContentType
 	}
-	_, err := c.execute(ctx, apiRequest{
+	return c.uploadTranslationMemoryFile(ctx, rc, imp, content, contentType)
+}
+
+func (c *Client) uploadTranslationMemoryFile(ctx context.Context, rc *requestConfig, imp TranslationMemoryImport, content []byte, contentType string) error {
+	if err := rc.noBody(); err != nil {
+		return err
+	}
+	if contentType == "" {
+		contentType = defaultTMContentType
+	}
+	_, err := c.execute(ctx, rc, apiRequest{
 		method:      http.MethodPut,
-		storageURL:  translationMemoryImport.translationMemoryUploadURL(),
+		storageURL:  imp.UploadURL,
 		body:        content,
 		contentType: contentType,
 	}, false)
@@ -550,31 +553,27 @@ func (c *Client) UploadTranslationMemoryFile(ctx context.Context, translationMem
 }
 
 // WaitUntilTranslationMemoryJobDone polls the job every 5 seconds until it is
-// completed and returns it. opts may be nil (no time limit). An import job
-// whose file is never uploaded does not finish on its own, so set a timeout
-// when that can happen.
+// completed and returns it. Only ctx bounds the wait, so an import job whose
+// file is never uploaded runs until ctx ends.
 //
-// An [*Error] is returned when the job fails or expires (with the job's error
-// message) or the timeout expires; the last sleep is cut so the wait never runs
-// past the timeout. Unknown statuses keep polling. A cancelled ctx is returned
-// as ctx.Err(). It returns an [*ArgumentError] without sending a request for a
-// nil job or one without an id.
-func (c *Client) WaitUntilTranslationMemoryJobDone(ctx context.Context, job TranslationMemoryJobRef, opts *WaitOptions) (TranslationMemoryJob, error) {
-	return c.waitForTranslationMemoryJob(ctx, job, opts, nil)
+// A job that fails or expires is an [*Error] matching
+// [ErrTranslationMemoryJobFailed] with the job's error message; the last job
+// is returned alongside it. Unknown statuses keep polling. A cancelled or
+// expired ctx is returned as ctx.Err(). It returns an [*ArgumentError] without
+// sending a request for an empty id.
+func (c *Client) WaitUntilTranslationMemoryJobDone(ctx context.Context, id TranslationMemoryJobID, reqOpts ...RequestOption) (TranslationMemoryJob, error) {
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return TranslationMemoryJob{}, err
+	}
+	return c.waitForTranslationMemoryJob(ctx, rc, id, nil)
 }
 
 // waitForTranslationMemoryJob implements WaitUntilTranslationMemoryJobDone;
 // onStatus receives every status fetched.
-func (c *Client) waitForTranslationMemoryJob(ctx context.Context, job TranslationMemoryJobRef, opts *WaitOptions, onStatus func(TranslationMemoryJob)) (TranslationMemoryJob, error) {
-	var deadline time.Time
-	var timeout time.Duration
-	limited := opts != nil && opts.Timeout != nil
-	if limited {
-		timeout = *opts.Timeout
-		deadline = c.now().Add(timeout)
-	}
+func (c *Client) waitForTranslationMemoryJob(ctx context.Context, rc *requestConfig, id TranslationMemoryJobID, onStatus func(TranslationMemoryJob)) (TranslationMemoryJob, error) {
 	for {
-		current, err := c.GetTranslationMemoryJob(ctx, job)
+		current, err := c.translationMemoryJob(ctx, rc, id)
 		if err != nil {
 			return TranslationMemoryJob{}, err
 		}
@@ -586,23 +585,14 @@ func (c *Client) waitForTranslationMemoryJob(ctx context.Context, job Translatio
 			if current.Result.ErrorMessage != nil && *current.Result.ErrorMessage != "" {
 				msg = *current.Result.ErrorMessage
 			}
-			return TranslationMemoryJob{}, &Error{Message: "status error: " + msg}
+			return current, &Error{Message: msg, kind: ErrTranslationMemoryJobFailed}
 		}
 		if current.Done() {
 			return current, nil
 		}
-		wait := pollInterval
-		if limited {
-			remaining := deadline.Sub(c.now())
-			if remaining <= 0 {
-				return TranslationMemoryJob{}, &Error{Message: "translation memory job did not finish within " + timeout.String()}
-			}
-			wait = min(wait, remaining)
-		}
-		if err := c.sleep(ctx, wait); err != nil {
+		if err := c.sleep(ctx, pollInterval); err != nil {
 			return TranslationMemoryJob{}, err
 		}
-		job = TranslationMemoryJobID(current.JobID)
 	}
 }
 
@@ -616,8 +606,12 @@ func (c *Client) waitForTranslationMemoryJob(ctx context.Context, job Translatio
 // as for [Client.UploadTranslationMemoryFile]. A job without a download URL
 // (not completed, or not an export) is an [*Error], returned before the file is
 // created.
-func (c *Client) DownloadTranslationMemoryExport(ctx context.Context, job TranslationMemoryJob, outputPath string) error {
-	req, err := tmDownloadRequest(job)
+func (c *Client) DownloadTranslationMemoryExport(ctx context.Context, job TranslationMemoryJob, outputPath string, reqOpts ...RequestOption) error {
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return err
+	}
+	req, err := tmDownloadRequest(rc, job)
 	if err != nil {
 		return err
 	}
@@ -625,7 +619,7 @@ func (c *Client) DownloadTranslationMemoryExport(ctx context.Context, job Transl
 	if err != nil {
 		return err
 	}
-	err = c.downloadToFile(ctx, req, f)
+	err = c.downloadToFile(ctx, rc, req, f)
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}
@@ -640,15 +634,22 @@ func (c *Client) DownloadTranslationMemoryExport(ctx context.Context, job Transl
 // cut off before anything was written to w is retried within the retry budget;
 // once bytes reached w, the cut is returned as an [*Error] matching
 // [ErrConnection].
-func (c *Client) DownloadTranslationMemoryExportToWriter(ctx context.Context, job TranslationMemoryJob, w io.Writer) error {
-	req, err := tmDownloadRequest(job)
+func (c *Client) DownloadTranslationMemoryExportToWriter(ctx context.Context, job TranslationMemoryJob, w io.Writer, reqOpts ...RequestOption) error {
+	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return err
 	}
-	return c.download(ctx, req, w, nil)
+	req, err := tmDownloadRequest(rc, job)
+	if err != nil {
+		return err
+	}
+	return c.download(ctx, rc, req, w, nil)
 }
 
-func tmDownloadRequest(job TranslationMemoryJob) (apiRequest, error) {
+func tmDownloadRequest(rc *requestConfig, job TranslationMemoryJob) (apiRequest, error) {
+	if err := rc.noBody(); err != nil {
+		return apiRequest{}, err
+	}
 	if len(job.Results) == 0 || job.Results[0].DownloadURL == nil || *job.Results[0].DownloadURL == "" {
 		return apiRequest{}, &Error{Message: "translation memory export job has no download URL; it may not have completed yet"}
 	}
@@ -659,16 +660,16 @@ func tmDownloadRequest(job TranslationMemoryJob) (apiRequest, error) {
 // new translation memory: it creates the import job (named after the file),
 // uploads the file and waits until the job is completed, which it returns; its
 // Result carries the new translation memory's id. See
-// [ImportTranslationMemoryOptions]; opts may be nil.
+// [ImportTranslationMemoryOptions]; opts may be nil. The deadline of ctx bounds
+// the whole call.
 //
-// A missing input file is an [*ArgumentError]. Every other failure is a
-// [*TranslationMemoryJobError]: an input file that is empty or cannot be read
-// (before any request), and any failure of the job creation (its argument
-// errors included), the upload or the wait. Its JobID is set once the job was
-// created and Job after the first status request. A cancelled ctx is returned
-// as ctx.Err(). Like every create, the job creation is retried only on 429 and
-// on failures before the request was sent.
-func (c *Client) ImportTranslationMemoryFromFilepath(ctx context.Context, inputPath string, opts *ImportTranslationMemoryOptions) (TranslationMemoryJob, error) {
+// A missing input file is an [*ArgumentError], and an input file that is empty
+// or cannot be read is returned as is, both before any request. Once the job
+// was created, every failure is a [*TranslationMemoryJobError], ctx errors
+// included: JobID is set, and Job after the first status request. The job
+// creation is retried like every create, only on 429 and on failures before the
+// request was sent.
+func (c *Client) ImportTranslationMemoryFromFilepath(ctx context.Context, inputPath string, opts *ImportTranslationMemoryOptions, reqOpts ...RequestOption) (TranslationMemoryJob, error) {
 	content, err := os.ReadFile(inputPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		return TranslationMemoryJob{}, newArgumentError("input file does not exist: " + inputPath)
@@ -677,32 +678,31 @@ func (c *Client) ImportTranslationMemoryFromFilepath(ctx context.Context, inputP
 		err = errors.New("input file is empty: " + inputPath)
 	}
 	if err != nil {
-		return TranslationMemoryJob{}, newTranslationMemoryJobError("", nil, err)
+		return TranslationMemoryJob{}, err
+	}
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return TranslationMemoryJob{}, err
 	}
 	var o ImportTranslationMemoryOptions
 	if opts != nil {
 		o = *opts
 	}
-	var jobID string
-	var last *TranslationMemoryJob
-	fail := func(err error) (TranslationMemoryJob, error) {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return TranslationMemoryJob{}, ctxErr
-		}
-		return TranslationMemoryJob{}, newTranslationMemoryJobError(jobID, last, err)
-	}
 
 	imp, err := c.CreateTranslationMemoryImport(ctx, filepath.Base(inputPath), int64(len(content)),
-		&CreateTranslationMemoryImportOptions{ContentType: o.ContentType, DisplayName: o.DisplayName, ExtraBodyParameters: o.ExtraBodyParameters})
+		&CreateTranslationMemoryImportOptions{ContentType: o.ContentType, DisplayName: o.DisplayName}, reqOpts...)
 	if err != nil {
+		return TranslationMemoryJob{}, err
+	}
+	var last *TranslationMemoryJob
+	fail := func(err error) (TranslationMemoryJob, error) {
+		return TranslationMemoryJob{}, &TranslationMemoryJobError{JobID: imp.JobID, Job: last, Err: err}
+	}
+	rest := rc.withoutExtra()
+	if err := c.uploadTranslationMemoryFile(ctx, rest, imp, content, o.ContentType); err != nil {
 		return fail(err)
 	}
-	jobID = imp.JobID
-	if err := c.UploadTranslationMemoryFile(ctx, imp, content, &UploadTranslationMemoryFileOptions{ContentType: o.ContentType}); err != nil {
-		return fail(err)
-	}
-	job, err := c.waitForTranslationMemoryJob(ctx, TranslationMemoryJobID(imp.JobID), &WaitOptions{Timeout: o.Timeout},
-		func(j TranslationMemoryJob) { last = &j })
+	job, err := c.waitForTranslationMemoryJob(ctx, rest, imp.JobID, func(j TranslationMemoryJob) { last = &j })
 	if err != nil {
 		return fail(err)
 	}
@@ -711,51 +711,53 @@ func (c *Client) ImportTranslationMemoryFromFilepath(ctx context.Context, inputP
 
 // ExportTranslationMemoryToFilepath exports a translation memory to a TMX file
 // at outputPath, which must not exist: it creates the export job, waits until
-// it is completed and downloads the file. It returns the completed job. opts
-// may be nil (no time limit).
+// it is completed and downloads the file. It returns the completed job. The
+// deadline of ctx bounds the whole call.
 //
-// Every failure is a [*TranslationMemoryJobError]: an existing or uncreatable
-// outputPath (before any request, wrapping the [*fs.PathError] from os), and
-// any failure of the job creation (its argument errors included), the wait,
-// the download or writing the file. Its JobID is set once the job was created
-// and Job after the first status request. On failure the output file is
-// removed. A cancelled ctx is returned as ctx.Err().
-func (c *Client) ExportTranslationMemoryToFilepath(ctx context.Context, translationMemory TranslationMemoryRef, outputPath string, opts *WaitOptions) (TranslationMemoryJob, error) {
+// An existing or uncreatable outputPath is the [*fs.PathError] from os, and the
+// job creation's argument errors are returned as they are, all before the job
+// exists. Once the job was created, every failure is a
+// [*TranslationMemoryJobError], ctx errors included: JobID is set, and Job after
+// the first status request. On failure the output file is removed.
+func (c *Client) ExportTranslationMemoryToFilepath(ctx context.Context, id TranslationMemoryID, outputPath string, reqOpts ...RequestOption) (TranslationMemoryJob, error) {
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return TranslationMemoryJob{}, err
+	}
 	out, err := createOutputFile(outputPath)
 	if err != nil {
-		return TranslationMemoryJob{}, newTranslationMemoryJobError("", nil, err)
+		return TranslationMemoryJob{}, err
 	}
-	var jobID string
-	var last *TranslationMemoryJob
-	fail := func(err error) (TranslationMemoryJob, error) {
+	remove := func() {
 		_ = out.Close()
 		_ = os.Remove(outputPath)
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return TranslationMemoryJob{}, ctxErr
-		}
-		return TranslationMemoryJob{}, newTranslationMemoryJobError(jobID, last, err)
 	}
 
-	exp, err := c.CreateTranslationMemoryExport(ctx, translationMemory)
+	exp, err := c.CreateTranslationMemoryExport(ctx, id, reqOpts...)
+	if err != nil {
+		remove()
+		return TranslationMemoryJob{}, err
+	}
+	var last *TranslationMemoryJob
+	fail := func(err error) (TranslationMemoryJob, error) {
+		remove()
+		return TranslationMemoryJob{}, &TranslationMemoryJobError{JobID: exp.JobID, Job: last, Err: err}
+	}
+	rc = rc.withoutExtra()
+	job, err := c.waitForTranslationMemoryJob(ctx, rc, exp.JobID, func(j TranslationMemoryJob) { last = &j })
 	if err != nil {
 		return fail(err)
 	}
-	jobID = exp.JobID
-	job, err := c.waitForTranslationMemoryJob(ctx, TranslationMemoryJobID(exp.JobID), opts,
-		func(j TranslationMemoryJob) { last = &j })
+	req, err := tmDownloadRequest(rc, job)
 	if err != nil {
 		return fail(err)
 	}
-	req, err := tmDownloadRequest(job)
-	if err != nil {
-		return fail(err)
-	}
-	if err := c.downloadToFile(ctx, req, out); err != nil {
+	if err := c.downloadToFile(ctx, rc, req, out); err != nil {
 		return fail(err)
 	}
 	if err := out.Close(); err != nil {
 		_ = os.Remove(outputPath)
-		return TranslationMemoryJob{}, newTranslationMemoryJobError(jobID, last, err)
+		return TranslationMemoryJob{}, &TranslationMemoryJobError{JobID: exp.JobID, Job: last, Err: err}
 	}
 	return job, nil
 }

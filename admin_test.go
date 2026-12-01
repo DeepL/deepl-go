@@ -21,7 +21,7 @@ const (
 )
 
 var wantDeveloperKey = deepl.DeveloperKey{
-	KeyID:         adminKeyID,
+	ID:            adminKeyID,
 	Label:         deepl.Ptr("developer key prod"),
 	CreationTime:  deepl.Ptr(time.Date(2025, 7, 8, 8, 15, 29, 362_000_000, time.UTC)),
 	IsDeactivated: false,
@@ -49,12 +49,12 @@ func utcDay(y int, m time.Month, d int) *time.Time {
 func TestNewAdminClientArgumentErrors(t *testing.T) {
 	cases := map[string]struct {
 		key  string
-		opts []deepl.Option
+		opts []deepl.ClientOption
 	}{
 		"empty key":           {"", nil},
 		"blank key":           {" \t", nil},
-		"relative server URL": {"k", []deepl.Option{deepl.WithServerURL("/v2")}},
-		"invalid proxy":       {"k", []deepl.Option{deepl.WithProxy("proxy.local:3128")}},
+		"relative server URL": {"k", []deepl.ClientOption{deepl.WithServerURL("/v2")}},
+		"invalid proxy":       {"k", []deepl.ClientOption{deepl.WithProxy("proxy.local:3128")}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -109,8 +109,6 @@ func TestCreateDeveloperKey(t *testing.T) {
 	}{
 		{"no options", nil, `{}`},
 		{"label", &deepl.CreateDeveloperKeyOptions{Label: "my key"}, `{"label":"my key"}`},
-		{"extra parameters", &deepl.CreateDeveloperKeyOptions{Label: "my key", ExtraBodyParameters: map[string]any{"label": "other", "beta": nil}},
-			`{"label":"other","beta":null}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -131,7 +129,7 @@ func TestCreateDeveloperKeyRetriesOnlyBeforeSent(t *testing.T) {
 	s := newStub(t, stubResponse{status: 500, body: `{"message":"boom"}`}, stubResponse{status: 201, body: developerJSON})
 	_, err := adminFor(t, s).CreateDeveloperKey(context.Background(), nil)
 	var de *deepl.Error
-	if !errors.As(err, &de) || de.HTTPStatusCode != 500 || de.ShouldRetry {
+	if !errors.As(err, &de) || de.StatusCode != 500 || de.ShouldRetry {
 		t.Fatalf("err = %v, want *Error with status 500 and ShouldRetry false", err)
 	}
 	if s.count() != 1 {
@@ -154,7 +152,7 @@ func TestListDeveloperKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The second key has every optional field missing.
-	assertEqual(t, keys, []deepl.DeveloperKey{wantDeveloperKey, {KeyID: adminKeyID, IsDeactivated: true}})
+	assertEqual(t, keys, []deepl.DeveloperKey{wantDeveloperKey, {ID: adminKeyID, IsDeactivated: true}})
 	assertRequest(t, s.only(), "GET", "/v2/admin/developer-keys", "", "")
 }
 
@@ -165,7 +163,7 @@ func TestDeveloperKeyTimesWithoutZoneAreUTC(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertEqual(t, keys, []deepl.DeveloperKey{{
-		KeyID:           "k",
+		ID:              "k",
 		CreationTime:    deepl.Ptr(time.Date(2025, 7, 8, 8, 15, 29, 0, time.UTC)),
 		DeactivatedTime: deepl.Ptr(time.Date(2025, 7, 9, 10, 0, 0, 500_000_000, time.UTC)),
 		IsDeactivated:   true,
@@ -183,30 +181,25 @@ func TestDeveloperKeyActions(t *testing.T) {
 		{"deactivate by id", func(a *deepl.AdminClient) (deepl.DeveloperKey, error) {
 			return a.DeactivateDeveloperKey(ctx, deepl.DeveloperKeyID(adminKeyID), nil)
 		}, "/v2/admin/developer-keys/deactivate", `{"key_id":"` + adminKeyID + `"}`},
-		{"deactivate by object, extra parameters", func(a *deepl.AdminClient) (deepl.DeveloperKey, error) {
-			return a.DeactivateDeveloperKey(ctx, wantDeveloperKey, &deepl.DeactivateDeveloperKeyOptions{ExtraBodyParameters: map[string]any{"x": 1}})
+		{"deactivate, extra parameters", func(a *deepl.AdminClient) (deepl.DeveloperKey, error) {
+			return a.DeactivateDeveloperKey(ctx, wantDeveloperKey.ID, nil, deepl.WithExtraBodyParameters(map[string]any{"x": 1}))
 		}, "/v2/admin/developer-keys/deactivate", `{"key_id":"` + adminKeyID + `","x":1}`},
-		{"rename by pointer", func(a *deepl.AdminClient) (deepl.DeveloperKey, error) {
-			return a.RenameDeveloperKey(ctx, &wantDeveloperKey, "new label", nil)
+		{"rename", func(a *deepl.AdminClient) (deepl.DeveloperKey, error) {
+			return a.RenameDeveloperKey(ctx, wantDeveloperKey.ID, "new label", nil)
 		}, "/v2/admin/developer-keys/label", `{"key_id":"` + adminKeyID + `","label":"new label"}`},
-		{"rename, extra parameters", func(a *deepl.AdminClient) (deepl.DeveloperKey, error) {
-			return a.RenameDeveloperKey(ctx, deepl.DeveloperKeyID(adminKeyID), "new label",
-				&deepl.RenameDeveloperKeyOptions{ExtraBodyParameters: map[string]any{"label": "other"}})
-		}, "/v2/admin/developer-keys/label", `{"key_id":"` + adminKeyID + `","label":"other"}`},
 		{"limits: number, unlimited, unset", func(a *deepl.AdminClient) (deepl.DeveloperKey, error) {
 			return a.SetDeveloperKeyUsageLimits(ctx, deepl.DeveloperKeyID(adminKeyID), deepl.DeveloperKeyUsageLimitsUpdate{
-				Characters: deepl.Limit(5000), SpeechToTextMilliseconds: deepl.Unlimited(),
+				Characters: deepl.UsageLimit(5000), SpeechToTextMilliseconds: deepl.NoUsageLimit(),
 			}, nil)
 		}, "/v2/admin/developer-keys/limits", `{"key_id":"` + adminKeyID + `","characters":5000,"speech_to_text_milliseconds":null}`},
 		{"limits: zero blocks", func(a *deepl.AdminClient) (deepl.DeveloperKey, error) {
 			return a.SetDeveloperKeyUsageLimits(ctx, deepl.DeveloperKeyID(adminKeyID), deepl.DeveloperKeyUsageLimitsUpdate{
-				SpeechToSpeechMilliseconds: deepl.Limit(0),
+				SpeechToSpeechMilliseconds: deepl.UsageLimit(0),
 			}, nil)
 		}, "/v2/admin/developer-keys/limits", `{"key_id":"` + adminKeyID + `","speech_to_speech_milliseconds":0}`},
 		{"limits: none set", func(a *deepl.AdminClient) (deepl.DeveloperKey, error) {
-			return a.SetDeveloperKeyUsageLimits(ctx, deepl.DeveloperKeyID(adminKeyID), deepl.DeveloperKeyUsageLimitsUpdate{},
-				&deepl.SetDeveloperKeyUsageLimitsOptions{ExtraBodyParameters: map[string]any{"characters": 7}})
-		}, "/v2/admin/developer-keys/limits", `{"key_id":"` + adminKeyID + `","characters":7}`},
+			return a.SetDeveloperKeyUsageLimits(ctx, deepl.DeveloperKeyID(adminKeyID), deepl.DeveloperKeyUsageLimitsUpdate{}, nil)
+		}, "/v2/admin/developer-keys/limits", `{"key_id":"` + adminKeyID + `"}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -237,29 +230,13 @@ func TestDeveloperKeyActionsRetry(t *testing.T) {
 // none sends a request.
 func TestDeveloperKeyArgumentErrors(t *testing.T) {
 	ctx := context.Background()
-	noID := deepl.DeveloperKey{Label: deepl.Ptr("no id")}
-	type call func(*deepl.AdminClient) error
-	deactivate := func(k deepl.DeveloperKeyRef) call {
-		return func(a *deepl.AdminClient) error { _, err := a.DeactivateDeveloperKey(ctx, k, nil); return err }
-	}
-	rename := func(k deepl.DeveloperKeyRef) call {
-		return func(a *deepl.AdminClient) error { _, err := a.RenameDeveloperKey(ctx, k, "l", nil); return err }
-	}
-	limits := func(k deepl.DeveloperKeyRef) call {
-		return func(a *deepl.AdminClient) error {
-			_, err := a.SetDeveloperKeyUsageLimits(ctx, k, deepl.DeveloperKeyUsageLimitsUpdate{Characters: deepl.Limit(1)}, nil)
+	cases := map[string]func(*deepl.AdminClient) error{
+		"Deactivate": func(a *deepl.AdminClient) error { _, err := a.DeactivateDeveloperKey(ctx, "", nil); return err },
+		"Rename":     func(a *deepl.AdminClient) error { _, err := a.RenameDeveloperKey(ctx, "", "l", nil); return err },
+		"SetLimits": func(a *deepl.AdminClient) error {
+			_, err := a.SetDeveloperKeyUsageLimits(ctx, "", deepl.DeveloperKeyUsageLimitsUpdate{Characters: deepl.UsageLimit(1)}, nil)
 			return err
-		}
-	}
-	cases := map[string]call{
-		"Deactivate: nil key":           deactivate(nil),
-		"Deactivate: empty id":          deactivate(deepl.DeveloperKeyID("")),
-		"Deactivate: object without id": deactivate(noID),
-		"Deactivate: nil pointer":       deactivate((*deepl.DeveloperKey)(nil)),
-		"Rename: empty id":              rename(deepl.DeveloperKeyID("")),
-		"Rename: object without id":     rename(&noID),
-		"SetLimits: empty id":           limits(deepl.DeveloperKeyID("")),
-		"SetLimits: object without id":  limits(noID),
+		},
 	}
 	for name, fn := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -333,12 +310,12 @@ func TestGetCustomTagUsageAnalytics(t *testing.T) {
 		`{"custom_tag":"tag-2","breakdown":{"total_characters":5,"text_translation_characters":5,"text_improvement_characters":0,"speech_to_text_minutes":0}}]}}`
 	s := newStub(t, ok(resp))
 	report, err := adminFor(t, s).GetCustomTagUsageAnalytics(context.Background(), startDate, endDate,
-		&deepl.GetCustomTagUsageAnalyticsOptions{AggregateBy: deepl.CustomTagUsageAggregateByDay, Page: deepl.Ptr(1)})
+		&deepl.GetCustomTagUsageAnalyticsOptions{AggregateBy: deepl.UsageAggregateByDay, Page: deepl.Ptr(1)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	assertRequest(t, s.only(), "GET", "/v2/admin/analytics/custom-tags", "start_date=2025-09-29&end_date=2025-10-01&aggregate_by=day&page=1", "")
-	day := deepl.CustomTagUsageAggregateByDay
+	day := deepl.UsageAggregateByDay
 	assertEqual(t, report, deepl.CustomTagUsageReport{
 		AggregateBy: &day,
 		StartDate:   utcDay(2026, 5, 3),
@@ -369,13 +346,13 @@ func TestGetLanguagePairUsageAnalytics(t *testing.T) {
 		`{"source_language":"de","target_language":"fr","usage":{"total_characters":2,"text_translation_characters":2,"document_translation_characters":0,"text_improvement_characters":0,"speech_to_text_minutes":0}}]}}`
 	s := newStub(t, ok(resp))
 	report, err := adminFor(t, s).GetLanguagePairUsageAnalytics(context.Background(), startDate, endDate,
-		&deepl.GetLanguagePairUsageAnalyticsOptions{GroupBy: deepl.LanguagePairUsageGroupByKey, AggregateBy: deepl.CustomTagUsageAggregateByDay, Page: deepl.Ptr(2)})
+		&deepl.GetLanguagePairUsageAnalyticsOptions{GroupBy: deepl.LanguagePairUsageGroupByKey, AggregateBy: deepl.UsageAggregateByDay, Page: deepl.Ptr(2)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	assertRequest(t, s.only(), "GET", "/v2/admin/analytics/language-pairs",
 		"start_date=2025-09-29&end_date=2025-10-01&group_by=key&aggregate_by=day&page=2", "")
-	day := deepl.CustomTagUsageAggregateByDay
+	day := deepl.UsageAggregateByDay
 	assertEqual(t, report, deepl.LanguagePairUsageReport{
 		GroupBy:     []deepl.LanguagePairUsageGroupBy{deepl.LanguagePairUsageGroupByKey},
 		AggregateBy: &day,
@@ -383,9 +360,9 @@ func TestGetLanguagePairUsageAnalytics(t *testing.T) {
 		EndDate:     utcDay(2026, 10, 14),
 		NextPage:    deepl.Ptr(3),
 		LanguagePairUsages: []deepl.LanguagePairUsage{
-			{SourceLanguage: "en", TargetLanguage: "ja", APIKey: deepl.Ptr("-"), APIKeyLabel: deepl.Ptr("unknown"),
+			{SourceLang: "en", TargetLang: "ja", APIKey: deepl.Ptr("-"), APIKeyLabel: deepl.Ptr("unknown"),
 				UsageDate: utcDay(2026, 10, 2), Usage: wantUsageBreakdown},
-			{SourceLanguage: "de", TargetLanguage: "fr", Usage: deepl.AdminUsageBreakdown{TotalCharacters: 2, TextTranslationCharacters: 2}},
+			{SourceLang: "de", TargetLang: "fr", Usage: deepl.AdminUsageBreakdown{TotalCharacters: 2, TextTranslationCharacters: 2}},
 		},
 	})
 }

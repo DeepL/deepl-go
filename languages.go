@@ -2,16 +2,193 @@ package deepl
 
 import (
 	"context"
+	"encoding/json"
 	"net/url"
 	"strings"
+	"time"
 )
+
+// Language is a language usable for text translation, as returned by
+// [Client.GetSourceLanguages] and [Client.GetTargetLanguages].
+type Language struct {
+	// Code is the language code (e.g. "EN", "DE", "PT-BR").
+	Code string
+	// Name is the English name (e.g. "English").
+	Name string
+	// SupportsFormality reports whether the target language honors `formality`.
+	// Set on target languages only; nil on source languages.
+	SupportsFormality *bool
+}
+
+// LanguageResourceName is an API resource languages can be queried for (the
+// `resource` query parameter). Open enum: any string is accepted.
+type LanguageResourceName string
+
+const (
+	LanguageResourceNameTranslateText     LanguageResourceName = "translate_text"
+	LanguageResourceNameTranslateDocument LanguageResourceName = "translate_document"
+	LanguageResourceNameGlossary          LanguageResourceName = "glossary"
+	LanguageResourceNameVoice             LanguageResourceName = "voice"
+	LanguageResourceNameWrite             LanguageResourceName = "write"
+	LanguageResourceNameStyleRules        LanguageResourceName = "style_rules"
+	LanguageResourceNameTranslationMemory LanguageResourceName = "translation_memory"
+)
+
+// LanguageInclude adds languages or features to a
+// [Client.GetLanguagesForResource] response. Open enum: any string is accepted.
+type LanguageInclude string
+
+const (
+	LanguageIncludeBeta     LanguageInclude = "beta"
+	LanguageIncludeExternal LanguageInclude = "external"
+)
+
+// ResourceFeature is a feature of a [LanguageResource]. An absent
+// needs_*_support on the wire reads as false.
+type ResourceFeature struct {
+	Name               string `json:"name"`
+	NeedsSourceSupport bool   `json:"needs_source_support"`
+	NeedsTargetSupport bool   `json:"needs_target_support"`
+}
+
+// LanguageResource is an API resource with its features, keyed by feature
+// name, as returned by [Client.GetLanguageResources].
+type LanguageResource struct {
+	Name     LanguageResourceName
+	Features map[string]ResourceFeature
+}
+
+// LanguageFeature is the support of one feature for a [LanguageSupport].
+type LanguageFeature struct {
+	Status string `json:"status"`
+}
+
+// LanguageSupport is a language supported by a resource, as returned by
+// [Client.GetLanguagesForResource].
+type LanguageSupport struct {
+	// Code is the language code as the API returns it (e.g. "en", "pt-BR").
+	Code           string                     `json:"lang"`
+	Name           string                     `json:"name"`
+	Status         string                     `json:"status"`
+	UsableAsSource bool                       `json:"usable_as_source"`
+	UsableAsTarget bool                       `json:"usable_as_target"`
+	Features       map[string]LanguageFeature `json:"features"`
+}
+
+// UsageDetail is consumption against a single limit.
+type UsageDetail struct {
+	Count int64
+	Limit int64
+}
+
+// LimitReached reports whether usage has reached or exceeded the limit
+// (Count >= Limit). The API sends no flag for this; it is computed.
+func (d UsageDetail) LimitReached() bool { return d.Count >= d.Limit }
+
+// UsageProduct is the usage of one product in the current billing period.
+// Every field is optional in the API and nil when absent.
+type UsageProduct struct {
+	// ProductType is the product, e.g. "translate" or "write". Plain string:
+	// the API may add values.
+	ProductType *string `json:"product_type"`
+	// BillingUnit is the unit of the counts, e.g. "characters" or "minutes".
+	BillingUnit *string `json:"billing_unit"`
+	// APIKeyUnitCount is the units used by this API key.
+	APIKeyUnitCount *int64 `json:"api_key_unit_count"`
+	// AccountUnitCount is the units used by the whole account.
+	AccountUnitCount *int64 `json:"account_unit_count"`
+}
+
+// Usage is account usage for the current billing period, from GET /v2/usage.
+// The API's flat count/limit pairs are grouped into details. A detail is nil
+// when the account does not have it (the API sends only one of its count or
+// limit, or neither); the other fields are nil when absent.
+type Usage struct {
+	// Character is the account-wide character usage (translate and write).
+	Character *UsageDetail
+	// APIKeyCharacter is the character usage of this API key (translate and
+	// write).
+	APIKeyCharacter *UsageDetail
+	// SpeechToTextMinutes is the speech-to-text usage in minutes.
+	SpeechToTextMinutes *UsageDetail
+	// SpeechToSpeechMinutes is the speech-to-speech usage in minutes.
+	SpeechToSpeechMinutes *UsageDetail
+	// Products is the per-product usage; nil when absent.
+	Products []UsageProduct
+	// StartTime is the start of the current billing period; nil when absent
+	// or not an RFC 3339 time.
+	StartTime *time.Time
+	// EndTime is the end of the current billing period; nil when absent or
+	// not an RFC 3339 time.
+	EndTime *time.Time
+}
+
+// AnyCharacterLimitReached reports whether Character or APIKeyCharacter has
+// reached its limit. Absent details and the speech minutes are not considered.
+func (u Usage) AnyCharacterLimitReached() bool {
+	return (u.Character != nil && u.Character.LimitReached()) ||
+		(u.APIKeyCharacter != nil && u.APIKeyCharacter.LimitReached())
+}
+
+// usageWire is the flat wire shape of GET /v2/usage.
+type usageWire struct {
+	CharacterCount             *int64          `json:"character_count"`
+	CharacterLimit             *int64          `json:"character_limit"`
+	APIKeyCharacterCount       *int64          `json:"api_key_character_count"`
+	APIKeyCharacterLimit       *int64          `json:"api_key_character_limit"`
+	SpeechToTextMinutesCount   *int64          `json:"speech_to_text_minutes_count"`
+	SpeechToTextMinutesLimit   *int64          `json:"speech_to_text_minutes_limit"`
+	SpeechToSpeechMinutesCount *int64          `json:"speech_to_speech_minutes_count"`
+	SpeechToSpeechMinutesLimit *int64          `json:"speech_to_speech_minutes_limit"`
+	Products                   []UsageProduct  `json:"products"`
+	StartTime                  json.RawMessage `json:"start_time"`
+	EndTime                    json.RawMessage `json:"end_time"`
+}
+
+func (u *Usage) UnmarshalJSON(b []byte) error {
+	var w usageWire
+	if err := json.Unmarshal(b, &w); err != nil {
+		return err
+	}
+	*u = Usage{
+		Character:             usageDetail(w.CharacterCount, w.CharacterLimit),
+		APIKeyCharacter:       usageDetail(w.APIKeyCharacterCount, w.APIKeyCharacterLimit),
+		SpeechToTextMinutes:   usageDetail(w.SpeechToTextMinutesCount, w.SpeechToTextMinutesLimit),
+		SpeechToSpeechMinutes: usageDetail(w.SpeechToSpeechMinutesCount, w.SpeechToSpeechMinutesLimit),
+		Products:              w.Products,
+		StartTime:             optionalTime(w.StartTime),
+		EndTime:               optionalTime(w.EndTime),
+	}
+	return nil
+}
+
+func usageDetail(count, limit *int64) *UsageDetail {
+	if count == nil || limit == nil {
+		return nil
+	}
+	return &UsageDetail{Count: *count, Limit: *limit}
+}
+
+// optionalTime parses an RFC 3339 time tolerantly: a missing, null,
+// non-string or unparseable value reads as nil.
+func optionalTime(raw json.RawMessage) *time.Time {
+	var str string
+	if len(raw) == 0 || json.Unmarshal(raw, &str) != nil {
+		return nil
+	}
+	t, err := time.Parse(time.RFC3339Nano, str)
+	if err != nil {
+		return nil
+	}
+	return &t
+}
 
 // GetSourceLanguages returns the languages the API can translate text from,
 // from GET /v3/languages?resource=translate_text. Codes are upper case
 // ("EN", "PT-BR"), like [TextResult.DetectedSourceLang]. SupportsFormality is
 // nil on source languages.
-func (c *Client) GetSourceLanguages(ctx context.Context) ([]Language, error) {
-	langs, err := c.getLanguages(ctx, url.Values{"resource": {string(LanguageResourceNameTranslateText)}})
+func (c *Client) GetSourceLanguages(ctx context.Context, reqOpts ...RequestOption) ([]Language, error) {
+	langs, err := c.getLanguages(ctx, reqOpts, url.Values{"resource": {string(LanguageResourceNameTranslateText)}})
 	if err != nil {
 		return nil, err
 	}
@@ -27,8 +204,8 @@ func (c *Client) GetSourceLanguages(ctx context.Context) ([]Language, error) {
 // GetTargetLanguages returns the languages the API can translate text into,
 // from GET /v3/languages?resource=translate_text, with SupportsFormality set
 // on each. Codes are upper case, as on [Client.GetSourceLanguages].
-func (c *Client) GetTargetLanguages(ctx context.Context) ([]Language, error) {
-	langs, err := c.getLanguages(ctx, url.Values{"resource": {string(LanguageResourceNameTranslateText)}})
+func (c *Client) GetTargetLanguages(ctx context.Context, reqOpts ...RequestOption) ([]Language, error) {
+	langs, err := c.getLanguages(ctx, reqOpts, url.Values{"resource": {string(LanguageResourceNameTranslateText)}})
 	if err != nil {
 		return nil, err
 	}
@@ -46,19 +223,19 @@ func (c *Client) GetTargetLanguages(ctx context.Context) ([]Language, error) {
 // glossaries, from GET /v3/languages?resource=glossary: every language usable
 // as a source paired with every other language usable as a target. Codes are
 // kept as the API returns them (lower case, like glossary dictionaries).
-func (c *Client) GetGlossaryLanguages(ctx context.Context) ([]GlossaryLanguagePair, error) {
-	langs, err := c.getLanguages(ctx, url.Values{"resource": {string(LanguageResourceNameGlossary)}})
+func (c *Client) GetGlossaryLanguages(ctx context.Context, reqOpts ...RequestOption) ([]LanguagePair, error) {
+	langs, err := c.getLanguages(ctx, reqOpts, url.Values{"resource": {string(LanguageResourceNameGlossary)}})
 	if err != nil {
 		return nil, err
 	}
-	out := []GlossaryLanguagePair{}
+	out := []LanguagePair{}
 	for _, src := range langs {
 		if !src.UsableAsSource {
 			continue
 		}
 		for _, tgt := range langs {
 			if tgt.UsableAsTarget && tgt.Code != src.Code {
-				out = append(out, GlossaryLanguagePair{SourceLang: src.Code, TargetLang: tgt.Code})
+				out = append(out, LanguagePair{SourceLang: src.Code, TargetLang: tgt.Code})
 			}
 		}
 	}
@@ -68,12 +245,16 @@ func (c *Client) GetGlossaryLanguages(ctx context.Context) ([]GlossaryLanguagePa
 // GetLanguageResources returns the API resources languages can be queried for
 // (GET /v3/languages/resources), with their features and whether each feature
 // needs support from the source and/or target language.
-func (c *Client) GetLanguageResources(ctx context.Context) ([]LanguageResource, error) {
+func (c *Client) GetLanguageResources(ctx context.Context, reqOpts ...RequestOption) ([]LanguageResource, error) {
 	var wire []struct {
 		Name     LanguageResourceName `json:"name"`
 		Features []ResourceFeature    `json:"features"`
 	}
-	if err := c.get(ctx, "/v3/languages/resources", nil, &wire); err != nil {
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.get(ctx, rc, "/v3/languages/resources", nil, &wire); err != nil {
 		return nil, err
 	}
 	out := make([]LanguageResource, len(wire))
@@ -98,7 +279,7 @@ type GetLanguagesForResourceOptions struct {
 // GetLanguagesForResource returns the languages supported by resource
 // (GET /v3/languages), with codes as the API returns them. An empty resource
 // returns an [*ArgumentError] without sending a request.
-func (c *Client) GetLanguagesForResource(ctx context.Context, resource LanguageResourceName, opts *GetLanguagesForResourceOptions) ([]LanguageSupport, error) {
+func (c *Client) GetLanguagesForResource(ctx context.Context, resource LanguageResourceName, opts *GetLanguagesForResourceOptions, reqOpts ...RequestOption) ([]LanguageSupport, error) {
 	if resource == "" {
 		return nil, newArgumentError("resource must not be empty")
 	}
@@ -108,21 +289,29 @@ func (c *Client) GetLanguagesForResource(ctx context.Context, resource LanguageR
 			q.Add("include", string(inc))
 		}
 	}
-	return c.getLanguages(ctx, q)
+	return c.getLanguages(ctx, reqOpts, q)
 }
 
-func (c *Client) getLanguages(ctx context.Context, q url.Values) ([]LanguageSupport, error) {
+func (c *Client) getLanguages(ctx context.Context, reqOpts []RequestOption, q url.Values) ([]LanguageSupport, error) {
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return nil, err
+	}
 	var out []LanguageSupport
-	if err := c.get(ctx, "/v3/languages", q, &out); err != nil {
+	if err := c.get(ctx, rc, "/v3/languages", q, &out); err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
 // GetUsage returns account usage and limits for the current billing period.
-func (c *Client) GetUsage(ctx context.Context) (Usage, error) {
+func (c *Client) GetUsage(ctx context.Context, reqOpts ...RequestOption) (Usage, error) {
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return Usage{}, err
+	}
 	var u Usage
-	if err := c.get(ctx, "/v2/usage", nil, &u); err != nil {
+	if err := c.get(ctx, rc, "/v2/usage", nil, &u); err != nil {
 		return Usage{}, err
 	}
 	return u, nil

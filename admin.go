@@ -21,7 +21,7 @@ type AdminClient struct {
 // [New]. Without [WithServerURL] it uses https://api.deepl.com, whatever the
 // key. It returns an [*ArgumentError] for an empty admin key, an invalid server
 // or proxy URL, or an invalid option value.
-func NewAdminClient(adminKey string, opts ...Option) (*AdminClient, error) {
+func NewAdminClient(adminKey string, opts ...ClientOption) (*AdminClient, error) {
 	c, err := newClient(adminKey, "admin key", func(string) string { return proServerURL }, opts)
 	if err != nil {
 		return nil, err
@@ -39,7 +39,7 @@ type DeveloperKeyUsageLimits struct {
 
 // DeveloperKey is a developer (API) key of the organization.
 type DeveloperKey struct {
-	KeyID string `json:"key_id"`
+	ID DeveloperKeyID `json:"key_id"`
 	// Label is nil when absent.
 	Label *string `json:"label"`
 	// CreationTime is nil when absent. A time without a zone is read as UTC.
@@ -66,28 +66,19 @@ func (k *DeveloperKey) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// DeveloperKeyRef is a developer key: a [DeveloperKeyID] or a [DeveloperKey].
-type DeveloperKeyRef interface{ developerKeyID() string }
-
-// DeveloperKeyID is the id of a developer key, usable as a [DeveloperKeyRef].
-type DeveloperKeyID string
-
-func (id DeveloperKeyID) developerKeyID() string { return string(id) }
-func (k DeveloperKey) developerKeyID() string    { return k.KeyID }
-
 // UsageLimitUpdate is one limit of a [DeveloperKeyUsageLimitsUpdate]. The zero
-// value leaves the limit unchanged; set it with [Limit] or [Unlimited].
+// value leaves the limit unchanged; set it with [UsageLimit] or [NoUsageLimit].
 type UsageLimitUpdate struct {
 	set       bool
 	unlimited bool
 	value     int64
 }
 
-// Limit sets a usage limit to n; 0 blocks that usage.
-func Limit(n int64) UsageLimitUpdate { return UsageLimitUpdate{set: true, value: n} }
+// UsageLimit sets a usage limit to n; 0 blocks that usage.
+func UsageLimit(n int64) UsageLimitUpdate { return UsageLimitUpdate{set: true, value: n} }
 
-// Unlimited removes a usage limit (sent as null).
-func Unlimited() UsageLimitUpdate { return UsageLimitUpdate{set: true, unlimited: true} }
+// NoUsageLimit removes a usage limit (sent as null).
+func NoUsageLimit() UsageLimitUpdate { return UsageLimitUpdate{set: true, unlimited: true} }
 
 // DeveloperKeyUsageLimitsUpdate are the limits [AdminClient.SetDeveloperKeyUsageLimits]
 // changes. A zero [UsageLimitUpdate] is not sent and keeps its current value.
@@ -106,14 +97,14 @@ const (
 	AdminUsageGroupByKeyAndDay AdminUsageGroupBy = "key_and_day"
 )
 
-// CustomTagUsageAggregateBy aggregates a [CustomTagUsageReport] or a
+// UsageAggregateBy aggregates a [CustomTagUsageReport] or a
 // [LanguagePairUsageReport] over the whole period (the API default) or by day.
 // Any other string is sent as given.
-type CustomTagUsageAggregateBy string
+type UsageAggregateBy string
 
 const (
-	CustomTagUsageAggregateByPeriod CustomTagUsageAggregateBy = "period"
-	CustomTagUsageAggregateByDay    CustomTagUsageAggregateBy = "day"
+	UsageAggregateByPeriod UsageAggregateBy = "period"
+	UsageAggregateByDay    UsageAggregateBy = "day"
 )
 
 // LanguagePairUsageGroupBy groups a [LanguagePairUsageReport]. Any other string
@@ -223,7 +214,7 @@ func (u *CustomTagUsage) UnmarshalJSON(b []byte) error {
 // CustomTagUsageReport is one page of [AdminClient.GetCustomTagUsageAnalytics].
 type CustomTagUsageReport struct {
 	// AggregateBy is the aggregation the API applied; nil when absent.
-	AggregateBy *CustomTagUsageAggregateBy `json:"aggregate_by"`
+	AggregateBy *UsageAggregateBy `json:"aggregate_by"`
 	// StartDate and EndDate are UTC midnight of the first and last day; nil
 	// when absent.
 	StartDate *time.Time `json:"start_date"`
@@ -250,8 +241,8 @@ func (r *CustomTagUsageReport) UnmarshalJSON(b []byte) error {
 // LanguagePairUsage is the usage of one language pair in a
 // [LanguagePairUsageReport].
 type LanguagePairUsage struct {
-	SourceLanguage string `json:"source_language"`
-	TargetLanguage string `json:"target_language"`
+	SourceLang string `json:"source_language"`
+	TargetLang string `json:"target_language"`
 	// APIKey is the masked key, "-" for a key no longer on the account; set
 	// only when grouped by key.
 	APIKey *string `json:"api_key"`
@@ -282,7 +273,7 @@ type LanguagePairUsageReport struct {
 	// GroupBy is empty when the request had no grouping.
 	GroupBy []LanguagePairUsageGroupBy `json:"group_by"`
 	// AggregateBy is the aggregation the API applied; nil when absent.
-	AggregateBy *CustomTagUsageAggregateBy `json:"aggregate_by"`
+	AggregateBy *UsageAggregateBy `json:"aggregate_by"`
 	// StartDate and EndDate are UTC midnight of the first and last day; nil
 	// when absent.
 	StartDate *time.Time `json:"start_date"`
@@ -331,34 +322,19 @@ func (a *adminTime) UnmarshalJSON(b []byte) error {
 type CreateDeveloperKeyOptions struct {
 	// Label is the key's label; "" lets the API choose one ("DeepL API Key").
 	Label string
-	// ExtraBodyParameters are added to the request body last and replace
-	// fields the SDK sets with the same key; a nil value is sent as null.
-	ExtraBodyParameters map[string]any
 }
 
 // DeactivateDeveloperKeyOptions are the optional parameters of
 // [AdminClient.DeactivateDeveloperKey].
-type DeactivateDeveloperKeyOptions struct {
-	// ExtraBodyParameters are added to the request body last and replace
-	// fields the SDK sets with the same key; a nil value is sent as null.
-	ExtraBodyParameters map[string]any
-}
+type DeactivateDeveloperKeyOptions struct{}
 
 // RenameDeveloperKeyOptions are the optional parameters of
 // [AdminClient.RenameDeveloperKey].
-type RenameDeveloperKeyOptions struct {
-	// ExtraBodyParameters are added to the request body last and replace
-	// fields the SDK sets with the same key; a nil value is sent as null.
-	ExtraBodyParameters map[string]any
-}
+type RenameDeveloperKeyOptions struct{}
 
 // SetDeveloperKeyUsageLimitsOptions are the optional parameters of
 // [AdminClient.SetDeveloperKeyUsageLimits].
-type SetDeveloperKeyUsageLimitsOptions struct {
-	// ExtraBodyParameters are added to the request body last and replace
-	// fields the SDK sets with the same key; a nil value is sent as null.
-	ExtraBodyParameters map[string]any
-}
+type SetDeveloperKeyUsageLimitsOptions struct{}
 
 // GetUsageAnalyticsOptions are the optional parameters of
 // [AdminClient.GetUsageAnalytics].
@@ -371,7 +347,7 @@ type GetUsageAnalyticsOptions struct {
 // [AdminClient.GetCustomTagUsageAnalytics].
 type GetCustomTagUsageAnalyticsOptions struct {
 	// AggregateBy aggregates over the whole period or by day; "" is not sent.
-	AggregateBy CustomTagUsageAggregateBy
+	AggregateBy UsageAggregateBy
 	// Page is the page to fetch, from a previous report's NextPage; nil is
 	// not sent.
 	Page *int
@@ -383,38 +359,36 @@ type GetLanguagePairUsageAnalyticsOptions struct {
 	// GroupBy groups the usage by key; "" is not sent.
 	GroupBy LanguagePairUsageGroupBy
 	// AggregateBy aggregates over the whole period or by day; "" is not sent.
-	AggregateBy CustomTagUsageAggregateBy
+	AggregateBy UsageAggregateBy
 	// Page is the page to fetch, from a previous report's NextPage; nil is
 	// not sent.
 	Page *int
 }
 
-// developerKeyID returns the key's id, or an [*ArgumentError] for a nil key
-// (also a nil *DeveloperKey) or one without an id.
-func developerKeyID(key DeveloperKeyRef) (string, error) {
-	if p, isPtr := key.(*DeveloperKey); isPtr && p == nil {
-		key = nil
+// developerKeyID checks the key id: an empty one is an [*ArgumentError].
+func developerKeyID(id DeveloperKeyID) (string, error) {
+	if id == "" {
+		return "", newArgumentError("key id must not be empty")
 	}
-	if key == nil || key.developerKeyID() == "" {
-		return "", newArgumentError("key must not be empty")
-	}
-	return key.developerKeyID(), nil
+	return string(id), nil
 }
 
 // CreateDeveloperKey creates a developer key in the organization. As a create,
 // it is retried only on 429 and on failures before the request was sent, so a
 // retry never creates a second key.
-func (a *AdminClient) CreateDeveloperKey(ctx context.Context, opts *CreateDeveloperKeyOptions) (DeveloperKey, error) {
+func (a *AdminClient) CreateDeveloperKey(ctx context.Context, opts *CreateDeveloperKeyOptions, reqOpts ...RequestOption) (DeveloperKey, error) {
+	rc, err := a.client.newRequestConfig(reqOpts)
+	if err != nil {
+		return DeveloperKey{}, err
+	}
 	var body struct {
 		Label string `json:"label,omitempty"`
 	}
-	var extra map[string]any
 	if opts != nil {
 		body.Label = opts.Label
-		extra = opts.ExtraBodyParameters
 	}
 	var key DeveloperKey
-	if err := a.client.sendJSON(ctx, http.MethodPost, "/v2/admin/developer-keys", body, extra, true, &key); err != nil {
+	if err := a.client.sendJSON(ctx, rc, http.MethodPost, "/v2/admin/developer-keys", body, true, &key); err != nil {
 		return DeveloperKey{}, err
 	}
 	return key, nil
@@ -422,41 +396,34 @@ func (a *AdminClient) CreateDeveloperKey(ctx context.Context, opts *CreateDevelo
 
 // ListDeveloperKeys returns every developer key of the organization,
 // deactivated ones included.
-func (a *AdminClient) ListDeveloperKeys(ctx context.Context) ([]DeveloperKey, error) {
+func (a *AdminClient) ListDeveloperKeys(ctx context.Context, reqOpts ...RequestOption) ([]DeveloperKey, error) {
+	rc, err := a.client.newRequestConfig(reqOpts)
+	if err != nil {
+		return nil, err
+	}
 	var keys []DeveloperKey
-	if err := a.client.get(ctx, "/v2/admin/developer-keys", nil, &keys); err != nil {
+	if err := a.client.get(ctx, rc, "/v2/admin/developer-keys", nil, &keys); err != nil {
 		return nil, err
 	}
 	return keys, nil
 }
 
 // DeactivateDeveloperKey deactivates a developer key, permanently. It returns
-// an [*ArgumentError] without sending a request for a nil key or one without
-// an id.
-func (a *AdminClient) DeactivateDeveloperKey(ctx context.Context, key DeveloperKeyRef, opts *DeactivateDeveloperKeyOptions) (DeveloperKey, error) {
-	var extra map[string]any
-	if opts != nil {
-		extra = opts.ExtraBodyParameters
-	}
-	return a.putDeveloperKey(ctx, "deactivate", key, nil, extra)
+// an [*ArgumentError] without sending a request for an empty id.
+func (a *AdminClient) DeactivateDeveloperKey(ctx context.Context, id DeveloperKeyID, opts *DeactivateDeveloperKeyOptions, reqOpts ...RequestOption) (DeveloperKey, error) {
+	return a.putDeveloperKey(ctx, "deactivate", id, nil, reqOpts)
 }
 
 // RenameDeveloperKey changes the label of a developer key. It returns an
-// [*ArgumentError] without sending a request for a nil key or one without an
-// id.
-func (a *AdminClient) RenameDeveloperKey(ctx context.Context, key DeveloperKeyRef, label string, opts *RenameDeveloperKeyOptions) (DeveloperKey, error) {
-	var extra map[string]any
-	if opts != nil {
-		extra = opts.ExtraBodyParameters
-	}
-	return a.putDeveloperKey(ctx, "label", key, map[string]any{"label": label}, extra)
+// [*ArgumentError] without sending a request for an empty id.
+func (a *AdminClient) RenameDeveloperKey(ctx context.Context, id DeveloperKeyID, label string, opts *RenameDeveloperKeyOptions, reqOpts ...RequestOption) (DeveloperKey, error) {
+	return a.putDeveloperKey(ctx, "label", id, map[string]any{"label": label}, reqOpts)
 }
 
 // SetDeveloperKeyUsageLimits changes the usage limits of a developer key. Only
 // the limits set in limits are sent; the others keep their value. It returns an
-// [*ArgumentError] without sending a request for a nil key or one without an
-// id.
-func (a *AdminClient) SetDeveloperKeyUsageLimits(ctx context.Context, key DeveloperKeyRef, limits DeveloperKeyUsageLimitsUpdate, opts *SetDeveloperKeyUsageLimitsOptions) (DeveloperKey, error) {
+// [*ArgumentError] without sending a request for an empty id.
+func (a *AdminClient) SetDeveloperKeyUsageLimits(ctx context.Context, id DeveloperKeyID, limits DeveloperKeyUsageLimitsUpdate, opts *SetDeveloperKeyUsageLimitsOptions, reqOpts ...RequestOption) (DeveloperKey, error) {
 	fields := map[string]any{}
 	for name, l := range map[string]UsageLimitUpdate{
 		"characters":                    limits.Characters,
@@ -471,16 +438,16 @@ func (a *AdminClient) SetDeveloperKeyUsageLimits(ctx context.Context, key Develo
 			fields[name] = l.value
 		}
 	}
-	var extra map[string]any
-	if opts != nil {
-		extra = opts.ExtraBodyParameters
-	}
-	return a.putDeveloperKey(ctx, "limits", key, fields, extra)
+	return a.putDeveloperKey(ctx, "limits", id, fields, reqOpts)
 }
 
 // putDeveloperKey sends one of the developer key actions: key_id plus fields.
-func (a *AdminClient) putDeveloperKey(ctx context.Context, action string, key DeveloperKeyRef, fields, extra map[string]any) (DeveloperKey, error) {
-	id, err := developerKeyID(key)
+func (a *AdminClient) putDeveloperKey(ctx context.Context, action string, keyID DeveloperKeyID, fields map[string]any, reqOpts []RequestOption) (DeveloperKey, error) {
+	id, err := developerKeyID(keyID)
+	if err != nil {
+		return DeveloperKey{}, err
+	}
+	rc, err := a.client.newRequestConfig(reqOpts)
 	if err != nil {
 		return DeveloperKey{}, err
 	}
@@ -489,7 +456,7 @@ func (a *AdminClient) putDeveloperKey(ctx context.Context, action string, key De
 		body[k] = v
 	}
 	var out DeveloperKey
-	if err := a.client.sendJSON(ctx, http.MethodPut, "/v2/admin/developer-keys/"+action, body, extra, false, &out); err != nil {
+	if err := a.client.sendJSON(ctx, rc, http.MethodPut, "/v2/admin/developer-keys/"+action, body, false, &out); err != nil {
 		return DeveloperKey{}, err
 	}
 	return out, nil
@@ -507,7 +474,11 @@ func dateRange(startDate, endDate time.Time) url.Values {
 // local midnight in UTC+2 (2026-10-20T00:00+02:00) is sent as 2026-10-19; use
 // UTC midnight (time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)) for a calendar
 // day. The API requires endDate after startDate and at most 366 days later.
-func (a *AdminClient) GetUsageAnalytics(ctx context.Context, startDate, endDate time.Time, opts *GetUsageAnalyticsOptions) (AdminUsageReport, error) {
+func (a *AdminClient) GetUsageAnalytics(ctx context.Context, startDate, endDate time.Time, opts *GetUsageAnalyticsOptions, reqOpts ...RequestOption) (AdminUsageReport, error) {
+	rc, err := a.client.newRequestConfig(reqOpts)
+	if err != nil {
+		return AdminUsageReport{}, err
+	}
 	q := dateRange(startDate, endDate)
 	if opts != nil && opts.GroupBy != "" {
 		q.Set("group_by", string(opts.GroupBy))
@@ -515,7 +486,7 @@ func (a *AdminClient) GetUsageAnalytics(ctx context.Context, startDate, endDate 
 	var w struct {
 		UsageReport AdminUsageReport `json:"usage_report"`
 	}
-	if err := a.client.get(ctx, "/v2/admin/analytics", q, &w); err != nil {
+	if err := a.client.get(ctx, rc, "/v2/admin/analytics", q, &w); err != nil {
 		return AdminUsageReport{}, err
 	}
 	return w.UsageReport, nil
@@ -524,7 +495,11 @@ func (a *AdminClient) GetUsageAnalytics(ctx context.Context, startDate, endDate 
 // GetCustomTagUsageAnalytics returns one page of the usage per custom tag from
 // startDate to endDate, both included; pass a report's NextPage as Page for
 // the following page. Dates are sent as in [AdminClient.GetUsageAnalytics].
-func (a *AdminClient) GetCustomTagUsageAnalytics(ctx context.Context, startDate, endDate time.Time, opts *GetCustomTagUsageAnalyticsOptions) (CustomTagUsageReport, error) {
+func (a *AdminClient) GetCustomTagUsageAnalytics(ctx context.Context, startDate, endDate time.Time, opts *GetCustomTagUsageAnalyticsOptions, reqOpts ...RequestOption) (CustomTagUsageReport, error) {
+	rc, err := a.client.newRequestConfig(reqOpts)
+	if err != nil {
+		return CustomTagUsageReport{}, err
+	}
 	q := dateRange(startDate, endDate)
 	if opts != nil {
 		if opts.AggregateBy != "" {
@@ -537,7 +512,7 @@ func (a *AdminClient) GetCustomTagUsageAnalytics(ctx context.Context, startDate,
 	var w struct {
 		Report CustomTagUsageReport `json:"custom_tag_usage_report"`
 	}
-	if err := a.client.get(ctx, "/v2/admin/analytics/custom-tags", q, &w); err != nil {
+	if err := a.client.get(ctx, rc, "/v2/admin/analytics/custom-tags", q, &w); err != nil {
 		return CustomTagUsageReport{}, err
 	}
 	return w.Report, nil
@@ -548,7 +523,11 @@ func (a *AdminClient) GetCustomTagUsageAnalytics(ctx context.Context, startDate,
 // report's NextPage as Page for the following page. Dates are sent as in
 // [AdminClient.GetUsageAnalytics]. Accounts without language pair-level data
 // get an empty report.
-func (a *AdminClient) GetLanguagePairUsageAnalytics(ctx context.Context, startDate, endDate time.Time, opts *GetLanguagePairUsageAnalyticsOptions) (LanguagePairUsageReport, error) {
+func (a *AdminClient) GetLanguagePairUsageAnalytics(ctx context.Context, startDate, endDate time.Time, opts *GetLanguagePairUsageAnalyticsOptions, reqOpts ...RequestOption) (LanguagePairUsageReport, error) {
+	rc, err := a.client.newRequestConfig(reqOpts)
+	if err != nil {
+		return LanguagePairUsageReport{}, err
+	}
 	q := dateRange(startDate, endDate)
 	if opts != nil {
 		if opts.GroupBy != "" {
@@ -564,7 +543,7 @@ func (a *AdminClient) GetLanguagePairUsageAnalytics(ctx context.Context, startDa
 	var w struct {
 		Report LanguagePairUsageReport `json:"language_pair_usage_report"`
 	}
-	if err := a.client.get(ctx, "/v2/admin/analytics/language-pairs", q, &w); err != nil {
+	if err := a.client.get(ctx, rc, "/v2/admin/analytics/language-pairs", q, &w); err != nil {
 		return LanguagePairUsageReport{}, err
 	}
 	return w.Report, nil

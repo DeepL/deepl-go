@@ -21,7 +21,7 @@ func main() {
 		log.Fatal("set DEEPL_AUTH_KEY in the environment")
 	}
 
-	var opts []deepl.Option
+	var opts []deepl.ClientOption
 	if u := os.Getenv("DEEPL_SERVER_URL"); u != "" {
 		opts = append(opts, deepl.WithServerURL(u))
 	}

@@ -20,25 +20,25 @@ const (
 )
 
 var (
-	wantStyleBare = deepl.StyleRuleInfo{
-		StyleID:      styleID,
+	wantStyleBare = deepl.StyleRule{
+		ID:           styleID,
 		Name:         "My Style",
 		CreationTime: time.Date(2025, 4, 2, 13, 31, 45, 405_000_000, time.UTC),
 		UpdatedTime:  time.Date(2025, 10, 14, 10, 17, 34, 129_000_000, time.UTC),
-		Language:     "en",
+		Lang:         "en",
 		Version:      4,
 	}
-	wantStyle = func() deepl.StyleRuleInfo {
+	wantStyle = func() deepl.StyleRule {
 		s := wantStyleBare
 		s.ConfiguredRules = deepl.ConfiguredRules{"punctuation": {"quotation_mark": "use_guillemets"}}
 		s.CustomInstructions = []deepl.CustomInstruction{{ID: instructionID, Label: "Tone", Prompt: "Use a warm, professional tone."}}
 		return s
 	}()
-	wantInstr     = deepl.CustomInstruction{ID: instructionID, Label: "Tone", Prompt: "Use a warm tone.", SourceLanguage: deepl.Ptr("en")}
+	wantInstr     = deepl.CustomInstruction{ID: instructionID, Label: "Tone", Prompt: "Use a warm tone.", SourceLang: deepl.Ptr("en")}
 	wantInstrBare = deepl.CustomInstruction{ID: instructionID, Label: "Tone", Prompt: "Use a warm tone."}
 )
 
-func assertStyle(t *testing.T, got, want deepl.StyleRuleInfo) {
+func assertStyle(t *testing.T, got, want deepl.StyleRule) {
 	t.Helper()
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
@@ -56,8 +56,8 @@ func TestCreateStyleRule(t *testing.T) {
 	s := newStub(t, stubResponse{status: 201, body: styleJSON})
 	sr, err := s.client().CreateStyleRule(context.Background(), "My Style", "en",
 		deepl.ConfiguredRules{"punctuation": {"quotation_mark": "use_guillemets"}},
-		[]deepl.CustomInstructionInput{{Label: "Tone", Prompt: "Be warm."}, {Label: "Fr", Prompt: "Be formal.", SourceLanguage: "fr"}},
-		&deepl.CreateStyleRuleOptions{ExtraBodyParameters: map[string]any{"name": "Other", "beta": nil}})
+		[]deepl.CustomInstructionInput{{Label: "Tone", Prompt: "Be warm."}, {Label: "Fr", Prompt: "Be formal.", SourceLang: "fr"}},
+		nil, deepl.WithExtraBodyParameters(map[string]any{"name": "Other", "beta": nil}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestGetAllStyleRules(t *testing.T) {
 		opts  *deepl.GetAllStyleRulesOptions
 		query string
 		resp  string
-		want  deepl.StyleRuleInfo
+		want  deepl.StyleRule
 	}{
 		{"nil options", nil, "", styleBareJSON, wantStyleBare},
 		{"all options", &deepl.GetAllStyleRulesOptions{Page: deepl.Ptr(2), PageSize: deepl.Ptr(25), Detailed: deepl.Ptr(true)},
@@ -108,19 +108,13 @@ func TestGetAllStyleRules(t *testing.T) {
 }
 
 func TestGetStyleRule(t *testing.T) {
-	for name, ref := range map[string]deepl.StyleRuleRef{
-		"id": deepl.StyleRuleID(styleID), "object": wantStyleBare, "pointer": &wantStyleBare,
-	} {
-		t.Run(name, func(t *testing.T) {
-			s := newStub(t, ok(styleJSON))
-			sr, err := s.client().GetStyleRule(context.Background(), ref)
-			if err != nil {
-				t.Fatal(err)
-			}
-			assertStyle(t, sr, wantStyle)
-			assertRequest(t, s.only(), "GET", "/v3/style_rules/"+styleID, "", "")
-		})
+	s := newStub(t, ok(styleJSON))
+	sr, err := s.client().GetStyleRule(context.Background(), styleID)
+	if err != nil {
+		t.Fatal(err)
 	}
+	assertStyle(t, sr, wantStyle)
+	assertRequest(t, s.only(), "GET", "/v3/style_rules/"+styleID, "", "")
 }
 
 func TestStyleRuleIDIsEscaped(t *testing.T) {
@@ -133,8 +127,8 @@ func TestStyleRuleIDIsEscaped(t *testing.T) {
 
 func TestUpdateStyleRuleName(t *testing.T) {
 	s := newStub(t, ok(styleJSON))
-	sr, err := s.client().UpdateStyleRuleName(context.Background(), wantStyleBare, "Renamed",
-		&deepl.UpdateStyleRuleNameOptions{ExtraBodyParameters: map[string]any{"x": 1}})
+	sr, err := s.client().UpdateStyleRuleName(context.Background(), styleID, "Renamed", nil,
+		deepl.WithExtraBodyParameters(map[string]any{"x": 1}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +141,7 @@ func TestUpdateStyleRuleConfiguredRules(t *testing.T) {
 	rules := deepl.ConfiguredRules{"punctuation": {"quotation_mark": "use_guillemets"}, "dates_and_times": {"calendar_era": "use_bc_and_ad"}}
 	t.Run("map is the body", func(t *testing.T) {
 		s := newStub(t, ok(styleJSON))
-		sr, err := s.client().UpdateStyleRuleConfiguredRules(context.Background(), deepl.StyleRuleID(styleID), rules, nil)
+		sr, err := s.client().UpdateStyleRuleConfiguredRules(context.Background(), deepl.StyleRuleID(styleID), rules)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -158,7 +152,7 @@ func TestUpdateStyleRuleConfiguredRules(t *testing.T) {
 	t.Run("extra parameters are further keys", func(t *testing.T) {
 		s := newStub(t, ok(styleJSON))
 		_, err := s.client().UpdateStyleRuleConfiguredRules(context.Background(), deepl.StyleRuleID(styleID), nil,
-			&deepl.UpdateStyleRuleConfiguredRulesOptions{ExtraBodyParameters: map[string]any{"beta": map[string]any{"a": "b"}}})
+			deepl.WithExtraBodyParameters(map[string]any{"beta": map[string]any{"a": "b"}}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -168,7 +162,7 @@ func TestUpdateStyleRuleConfiguredRules(t *testing.T) {
 
 func TestDeleteStyleRule(t *testing.T) {
 	s := newStub(t, stubResponse{status: 204})
-	if err := s.client().DeleteStyleRule(context.Background(), wantStyleBare); err != nil {
+	if err := s.client().DeleteStyleRule(context.Background(), styleID); err != nil {
 		t.Fatal(err)
 	}
 	assertRequest(t, s.only(), "DELETE", "/v3/style_rules/"+styleID, "", "")
@@ -183,8 +177,6 @@ func TestCreateStyleRuleCustomInstruction(t *testing.T) {
 	}{
 		{"with source language", "en", instrJSON, `{"label":"Tone","prompt":"Use a warm tone.","source_language":"en"}`, nil, wantInstr},
 		{"without source language", "", instrBareJSON, `{"label":"Tone","prompt":"Use a warm tone."}`, nil, wantInstrBare},
-		{"extra parameters", "", instrBareJSON, `{"label":"Tone","prompt":"Other","x":true}`,
-			&deepl.CreateStyleRuleCustomInstructionOptions{ExtraBodyParameters: map[string]any{"prompt": "Other", "x": true}}, wantInstrBare},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -201,32 +193,25 @@ func TestCreateStyleRuleCustomInstruction(t *testing.T) {
 }
 
 func TestGetStyleRuleCustomInstruction(t *testing.T) {
-	path := "/v3/style_rules/" + styleID + "/custom_instructions/" + instructionID
-	for name, ref := range map[string]deepl.CustomInstructionRef{
-		"id": deepl.CustomInstructionID(instructionID), "object": wantInstrBare, "pointer": &wantInstrBare,
-	} {
-		t.Run(name, func(t *testing.T) {
-			s := newStub(t, ok(instrJSON))
-			ci, err := s.client().GetStyleRuleCustomInstruction(context.Background(), wantStyleBare, ref)
-			if err != nil {
-				t.Fatal(err)
-			}
-			assertInstruction(t, ci, wantInstr)
-			assertRequest(t, s.only(), "GET", path, "", "")
-		})
+	s := newStub(t, ok(instrJSON))
+	ci, err := s.client().GetStyleRuleCustomInstruction(context.Background(), styleID, instructionID)
+	if err != nil {
+		t.Fatal(err)
 	}
+	assertInstruction(t, ci, wantInstr)
+	assertRequest(t, s.only(), "GET", "/v3/style_rules/"+styleID+"/custom_instructions/"+instructionID, "", "")
 }
 
 func TestUpdateStyleRuleCustomInstruction(t *testing.T) {
 	path := "/v3/style_rules/" + styleID + "/custom_instructions/" + instructionID
 	s := newStub(t, ok(instrBareJSON))
 	ci, err := s.client().UpdateStyleRuleCustomInstruction(context.Background(), deepl.StyleRuleID(styleID),
-		wantInstr, "Tone", "Use a warm tone.", "", &deepl.UpdateStyleRuleCustomInstructionOptions{ExtraBodyParameters: map[string]any{"x": "y"}})
+		instructionID, "Tone", "Use a warm tone.", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	assertInstruction(t, ci, wantInstrBare)
-	assertRequest(t, s.only(), "PUT", path, "", `{"label":"Tone","prompt":"Use a warm tone.","x":"y"}`)
+	assertRequest(t, s.only(), "PUT", path, "", `{"label":"Tone","prompt":"Use a warm tone."}`)
 }
 
 func TestDeleteStyleRuleCustomInstruction(t *testing.T) {
@@ -244,71 +229,63 @@ func TestStyleRuleArgumentErrors(t *testing.T) {
 	ctx := context.Background()
 	id := deepl.StyleRuleID(styleID)
 	iid := deepl.CustomInstructionID(instructionID)
-	noID := deepl.StyleRuleInfo{Name: "no id"}
-	noInstrID := deepl.CustomInstruction{Label: "no id"}
 	type call func(*deepl.Client) error
 	create := func(name, lang string) call {
 		return func(c *deepl.Client) error { _, err := c.CreateStyleRule(ctx, name, lang, nil, nil, nil); return err }
 	}
-	get := func(r deepl.StyleRuleRef) call {
+	get := func(r deepl.StyleRuleID) call {
 		return func(c *deepl.Client) error { _, err := c.GetStyleRule(ctx, r); return err }
 	}
-	rename := func(r deepl.StyleRuleRef, name string) call {
+	rename := func(r deepl.StyleRuleID, name string) call {
 		return func(c *deepl.Client) error { _, err := c.UpdateStyleRuleName(ctx, r, name, nil); return err }
 	}
-	rules := func(r deepl.StyleRuleRef) call {
+	rules := func(r deepl.StyleRuleID) call {
 		return func(c *deepl.Client) error {
-			_, err := c.UpdateStyleRuleConfiguredRules(ctx, r, deepl.ConfiguredRules{}, nil)
+			_, err := c.UpdateStyleRuleConfiguredRules(ctx, r, deepl.ConfiguredRules{})
 			return err
 		}
 	}
-	del := func(r deepl.StyleRuleRef) call {
+	del := func(r deepl.StyleRuleID) call {
 		return func(c *deepl.Client) error { return c.DeleteStyleRule(ctx, r) }
 	}
-	createInstr := func(r deepl.StyleRuleRef, label, prompt string) call {
+	createInstr := func(r deepl.StyleRuleID, label, prompt string) call {
 		return func(c *deepl.Client) error {
 			_, err := c.CreateStyleRuleCustomInstruction(ctx, r, label, prompt, "", nil)
 			return err
 		}
 	}
-	getInstr := func(r deepl.StyleRuleRef, i deepl.CustomInstructionRef) call {
+	getInstr := func(r deepl.StyleRuleID, i deepl.CustomInstructionID) call {
 		return func(c *deepl.Client) error { _, err := c.GetStyleRuleCustomInstruction(ctx, r, i); return err }
 	}
-	updateInstr := func(r deepl.StyleRuleRef, i deepl.CustomInstructionRef, label, prompt string) call {
+	updateInstr := func(r deepl.StyleRuleID, i deepl.CustomInstructionID, label, prompt string) call {
 		return func(c *deepl.Client) error {
 			_, err := c.UpdateStyleRuleCustomInstruction(ctx, r, i, label, prompt, "", nil)
 			return err
 		}
 	}
-	delInstr := func(r deepl.StyleRuleRef, i deepl.CustomInstructionRef) call {
+	delInstr := func(r deepl.StyleRuleID, i deepl.CustomInstructionID) call {
 		return func(c *deepl.Client) error { return c.DeleteStyleRuleCustomInstruction(ctx, r, i) }
 	}
 
 	cases := map[string]call{
 		"Create: empty name":                   create("", "en"),
 		"Create: empty language":               create("s", ""),
-		"Get: nil style rule":                  get(nil),
-		"Get: empty id":                        get(deepl.StyleRuleID("")),
-		"Get: object without id":               get(noID),
-		"Get: nil object pointer":              get((*deepl.StyleRuleInfo)(nil)),
-		"UpdateName: empty id":                 rename(deepl.StyleRuleID(""), "n"),
+		"Get: empty id":                        get(""),
+		"UpdateName: empty id":                 rename("", "n"),
 		"UpdateName: empty name":               rename(id, ""),
-		"UpdateConfiguredRules: empty id":      rules(noID),
-		"Delete: empty id":                     del(deepl.StyleRuleID("")),
-		"CreateInstruction: empty id":          createInstr(noID, "l", "p"),
+		"UpdateConfiguredRules: empty id":      rules(""),
+		"Delete: empty id":                     del(""),
+		"CreateInstruction: empty id":          createInstr("", "l", "p"),
 		"CreateInstruction: empty label":       createInstr(id, "", "p"),
 		"CreateInstruction: empty prompt":      createInstr(id, "l", ""),
-		"GetInstruction: empty style id":       getInstr(deepl.StyleRuleID(""), iid),
-		"GetInstruction: nil instruction":      getInstr(id, nil),
-		"GetInstruction: empty instruction id": getInstr(id, deepl.CustomInstructionID("")),
-		"GetInstruction: object without id":    getInstr(id, noInstrID),
-		"GetInstruction: nil object pointer":   getInstr(id, (*deepl.CustomInstruction)(nil)),
-		"UpdateInstruction: empty style id":    updateInstr(noID, iid, "l", "p"),
-		"UpdateInstruction: empty instruction": updateInstr(id, deepl.CustomInstructionID(""), "l", "p"),
+		"GetInstruction: empty style id":       getInstr("", iid),
+		"GetInstruction: empty instruction id": getInstr(id, ""),
+		"UpdateInstruction: empty style id":    updateInstr("", iid, "l", "p"),
+		"UpdateInstruction: empty instruction": updateInstr(id, "", "l", "p"),
 		"UpdateInstruction: empty label":       updateInstr(id, iid, "", "p"),
 		"UpdateInstruction: empty prompt":      updateInstr(id, iid, "l", ""),
-		"DeleteInstruction: empty style id":    delInstr(deepl.StyleRuleID(""), iid),
-		"DeleteInstruction: empty instruction": delInstr(id, noInstrID),
+		"DeleteInstruction: empty style id":    delInstr("", iid),
+		"DeleteInstruction: empty instruction": delInstr(id, ""),
 	}
 	for name, fn := range cases {
 		t.Run(name, func(t *testing.T) {

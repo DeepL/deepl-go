@@ -41,7 +41,7 @@ func TestErrorMappingOverHTTP(t *testing.T) {
 		if !errors.As(err, &de) {
 			t.Fatalf("status %d: got %v, want *Error", tc.status, err)
 		}
-		if de.HTTPStatusCode != tc.status || de.Message != "API says no" || de.ShouldRetry != tc.shouldRetry {
+		if de.StatusCode != tc.status || de.Message != "API says no" || de.ShouldRetry != tc.shouldRetry {
 			t.Errorf("status %d: got %+v", tc.status, de)
 		}
 		if tc.kind != nil && !errors.Is(err, tc.kind) {
@@ -76,7 +76,7 @@ func TestMaxRetriesZero(t *testing.T) {
 
 func TestRetryThenSuccess(t *testing.T) {
 	s := newStub(t, stubResponse{status: 429}, stubResponse{status: 503}, ok(translateOK))
-	out, err := s.client().TranslateText(context.Background(), "Hello", "", "DE", nil)
+	out, err := s.client().TranslateText(context.Background(), "Hello", "DE", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func createCalls() map[string]func(*deepl.Client) error {
 	ctx := context.Background()
 	return map[string]func(*deepl.Client) error{
 		"CreateMultilingualGlossary": func(c *deepl.Client) error {
-			_, err := c.CreateMultilingualGlossary(ctx, "g", []deepl.MultilingualGlossaryDictionaryEntries{
+			_, err := c.CreateMultilingualGlossary(ctx, "g", []deepl.GlossaryDictionaryEntries{
 				{SourceLang: "en", TargetLang: "de", Entries: deepl.GlossaryEntries{"a": "b"}},
 			}, nil)
 			return err
@@ -132,7 +132,7 @@ func TestCreatesRetryOnlyOn429(t *testing.T) {
 			s := newStub(t, stubResponse{status: 503, body: `{"message":"busy"}`})
 			err := call(s.client())
 			var de *deepl.Error
-			if !errors.As(err, &de) || de.HTTPStatusCode != 503 || de.ShouldRetry {
+			if !errors.As(err, &de) || de.StatusCode != 503 || de.ShouldRetry {
 				t.Fatalf("got %#v, want status 503 with ShouldRetry false", err)
 			}
 			if s.count() != 1 {
@@ -210,7 +210,7 @@ func TestNonCreateRetriedAfterRequestWritten(t *testing.T) {
 	server, hits := closingServer(t)
 	_, err := clientFor(t, server, deepl.WithMaxRetries(2)).UpdateMultilingualGlossaryName(context.Background(), deepl.GlossaryID("id"), "n", nil)
 	var de *deepl.Error
-	if !errors.Is(err, deepl.ErrConnection) || !errors.As(err, &de) || !de.ShouldRetry || de.HTTPStatusCode != 0 {
+	if !errors.Is(err, deepl.ErrConnection) || !errors.As(err, &de) || !de.ShouldRetry || de.StatusCode != 0 {
 		t.Fatalf("got %#v, want ErrConnection with ShouldRetry true", err)
 	}
 	if hits.Load() != 3 {
@@ -293,6 +293,32 @@ func TestPerAttemptTimeout(t *testing.T) {
 	}
 	if hits.Load() != 2 {
 		t.Errorf("attempts = %d, want 2", hits.Load())
+	}
+}
+
+// TestSDKTimeoutIsDeadlineNotCancellation: a timed-out attempt matches
+// context.DeadlineExceeded and never context.Canceled, which means the caller
+// cancelled.
+func TestSDKTimeoutIsDeadlineNotCancellation(t *testing.T) {
+	server, _ := slowServer(t, 100, time.Second, `{}`)
+	c := clientFor(t, server, deepl.WithTimeout(50*time.Millisecond), deepl.WithMaxRetries(0))
+	_, err := c.GetUsage(context.Background())
+	if !errors.Is(err, deepl.ErrConnection) || !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		t.Fatalf("got %#v, want ErrConnection and DeadlineExceeded, not Canceled", err)
+	}
+}
+
+// TestNoTimeoutFloorWithoutRetry: the 1 s backoff wait only extends the timeout
+// of an attempt that a retry follows.
+func TestNoTimeoutFloorWithoutRetry(t *testing.T) {
+	server, _ := slowServer(t, 100, 5*time.Second, `{}`)
+	c := clientFor(t, server, deepl.WithTimeout(50*time.Millisecond), deepl.WithMaxRetries(0))
+	start := time.Now()
+	if _, err := c.GetUsage(context.Background()); err == nil {
+		t.Fatal("want a timeout")
+	}
+	if d := time.Since(start); d > 800*time.Millisecond {
+		t.Errorf("timed out after %v, want about 50 ms", d)
 	}
 }
 

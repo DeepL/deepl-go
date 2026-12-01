@@ -30,6 +30,12 @@ var (
 	// ErrDocumentNotReady matches HTTP 503 on a document download after all
 	// retries: the translation is not done yet.
 	ErrDocumentNotReady = errors.New("deepl: document not ready")
+	// ErrDocumentTranslationFailed matches a document translation that reached
+	// the error state.
+	ErrDocumentTranslationFailed = errors.New("deepl: document translation failed")
+	// ErrTranslationMemoryJobFailed matches a translation memory job that
+	// reached the failed or expired state.
+	ErrTranslationMemoryJobFailed = errors.New("deepl: translation memory job failed")
 )
 
 // Error is any failure the DeepL API or the connection to it produced, including
@@ -39,9 +45,9 @@ type Error struct {
 	// Message is the API's error message (truncated), or a description of the
 	// connection or parsing failure.
 	Message string
-	// HTTPStatusCode is the status of the failed response, or 0 when no response
+	// StatusCode is the status of the failed response, or 0 when no response
 	// arrived.
-	HTTPStatusCode int
+	StatusCode int
 	// ShouldRetry reports whether repeating the call could succeed.
 	ShouldRetry bool
 
@@ -58,8 +64,8 @@ func (e *Error) Error() string {
 	if e.Message != "" {
 		msg += ": " + e.Message
 	}
-	if e.HTTPStatusCode != 0 {
-		msg += " (HTTP " + strconv.Itoa(e.HTTPStatusCode) + ")"
+	if e.StatusCode != 0 {
+		msg += " (HTTP " + strconv.Itoa(e.StatusCode) + ")"
 	}
 	return msg
 }
@@ -80,83 +86,53 @@ func (e *ArgumentError) Error() string { return "deepl: invalid argument: " + e.
 
 func newArgumentError(msg string) *ArgumentError { return &ArgumentError{Message: msg} }
 
-// DocumentTranslationError is any failure of [Client.TranslateDocument]. Handle
-// is set once the upload succeeded, so the caller can wait for and download the
-// (already billed) translation without uploading again. HTTPStatusCode and
-// ShouldRetry are copied from an [*Error] cause; [errors.Is] and [errors.As]
-// reach the cause through Unwrap.
+// DocumentTranslationError is a failure of [Client.TranslateDocument] after the
+// upload succeeded. Handle identifies the (already billed) document, so the
+// caller can wait for and download the translation without uploading again.
+// Every later failure is wrapped, a cancelled or expired ctx included;
+// [errors.Is] and [errors.As] reach the cause through Unwrap.
 type DocumentTranslationError struct {
-	// Handle identifies the uploaded document, or is nil if the failure came
-	// before the upload succeeded.
-	Handle *DocumentHandle
-	// Message describes the failure.
-	Message string
-	// HTTPStatusCode is the cause's status, or 0.
-	HTTPStatusCode int
-	// ShouldRetry is the cause's retry flag, or false.
-	ShouldRetry bool
-
-	err error
+	// Handle identifies the uploaded document.
+	Handle DocumentHandle
+	// Err is the cause.
+	Err error
 }
 
 func (e *DocumentTranslationError) Error() string {
-	return "deepl: document translation failed: " + e.Message
+	return "deepl: document " + e.Handle.ID + ": " + causeMessage(e.Err)
 }
 
 // Unwrap returns the cause.
-func (e *DocumentTranslationError) Unwrap() error { return e.err }
+func (e *DocumentTranslationError) Unwrap() error { return e.Err }
 
-func newDocumentTranslationError(handle *DocumentHandle, cause error) *DocumentTranslationError {
-	// The cause's own "deepl: " prefix would repeat the one of Error().
-	msg := strings.TrimPrefix(strings.TrimPrefix(cause.Error(), "deepl: "), "error: ")
-	e := &DocumentTranslationError{Handle: handle, Message: msg, err: cause}
-	var de *Error
-	if errors.As(cause, &de) {
-		e.HTTPStatusCode = de.HTTPStatusCode
-		e.ShouldRetry = de.ShouldRetry
-	}
-	return e
-}
-
-// TranslationMemoryJobError is any failure of
+// TranslationMemoryJobError is a failure of
 // [Client.ImportTranslationMemoryFromFilepath] and
-// [Client.ExportTranslationMemoryToFilepath]. JobID is set once the job was
-// created and Job once its status was fetched, so the caller can resume with
-// [Client.WaitUntilTranslationMemoryJobDone] instead of starting over.
-// HTTPStatusCode and ShouldRetry are copied from an [*Error] cause; [errors.Is]
+// [Client.ExportTranslationMemoryToFilepath] after the job was created. JobID
+// identifies the job and Job is the last status fetched (nil before the first
+// status request), so the caller can resume with
+// [Client.WaitUntilTranslationMemoryJobDone] instead of starting over. Every
+// later failure is wrapped, a cancelled or expired ctx included; [errors.Is]
 // and [errors.As] reach the cause through Unwrap.
 type TranslationMemoryJobError struct {
-	// JobID identifies the job, or is "" if the failure came before it was
-	// created.
-	JobID string
+	// JobID identifies the job.
+	JobID TranslationMemoryJobID
 	// Job is the last status fetched, or nil before the first status request.
 	Job *TranslationMemoryJob
-	// Message describes the failure.
-	Message string
-	// HTTPStatusCode is the cause's status, or 0.
-	HTTPStatusCode int
-	// ShouldRetry is the cause's retry flag, or false.
-	ShouldRetry bool
-
-	err error
+	// Err is the cause.
+	Err error
 }
 
 func (e *TranslationMemoryJobError) Error() string {
-	return "deepl: translation memory job failed: " + e.Message
+	return "deepl: translation memory job " + string(e.JobID) + ": " + causeMessage(e.Err)
 }
 
 // Unwrap returns the cause.
-func (e *TranslationMemoryJobError) Unwrap() error { return e.err }
+func (e *TranslationMemoryJobError) Unwrap() error { return e.Err }
 
-func newTranslationMemoryJobError(jobID string, job *TranslationMemoryJob, cause error) *TranslationMemoryJobError {
-	msg := strings.TrimPrefix(strings.TrimPrefix(cause.Error(), "deepl: "), "error: ")
-	e := &TranslationMemoryJobError{JobID: jobID, Job: job, Message: msg, err: cause}
-	var de *Error
-	if errors.As(cause, &de) {
-		e.HTTPStatusCode = de.HTTPStatusCode
-		e.ShouldRetry = de.ShouldRetry
-	}
-	return e
+// causeMessage drops the cause's own "deepl: " prefix, which the wrapper's
+// message already carries.
+func causeMessage(err error) string {
+	return strings.TrimPrefix(err.Error(), "deepl: ")
 }
 
 // statusError maps a non-success HTTP status to an [*Error] (B7). shouldRetry is
@@ -174,10 +150,10 @@ func statusError(status int, body []byte, shouldRetry bool) *Error {
 		kind = ErrQuotaExceeded
 	}
 	return &Error{
-		Message:        errorMessage(status, body),
-		HTTPStatusCode: status,
-		ShouldRetry:    shouldRetry,
-		kind:           kind,
+		Message:     errorMessage(status, body),
+		StatusCode:  status,
+		ShouldRetry: shouldRetry,
+		kind:        kind,
 	}
 }
 
@@ -213,7 +189,7 @@ func connectionError(msg string, shouldRetry bool, cause error) *Error {
 
 // decodeError is a success response whose body could not be parsed (B8).
 func decodeError(status int, msg string) *Error {
-	return &Error{Message: "failed to decode API response: " + msg, HTTPStatusCode: status}
+	return &Error{Message: "failed to decode API response: " + msg, StatusCode: status}
 }
 
 // truncateRunes returns at most n runes of s (rune-safe, so it never splits a

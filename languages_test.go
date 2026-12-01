@@ -146,7 +146,7 @@ func TestGetGlossaryLanguages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []deepl.GlossaryLanguagePair{
+	want := []deepl.LanguagePair{
 		{SourceLang: "de", TargetLang: "en"}, {SourceLang: "de", TargetLang: "ja"},
 		{SourceLang: "en", TargetLang: "de"}, {SourceLang: "en", TargetLang: "ja"},
 	}

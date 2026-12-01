@@ -59,8 +59,8 @@ type response struct {
 // execute sends r with the B4 retry policy and the B5 per-attempt timeout. With
 // stream set, the attempt timer stops once the headers arrive, so it never cuts
 // the caller's body copy; the returned stream must be closed.
-func (c *Client) execute(ctx context.Context, r apiRequest, stream bool) (*response, error) {
-	return c.executeWith(ctx, r, stream, c.newRetryState())
+func (c *Client) execute(ctx context.Context, rc *requestConfig, r apiRequest, stream bool) (*response, error) {
+	return c.executeWith(ctx, rc, r, stream, c.newRetryState())
 }
 
 // retryState is the retry budget and backoff of one call. A call that retries
@@ -77,8 +77,8 @@ func (c *Client) newRetryState() *retryState {
 
 // retryLater reports whether the budget allows another attempt and, if so,
 // sleeps until the backoff deadline.
-func (c *Client) retryLater(ctx context.Context, st *retryState) (bool, error) {
-	if st.attempt >= c.maxRetries {
+func (c *Client) retryLater(ctx context.Context, rc *requestConfig, st *retryState) (bool, error) {
+	if st.attempt >= rc.maxRetries {
 		return false, nil
 	}
 	if err := c.sleep(ctx, time.Until(st.deadline)); err != nil {
@@ -89,7 +89,7 @@ func (c *Client) retryLater(ctx context.Context, st *retryState) (bool, error) {
 	return true, nil
 }
 
-func (c *Client) executeWith(ctx context.Context, r apiRequest, stream bool, st *retryState) (*response, error) {
+func (c *Client) executeWith(ctx context.Context, rc *requestConfig, r apiRequest, stream bool, st *retryState) (*response, error) {
 	fullURL := c.serverURL + r.path
 	if r.storageURL != "" {
 		if err := checkStorageURL(r.storageURL); err != nil {
@@ -103,7 +103,13 @@ func (c *Client) executeWith(ctx context.Context, r apiRequest, stream bool, st 
 	for {
 		wait := st.bo.current()
 		st.deadline = time.Now().Add(wait)
-		resp, err := c.attempt(ctx, r, fullURL, max(c.timeout, wait), stream)
+		// While retries are left the attempt may run until the backoff
+		// deadline; the last one gets the timeout itself.
+		timeout := rc.timeout
+		if st.attempt < rc.maxRetries {
+			timeout = max(timeout, wait)
+		}
+		resp, err := c.attempt(ctx, rc, r, fullURL, timeout, stream)
 		if err == nil {
 			return resp, nil
 		}
@@ -117,7 +123,7 @@ func (c *Client) executeWith(ctx context.Context, r apiRequest, stream bool, st 
 		if !ae.retry {
 			return nil, ae.err
 		}
-		again, sleepErr := c.retryLater(ctx, st)
+		again, sleepErr := c.retryLater(ctx, rc, st)
 		if sleepErr != nil {
 			return nil, sleepErr
 		}
@@ -137,7 +143,7 @@ type attemptError struct {
 func (e *attemptError) Error() string { return e.err.Error() }
 func (e *attemptError) Unwrap() error { return e.err }
 
-func (c *Client) attempt(ctx context.Context, r apiRequest, fullURL string, timeout time.Duration, stream bool) (*response, error) {
+func (c *Client) attempt(ctx context.Context, rc *requestConfig, r apiRequest, fullURL string, timeout time.Duration, stream bool) (*response, error) {
 	actx, cancel := context.WithCancel(ctx)
 	var timedOut atomic.Bool
 	timer := time.AfterFunc(timeout, func() {
@@ -193,9 +199,9 @@ func (c *Client) attempt(ctx context.Context, r apiRequest, fullURL string, time
 		req.GetBody = func() (io.ReadCloser, error) { return newBody(), nil } // for transport-level re-sends
 	}
 	if r.storageURL != "" {
-		c.setStorageHeaders(req, r.contentType)
+		c.setStorageHeaders(req, rc, r.contentType)
 	} else {
-		c.setHeaders(req, r.contentType)
+		c.setHeaders(req, rc, r.contentType)
 	}
 
 	resp, err := c.httpClient.Do(req)
@@ -234,11 +240,13 @@ func (c *Client) attempt(ctx context.Context, r apiRequest, fullURL string, time
 	if err != nil {
 		// A body cut off mid-read: the request was processed, so creates stop here,
 		// but a retry could still succeed (B4).
+		cause := stripURL(err)
 		msg := "response body cut off: " + err.Error()
 		if timedOut.Load() {
 			msg = "request timed out while reading the response"
+			cause = context.DeadlineExceeded
 		}
-		return nil, &attemptError{err: connectionError(msg, true, stripURL(err)), retry: !r.create}
+		return nil, &attemptError{err: connectionError(msg, true, cause), retry: !r.create}
 	}
 	if len(b) > maxJSONBody {
 		return nil, decodeError(resp.StatusCode, "response body exceeded the maximum of "+strconv.Itoa(maxJSONBody)+" bytes")
@@ -261,7 +269,10 @@ func (c *Client) transportError(err error, create, wrote, handshakeFailed, timed
 	retry := !create || !wrote
 	msg := cause.Error()
 	if timedOut {
+		// The timer cancelled the attempt's context: report a deadline, not the
+		// cancellation it caused.
 		msg = "request timed out"
+		cause = context.DeadlineExceeded
 	}
 	return &attemptError{err: connectionError(msg, retry, cause), retry: retry}
 }
@@ -342,10 +353,10 @@ func (c *cancelOnClose) Close() error {
 
 // setHeaders applies B2/B3: the SDK's Authorization and User-Agent, then the
 // caller's headers (which win), then the headers describing the body.
-func (c *Client) setHeaders(req *http.Request, contentType string) {
+func (c *Client) setHeaders(req *http.Request, rc *requestConfig, contentType string) {
 	req.Header.Set("Authorization", c.authKey.headerValue())
 	req.Header.Set("User-Agent", c.userAgent)
-	for k, v := range c.headers {
+	for k, v := range rc.headers {
 		switch http.CanonicalHeaderKey(k) {
 		case "Content-Type", "Content-Length", "Transfer-Encoding", "Host":
 			continue
@@ -371,9 +382,9 @@ func checkStorageURL(raw string) error {
 // setStorageHeaders sets the headers of a pre-signed storage request: only the
 // User-Agent of API requests (the caller's, if set) and the body's type. The
 // auth key and the caller's other headers never reach storage.
-func (c *Client) setStorageHeaders(req *http.Request, contentType string) {
+func (c *Client) setStorageHeaders(req *http.Request, rc *requestConfig, contentType string) {
 	req.Header.Set("User-Agent", c.userAgent)
-	for k, v := range c.headers {
+	for k, v := range rc.headers {
 		if http.CanonicalHeaderKey(k) == "User-Agent" {
 			req.Header.Set("User-Agent", v)
 		}
@@ -510,8 +521,8 @@ func validateMultipartFilename(name string) error {
 }
 
 // doJSON sends r (buffered) and decodes a JSON response into out; out may be nil.
-func (c *Client) doJSON(ctx context.Context, r apiRequest, out any) error {
-	resp, err := c.execute(ctx, r, false)
+func (c *Client) doJSON(ctx context.Context, rc *requestConfig, r apiRequest, out any) error {
+	resp, err := c.execute(ctx, rc, r, false)
 	if err != nil {
 		return err
 	}
@@ -524,21 +535,30 @@ func (c *Client) doJSON(ctx context.Context, r apiRequest, out any) error {
 	return nil
 }
 
-func (c *Client) get(ctx context.Context, path string, query url.Values, out any) error {
-	return c.doJSON(ctx, apiRequest{method: http.MethodGet, path: path, query: query}, out)
+// get sends a GET request, which has no body for WithExtraBodyParameters.
+func (c *Client) get(ctx context.Context, rc *requestConfig, path string, query url.Values, out any) error {
+	if err := rc.noBody(); err != nil {
+		return err
+	}
+	return c.doJSON(ctx, rc, apiRequest{method: http.MethodGet, path: path, query: query}, out)
 }
 
-func (c *Client) del(ctx context.Context, path string, query url.Values) error {
-	return c.doJSON(ctx, apiRequest{method: http.MethodDelete, path: path, query: query}, nil)
+// del sends a DELETE request, which has no body for WithExtraBodyParameters.
+func (c *Client) del(ctx context.Context, rc *requestConfig, path string, query url.Values) error {
+	if err := rc.noBody(); err != nil {
+		return err
+	}
+	return c.doJSON(ctx, rc, apiRequest{method: http.MethodDelete, path: path, query: query}, nil)
 }
 
-// sendJSON sends body as JSON (with extra merged, B9) and decodes the response.
-func (c *Client) sendJSON(ctx context.Context, method, path string, body any, extra map[string]any, create bool, out any) error {
-	payload, err := encodeJSONBody(body, extra)
+// sendJSON sends body as JSON with the call's extra body parameters merged in
+// (B9) and decodes the response.
+func (c *Client) sendJSON(ctx context.Context, rc *requestConfig, method, path string, body any, create bool, out any) error {
+	payload, err := encodeJSONBody(body, rc.extraBody)
 	if err != nil {
 		return newArgumentError("cannot encode request body: " + err.Error())
 	}
-	return c.doJSON(ctx, apiRequest{
+	return c.doJSON(ctx, rc, apiRequest{
 		method: method, path: path, body: payload, contentType: "application/json", create: create,
 	}, out)
 }

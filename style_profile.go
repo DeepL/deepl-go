@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"reflect"
 	"strconv"
 	"time"
 )
@@ -12,18 +11,18 @@ import (
 // StyleProfile bundles glossaries, style rule lists and translation memories
 // under one id, usable as [TranslateTextOptions.StyleProfile].
 type StyleProfile struct {
-	StyleProfileID string `json:"style_profile_id"`
-	Name           string `json:"name"`
+	ID   StyleProfileID `json:"style_profile_id"`
+	Name string         `json:"name"`
 	// Description is nil when the style profile has none.
 	Description *string `json:"description,omitempty"`
 	// Industry is nil when the style profile has none.
 	Industry *string `json:"industry,omitempty"`
 	// GlossaryIDs are the linked glossaries, highest priority first.
-	GlossaryIDs []string `json:"glossary_ids"`
+	GlossaryIDs []GlossaryID `json:"glossary_ids"`
 	// StyleRuleIDs are the linked style rule lists.
-	StyleRuleIDs []string `json:"style_rule_ids"`
+	StyleRuleIDs []StyleRuleID `json:"style_rule_ids"`
 	// TranslationMemoryIDs are the linked translation memories.
-	TranslationMemoryIDs []string `json:"translation_memory_ids"`
+	TranslationMemoryIDs []TranslationMemoryID `json:"translation_memory_ids"`
 	// GlossaryPriorityOrderEnabled reports whether the order of GlossaryIDs
 	// sets the glossaries' priority.
 	GlossaryPriorityOrderEnabled bool      `json:"glossary_priority_order_enabled"`
@@ -54,20 +53,15 @@ type CreateStyleProfileOptions struct {
 	Description *string
 	// Industry is the industry the style profile is written for.
 	Industry *string
-	// GlossaryIDs are the glossaries to link, by id or object, highest
-	// priority first.
-	GlossaryIDs []MultilingualGlossaryRef
-	// StyleRuleIDs are the style rule lists to link, by id or object.
-	StyleRuleIDs []StyleRuleRef
-	// TranslationMemoryIDs are the translation memories to link, by id or
-	// object.
-	TranslationMemoryIDs []TranslationMemoryRef
+	// GlossaryIDs are the glossaries to link, highest priority first.
+	GlossaryIDs []GlossaryID
+	// StyleRuleIDs are the style rule lists to link.
+	StyleRuleIDs []StyleRuleID
+	// TranslationMemoryIDs are the translation memories to link,
+	TranslationMemoryIDs []TranslationMemoryID
 	// GlossaryPriorityOrderEnabled makes the order of GlossaryIDs set the
 	// glossaries' priority.
 	GlossaryPriorityOrderEnabled *bool
-	// ExtraBodyParameters are added to the request body last and replace
-	// fields the SDK sets with the same key; a nil value is sent as null.
-	ExtraBodyParameters map[string]any
 }
 
 // UpdateStyleProfileOptions are the fields [Client.UpdateStyleProfile]
@@ -83,75 +77,64 @@ type UpdateStyleProfileOptions struct {
 	// Industry is the new industry; "" clears it.
 	Industry *string
 	// GlossaryIDs replace the linked glossaries, highest priority first.
-	GlossaryIDs []MultilingualGlossaryRef
+	GlossaryIDs []GlossaryID
 	// StyleRuleIDs replace the linked style rule lists.
-	StyleRuleIDs []StyleRuleRef
+	StyleRuleIDs []StyleRuleID
 	// TranslationMemoryIDs replace the linked translation memories.
-	TranslationMemoryIDs []TranslationMemoryRef
+	TranslationMemoryIDs []TranslationMemoryID
 	// GlossaryPriorityOrderEnabled makes the order of GlossaryIDs set the
 	// glossaries' priority.
 	GlossaryPriorityOrderEnabled *bool
-	// ExtraBodyParameters are added to the request body last and replace
-	// fields the SDK sets with the same key; a nil value is sent as null.
-	ExtraBodyParameters map[string]any
 }
 
 type styleProfileRequest struct {
-	Name                         string    `json:"name,omitempty"`
-	Description                  *string   `json:"description,omitempty"`
-	Industry                     *string   `json:"industry,omitempty"`
-	GlossaryIDs                  *[]string `json:"glossary_ids,omitempty"`
-	StyleRuleIDs                 *[]string `json:"style_rule_ids,omitempty"`
-	TranslationMemoryIDs         *[]string `json:"translation_memory_ids,omitempty"`
-	GlossaryPriorityOrderEnabled *bool     `json:"glossary_priority_order_enabled,omitempty"`
+	Name                         string                 `json:"name,omitempty"`
+	Description                  *string                `json:"description,omitempty"`
+	Industry                     *string                `json:"industry,omitempty"`
+	GlossaryIDs                  *[]GlossaryID          `json:"glossary_ids,omitempty"`
+	StyleRuleIDs                 *[]StyleRuleID         `json:"style_rule_ids,omitempty"`
+	TranslationMemoryIDs         *[]TranslationMemoryID `json:"translation_memory_ids,omitempty"`
+	GlossaryPriorityOrderEnabled *bool                  `json:"glossary_priority_order_enabled,omitempty"`
 }
 
-// refIDs maps refs to their ids: nil stays nil (not sent), an empty slice
-// becomes an empty list, and a nil element (also a nil pointer) becomes "".
-func refIDs[R any](refs []R, id func(R) string) *[]string {
-	if refs == nil {
+// idsPtr keeps nil unset (not sent) and sends an empty slice as an empty list.
+func idsPtr[T any](ids []T) *[]T {
+	if ids == nil {
 		return nil
-	}
-	ids := make([]string, len(refs))
-	for i, r := range refs {
-		if v := reflect.ValueOf(r); !v.IsValid() || (v.Kind() == reflect.Pointer && v.IsNil()) {
-			continue
-		}
-		ids[i] = id(r)
 	}
 	return &ids
 }
 
-func newStyleProfileRequest(name string, description, industry *string, glossaries []MultilingualGlossaryRef,
-	styleRules []StyleRuleRef, tms []TranslationMemoryRef, priority *bool) styleProfileRequest {
+func newStyleProfileRequest(name string, description, industry *string, glossaries []GlossaryID,
+	styleRules []StyleRuleID, tms []TranslationMemoryID, priority *bool) styleProfileRequest {
 	return styleProfileRequest{
 		Name:                         name,
 		Description:                  description,
 		Industry:                     industry,
-		GlossaryIDs:                  refIDs(glossaries, MultilingualGlossaryRef.multilingualGlossaryID),
-		StyleRuleIDs:                 refIDs(styleRules, StyleRuleRef.styleRuleID),
-		TranslationMemoryIDs:         refIDs(tms, TranslationMemoryRef.translationMemoryID),
+		GlossaryIDs:                  idsPtr(glossaries),
+		StyleRuleIDs:                 idsPtr(styleRules),
+		TranslationMemoryIDs:         idsPtr(tms),
 		GlossaryPriorityOrderEnabled: priority,
 	}
 }
 
 // styleProfilePath returns the style profile's URL path, or an
-// [*ArgumentError] for a nil style profile (also a nil *StyleProfile) or one
-// without an id.
-func styleProfilePath(styleProfile StyleProfileRef) (string, error) {
-	if p, isPtr := styleProfile.(*StyleProfile); isPtr && p == nil {
-		styleProfile = nil
+// [*ArgumentError] for an empty id.
+func styleProfilePath(id StyleProfileID) (string, error) {
+	if id == "" {
+		return "", newArgumentError("style profile id must not be empty")
 	}
-	if styleProfile == nil || styleProfile.styleProfileID() == "" {
-		return "", newArgumentError("styleProfile must not be empty")
-	}
-	return "/v3/style_profiles/" + escapePath(styleProfile.styleProfileID()), nil
+	return "/v3/style_profiles/" + escapePath(string(id)), nil
 }
 
 // ListStyleProfiles returns one page of the style profiles available to the
 // account, newest first, including shared ones (see
 // [ListStyleProfilesOptions]; nil for the API's defaults).
-func (c *Client) ListStyleProfiles(ctx context.Context, opts *ListStyleProfilesOptions) ([]StyleProfile, error) {
+func (c *Client) ListStyleProfiles(ctx context.Context, opts *ListStyleProfilesOptions, reqOpts ...RequestOption) ([]StyleProfile, error) {
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return nil, err
+	}
 	q := url.Values{}
 	if opts != nil {
 		if opts.Page != nil {
@@ -162,7 +145,7 @@ func (c *Client) ListStyleProfiles(ctx context.Context, opts *ListStyleProfilesO
 		}
 	}
 	var w styleProfileList
-	if err := c.get(ctx, "/v3/style_profiles", q, &w); err != nil {
+	if err := c.get(ctx, rc, "/v3/style_profiles", q, &w); err != nil {
 		return nil, err
 	}
 	return w.StyleProfiles, nil
@@ -172,7 +155,11 @@ func (c *Client) ListStyleProfiles(ctx context.Context, opts *ListStyleProfilesO
 // [CreateStyleProfileOptions]). If any linked id cannot be used, the API
 // rejects the request and creates nothing. As a create, it is retried only on
 // 429 and on failures before the request was sent.
-func (c *Client) CreateStyleProfile(ctx context.Context, name string, opts *CreateStyleProfileOptions) (StyleProfile, error) {
+func (c *Client) CreateStyleProfile(ctx context.Context, name string, opts *CreateStyleProfileOptions, reqOpts ...RequestOption) (StyleProfile, error) {
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return StyleProfile{}, err
+	}
 	var o CreateStyleProfileOptions
 	if opts != nil {
 		o = *opts
@@ -185,7 +172,7 @@ func (c *Client) CreateStyleProfile(ctx context.Context, name string, opts *Crea
 		styleProfileRequest
 	}{name, body}
 	var sp StyleProfile
-	if err := c.sendJSON(ctx, http.MethodPost, "/v3/style_profiles", req, o.ExtraBodyParameters, true, &sp); err != nil {
+	if err := c.sendJSON(ctx, rc, http.MethodPost, "/v3/style_profiles", req, true, &sp); err != nil {
 		return StyleProfile{}, err
 	}
 	return sp, nil
@@ -193,13 +180,17 @@ func (c *Client) CreateStyleProfile(ctx context.Context, name string, opts *Crea
 
 // GetStyleProfile fetches a style profile. It returns an [*ArgumentError]
 // without sending a request for a nil style profile or one without an id.
-func (c *Client) GetStyleProfile(ctx context.Context, styleProfile StyleProfileRef) (StyleProfile, error) {
-	path, err := styleProfilePath(styleProfile)
+func (c *Client) GetStyleProfile(ctx context.Context, id StyleProfileID, reqOpts ...RequestOption) (StyleProfile, error) {
+	path, err := styleProfilePath(id)
+	if err != nil {
+		return StyleProfile{}, err
+	}
+	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return StyleProfile{}, err
 	}
 	var sp StyleProfile
-	if err := c.get(ctx, path, nil, &sp); err != nil {
+	if err := c.get(ctx, rc, path, nil, &sp); err != nil {
 		return StyleProfile{}, err
 	}
 	return sp, nil
@@ -207,10 +198,14 @@ func (c *Client) GetStyleProfile(ctx context.Context, styleProfile StyleProfileR
 
 // UpdateStyleProfile changes the fields set in opts (see
 // [UpdateStyleProfileOptions]); with nil options the body is {} and nothing
-// changes. It returns an [*ArgumentError] without sending a request for a nil
-// style profile or one without an id.
-func (c *Client) UpdateStyleProfile(ctx context.Context, styleProfile StyleProfileRef, opts *UpdateStyleProfileOptions) (StyleProfile, error) {
-	path, err := styleProfilePath(styleProfile)
+// changes. It returns an [*ArgumentError] without sending a request for an
+// empty id.
+func (c *Client) UpdateStyleProfile(ctx context.Context, id StyleProfileID, opts *UpdateStyleProfileOptions, reqOpts ...RequestOption) (StyleProfile, error) {
+	path, err := styleProfilePath(id)
+	if err != nil {
+		return StyleProfile{}, err
+	}
+	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return StyleProfile{}, err
 	}
@@ -221,19 +216,23 @@ func (c *Client) UpdateStyleProfile(ctx context.Context, styleProfile StyleProfi
 	body := newStyleProfileRequest(o.Name, o.Description, o.Industry, o.GlossaryIDs, o.StyleRuleIDs,
 		o.TranslationMemoryIDs, o.GlossaryPriorityOrderEnabled)
 	var sp StyleProfile
-	if err := c.sendJSON(ctx, http.MethodPatch, path, body, o.ExtraBodyParameters, false, &sp); err != nil {
+	if err := c.sendJSON(ctx, rc, http.MethodPatch, path, body, false, &sp); err != nil {
 		return StyleProfile{}, err
 	}
 	return sp, nil
 }
 
 // DeleteStyleProfile deletes a style profile; the components it links are not
-// deleted. It returns an [*ArgumentError] without sending a request for a nil
-// style profile or one without an id.
-func (c *Client) DeleteStyleProfile(ctx context.Context, styleProfile StyleProfileRef) error {
-	path, err := styleProfilePath(styleProfile)
+// deleted. It returns an [*ArgumentError] without sending a request for an
+// empty id.
+func (c *Client) DeleteStyleProfile(ctx context.Context, id StyleProfileID, reqOpts ...RequestOption) error {
+	path, err := styleProfilePath(id)
 	if err != nil {
 		return err
 	}
-	return c.del(ctx, path, nil)
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return err
+	}
+	return c.del(ctx, rc, path, nil)
 }

@@ -32,19 +32,15 @@ type SpokenTermsList struct {
 // SpokenTerms is a spoken terms collection's metadata. Terms are fetched per
 // language with [Client.GetSpokenTermsEntries].
 type SpokenTerms struct {
-	SpokenTermsID string            `json:"spoken_terms_id"`
-	Name          string            `json:"name"`
-	CreationTime  time.Time         `json:"creation_time"`
-	TermLists     []SpokenTermsList `json:"term_lists"`
+	ID           SpokenTermsID     `json:"spoken_terms_id"`
+	Name         string            `json:"name"`
+	CreationTime time.Time         `json:"creation_time"`
+	TermLists    []SpokenTermsList `json:"term_lists"`
 }
 
 // CreateSpokenTermsOptions are the optional parameters of
 // [Client.CreateSpokenTerms].
-type CreateSpokenTermsOptions struct {
-	// ExtraBodyParameters are added to the request body last and replace
-	// fields the SDK sets with the same key; a nil value is sent as null.
-	ExtraBodyParameters map[string]any
-}
+type CreateSpokenTermsOptions struct{}
 
 // UpdateSpokenTermsOptions are the changes of [Client.UpdateSpokenTerms]. Only
 // the fields set are sent; with none set the body is {}.
@@ -55,18 +51,11 @@ type UpdateSpokenTermsOptions struct {
 	// into the list of the same language, which is created if missing. nil
 	// leaves the term lists unchanged; an empty non-nil slice is sent as [].
 	TermLists []SpokenTermsEntries
-	// ExtraBodyParameters are added to the request body last and replace
-	// fields the SDK sets with the same key; a nil value is sent as null.
-	ExtraBodyParameters map[string]any
 }
 
 // ReplaceSpokenTermsListOptions are the optional parameters of
 // [Client.ReplaceSpokenTermsList].
-type ReplaceSpokenTermsListOptions struct {
-	// ExtraBodyParameters are added to the request body last and replace
-	// fields the SDK sets with the same key; a nil value is sent as null.
-	ExtraBodyParameters map[string]any
-}
+type ReplaceSpokenTermsListOptions struct{}
 
 // spokenTermsListBody is one term list on the wire: terms joined by newlines.
 type spokenTermsListBody struct {
@@ -111,20 +100,17 @@ func spokenTermsBodies(lists []SpokenTermsEntries) ([]spokenTermsListBody, error
 }
 
 // spokenTermsPath returns the collection's URL path, or an [*ArgumentError]
-// for a nil collection (also a nil *SpokenTerms) or one without an id.
-func spokenTermsPath(spokenTerms SpokenTermsRef) (string, error) {
-	if p, isPtr := spokenTerms.(*SpokenTerms); isPtr && p == nil {
-		spokenTerms = nil
+// for an empty id.
+func spokenTermsPath(id SpokenTermsID) (string, error) {
+	if id == "" {
+		return "", newArgumentError("spoken terms id must not be empty")
 	}
-	if spokenTerms == nil || spokenTerms.spokenTermsID() == "" {
-		return "", newArgumentError("spokenTerms must not be empty")
-	}
-	return "/v3/spoken-terms/" + escapePath(spokenTerms.spokenTermsID()), nil
+	return "/v3/spoken-terms/" + escapePath(string(id)), nil
 }
 
 // spokenTermsPathAndLang checks the collection and the language.
-func spokenTermsPathAndLang(spokenTerms SpokenTermsRef, lang string) (string, url.Values, error) {
-	path, err := spokenTermsPath(spokenTerms)
+func spokenTermsPathAndLang(id SpokenTermsID, lang string) (string, url.Values, error) {
+	path, err := spokenTermsPath(id)
 	if err != nil {
 		return "", nil, err
 	}
@@ -141,7 +127,7 @@ func spokenTermsPathAndLang(spokenTerms SpokenTermsRef, lang string) (string, ur
 //
 // It returns an [*ArgumentError] without sending a request for a term list with
 // an empty language or an invalid term (see [SpokenTermsEntries]).
-func (c *Client) CreateSpokenTerms(ctx context.Context, name string, termLists []SpokenTermsEntries, opts *CreateSpokenTermsOptions) (SpokenTerms, error) {
+func (c *Client) CreateSpokenTerms(ctx context.Context, name string, termLists []SpokenTermsEntries, opts *CreateSpokenTermsOptions, reqOpts ...RequestOption) (SpokenTerms, error) {
 	bodies, err := spokenTermsBodies(termLists)
 	if err != nil {
 		return SpokenTerms{}, err
@@ -149,16 +135,16 @@ func (c *Client) CreateSpokenTerms(ctx context.Context, name string, termLists [
 	if bodies == nil {
 		bodies = []spokenTermsListBody{}
 	}
-	var extra map[string]any
-	if opts != nil {
-		extra = opts.ExtraBodyParameters
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return SpokenTerms{}, err
 	}
 	body := struct {
 		Name      string                `json:"name"`
 		TermLists []spokenTermsListBody `json:"term_lists"`
 	}{name, bodies}
 	var st SpokenTerms
-	if err := c.sendJSON(ctx, http.MethodPost, "/v3/spoken-terms", body, extra, true, &st); err != nil {
+	if err := c.sendJSON(ctx, rc, http.MethodPost, "/v3/spoken-terms", body, true, &st); err != nil {
 		return SpokenTerms{}, err
 	}
 	return st, nil
@@ -166,24 +152,32 @@ func (c *Client) CreateSpokenTerms(ctx context.Context, name string, termLists [
 
 // ListSpokenTerms returns every spoken terms collection of the account, without
 // the terms.
-func (c *Client) ListSpokenTerms(ctx context.Context) ([]SpokenTerms, error) {
+func (c *Client) ListSpokenTerms(ctx context.Context, reqOpts ...RequestOption) ([]SpokenTerms, error) {
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return nil, err
+	}
 	var w spokenTermsCollection
-	if err := c.get(ctx, "/v3/spoken-terms", nil, &w); err != nil {
+	if err := c.get(ctx, rc, "/v3/spoken-terms", nil, &w); err != nil {
 		return nil, err
 	}
 	return w.SpokenTerms, nil
 }
 
 // GetSpokenTerms fetches a spoken terms collection's metadata, without the
-// terms. It returns an [*ArgumentError] without sending a request for a nil
-// collection or one without an id.
-func (c *Client) GetSpokenTerms(ctx context.Context, spokenTerms SpokenTermsRef) (SpokenTerms, error) {
-	path, err := spokenTermsPath(spokenTerms)
+// terms. It returns an [*ArgumentError] without sending a request for an
+// empty id.
+func (c *Client) GetSpokenTerms(ctx context.Context, id SpokenTermsID, reqOpts ...RequestOption) (SpokenTerms, error) {
+	path, err := spokenTermsPath(id)
+	if err != nil {
+		return SpokenTerms{}, err
+	}
+	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return SpokenTerms{}, err
 	}
 	var st SpokenTerms
-	if err := c.get(ctx, path, nil, &st); err != nil {
+	if err := c.get(ctx, rc, path, nil, &st); err != nil {
 		return SpokenTerms{}, err
 	}
 	return st, nil
@@ -191,11 +185,15 @@ func (c *Client) GetSpokenTerms(ctx context.Context, spokenTerms SpokenTermsRef)
 
 // UpdateSpokenTerms changes the name and merges term lists (see
 // [UpdateSpokenTermsOptions]); with nil options the body is {} and nothing
-// changes. It returns an [*ArgumentError] without sending a request for a nil
-// collection or one without an id, or a term list with an empty language or an
+// changes. It returns an [*ArgumentError] without sending a request for an
+// empty id, or a term list with an empty language or an
 // invalid term.
-func (c *Client) UpdateSpokenTerms(ctx context.Context, spokenTerms SpokenTermsRef, opts *UpdateSpokenTermsOptions) (SpokenTerms, error) {
-	path, err := spokenTermsPath(spokenTerms)
+func (c *Client) UpdateSpokenTerms(ctx context.Context, id SpokenTermsID, opts *UpdateSpokenTermsOptions, reqOpts ...RequestOption) (SpokenTerms, error) {
+	path, err := spokenTermsPath(id)
+	if err != nil {
+		return SpokenTerms{}, err
+	}
+	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return SpokenTerms{}, err
 	}
@@ -215,34 +213,40 @@ func (c *Client) UpdateSpokenTerms(ctx context.Context, spokenTerms SpokenTermsR
 		body.TermLists = &bodies
 	}
 	var st SpokenTerms
-	if err := c.sendJSON(ctx, http.MethodPatch, path, body, o.ExtraBodyParameters, false, &st); err != nil {
+	if err := c.sendJSON(ctx, rc, http.MethodPatch, path, body, false, &st); err != nil {
 		return SpokenTerms{}, err
 	}
 	return st, nil
 }
 
 // DeleteSpokenTerms deletes a spoken terms collection. It returns an
-// [*ArgumentError] without sending a request for a nil collection or one
-// without an id.
-func (c *Client) DeleteSpokenTerms(ctx context.Context, spokenTerms SpokenTermsRef) error {
-	path, err := spokenTermsPath(spokenTerms)
+// [*ArgumentError] without sending a request for an empty id.
+func (c *Client) DeleteSpokenTerms(ctx context.Context, id SpokenTermsID, reqOpts ...RequestOption) error {
+	path, err := spokenTermsPath(id)
 	if err != nil {
 		return err
 	}
-	return c.del(ctx, path, nil)
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return err
+	}
+	return c.del(ctx, rc, path, nil)
 }
 
 // GetSpokenTermsEntries fetches the terms of one language of a spoken terms
 // collection; empty lines in the response are dropped. It returns an
-// [*ArgumentError] without sending a request for a nil collection or one
-// without an id, or an empty language.
-func (c *Client) GetSpokenTermsEntries(ctx context.Context, spokenTerms SpokenTermsRef, lang string) (SpokenTermsEntries, error) {
-	path, q, err := spokenTermsPathAndLang(spokenTerms, lang)
+// [*ArgumentError] without sending a request for an empty id, or an empty language.
+func (c *Client) GetSpokenTermsEntries(ctx context.Context, id SpokenTermsID, lang string, reqOpts ...RequestOption) (SpokenTermsEntries, error) {
+	path, q, err := spokenTermsPathAndLang(id, lang)
+	if err != nil {
+		return SpokenTermsEntries{}, err
+	}
+	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return SpokenTermsEntries{}, err
 	}
 	var w spokenTermsListBody
-	if err := c.get(ctx, path+"/entries", q, &w); err != nil {
+	if err := c.get(ctx, rc, path+"/entries", q, &w); err != nil {
 		return SpokenTermsEntries{}, err
 	}
 	terms := []string{}
@@ -256,10 +260,9 @@ func (c *Client) GetSpokenTermsEntries(ctx context.Context, spokenTerms SpokenTe
 
 // ReplaceSpokenTermsList replaces the term list of entries.Lang in a spoken
 // terms collection, or adds it if the collection has none for that language.
-// It returns an [*ArgumentError] without sending a request for a nil collection
-// or one without an id, an empty language or an invalid term.
-func (c *Client) ReplaceSpokenTermsList(ctx context.Context, spokenTerms SpokenTermsRef, entries SpokenTermsEntries, opts *ReplaceSpokenTermsListOptions) (SpokenTermsList, error) {
-	path, err := spokenTermsPath(spokenTerms)
+// It returns an [*ArgumentError] without sending a request for an empty id, an empty language or an invalid term.
+func (c *Client) ReplaceSpokenTermsList(ctx context.Context, id SpokenTermsID, entries SpokenTermsEntries, opts *ReplaceSpokenTermsListOptions, reqOpts ...RequestOption) (SpokenTermsList, error) {
+	path, err := spokenTermsPath(id)
 	if err != nil {
 		return SpokenTermsList{}, err
 	}
@@ -267,12 +270,12 @@ func (c *Client) ReplaceSpokenTermsList(ctx context.Context, spokenTerms SpokenT
 	if err != nil {
 		return SpokenTermsList{}, err
 	}
-	var extra map[string]any
-	if opts != nil {
-		extra = opts.ExtraBodyParameters
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return SpokenTermsList{}, err
 	}
 	var l SpokenTermsList
-	if err := c.sendJSON(ctx, http.MethodPut, path+"/term-lists", body, extra, false, &l); err != nil {
+	if err := c.sendJSON(ctx, rc, http.MethodPut, path+"/term-lists", body, false, &l); err != nil {
 		return SpokenTermsList{}, err
 	}
 	return l, nil
@@ -280,11 +283,15 @@ func (c *Client) ReplaceSpokenTermsList(ctx context.Context, spokenTerms SpokenT
 
 // DeleteSpokenTermsList deletes the term list of one language from a spoken
 // terms collection. It returns an [*ArgumentError] without sending a request
-// for a nil collection or one without an id, or an empty language.
-func (c *Client) DeleteSpokenTermsList(ctx context.Context, spokenTerms SpokenTermsRef, lang string) error {
-	path, q, err := spokenTermsPathAndLang(spokenTerms, lang)
+// for an empty id, or an empty language.
+func (c *Client) DeleteSpokenTermsList(ctx context.Context, id SpokenTermsID, lang string, reqOpts ...RequestOption) error {
+	path, q, err := spokenTermsPathAndLang(id, lang)
 	if err != nil {
 		return err
 	}
-	return c.del(ctx, path+"/term-lists", q)
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return err
+	}
+	return c.del(ctx, rc, path+"/term-lists", q)
 }

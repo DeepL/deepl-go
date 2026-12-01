@@ -8,7 +8,7 @@
 //	if err != nil {
 //		log.Fatal(err)
 //	}
-//	result, err := client.TranslateText(ctx, "Hello, world!", "", "DE", nil)
+//	result, err := client.TranslateText(ctx, "Hello, world!", "DE", nil)
 //	if err != nil {
 //		log.Fatal(err)
 //	}
@@ -18,13 +18,13 @@
 //
 // Optional arguments are fields of a per-method options struct, passed as a
 // trailing pointer (nil for none). Unset fields are not sent: empty strings, nil
-// slices and nil pointers; set pointer fields with [Ptr]. Every options struct of
-// a method with a JSON or form body has ExtraBodyParameters, added to it last.
+// slices and nil pointers; set pointer fields with [Ptr]. Every method also takes
+// trailing [RequestOption] values, such as [WithHeaders] and
+// [WithExtraBodyParameters], which is added to the request body last.
 // Methods that accept one text or a list come in pairs: [Client.TranslateText]
 // and [Client.TranslateTexts], [Client.RephraseText] and [Client.RephraseTexts],
-// [Client.CorrectText] and [Client.CorrectTexts]. A resource argument is an
-// interface such as [MultilingualGlossaryRef], satisfied by the id type
-// ([GlossaryID]) and by the resource itself ([MultilingualGlossaryInfo]). Enum
+// [Client.CorrectText] and [Client.CorrectTexts]. A resource argument is its
+// id type, such as [GlossaryID], also held by the resource's ID field. Enum
 // types are named strings: any other value is sent as given, and unknown values
 // in responses are kept.
 //
@@ -35,9 +35,9 @@
 // against [ErrAuthorization], [ErrNotFound], [ErrTooManyRequests],
 // [ErrQuotaExceeded], [ErrConnection] and [ErrDocumentNotReady]. Invalid
 // arguments are an [*ArgumentError], returned before any request. A cancelled
-// or expired ctx is returned as ctx.Err(), unwrapped. [Client.TranslateDocument]
-// wraps every other failure in a [*DocumentTranslationError] that keeps the
-// document handle.
+// or expired ctx is returned as ctx.Err(). [Client.TranslateDocument]
+// wraps every failure after the upload in a [*DocumentTranslationError] that
+// keeps the document handle.
 //
 // # Retries and timeouts
 //

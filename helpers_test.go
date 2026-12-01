@@ -17,9 +17,9 @@ import (
 const testAuthKey = "test-key:fx"
 
 // clientFor returns a client pointed at server, with retry sleeps disabled.
-func clientFor(t *testing.T, server *httptest.Server, opts ...deepl.Option) *deepl.Client {
+func clientFor(t *testing.T, server *httptest.Server, opts ...deepl.ClientOption) *deepl.Client {
 	t.Helper()
-	c, err := deepl.New(testAuthKey, append([]deepl.Option{deepl.WithServerURL(server.URL)}, opts...)...)
+	c, err := deepl.New(testAuthKey, append([]deepl.ClientOption{deepl.WithServerURL(server.URL)}, opts...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func newStub(t *testing.T, responses ...stubResponse) *stub {
 	return s
 }
 
-func (s *stub) client(opts ...deepl.Option) *deepl.Client {
+func (s *stub) client(opts ...deepl.ClientOption) *deepl.Client {
 	s.t.Helper()
 	return clientFor(s.t, s.server, opts...)
 }

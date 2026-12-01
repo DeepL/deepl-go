@@ -25,8 +25,8 @@ import (
 )
 
 var docHandle = deepl.DocumentHandle{
-	DocumentID:  "doc-1234567890",
-	DocumentKey: "key-abcdef0123456789",
+	ID:  "doc-1234567890",
+	Key: "key-abcdef0123456789",
 }
 
 const handleJSON = `{"document_id":"doc-1234567890","document_key":"key-abcdef0123456789"}`
@@ -73,17 +73,16 @@ func TestTranslateDocumentUploadSendsOptions(t *testing.T) {
 	s := newStub(t, ok(handleJSON))
 	in := writeInput(t, "hello")
 	h, err := s.client().TranslateDocumentUpload(context.Background(), in, "EN", "DE", &deepl.TranslateDocumentOptions{
-		GlossaryIDs:                []deepl.MultilingualGlossaryRef{deepl.GlossaryID("g1"), deepl.MultilingualGlossaryInfo{GlossaryID: "g2"}},
-		StyleRule:                  deepl.StyleRuleID("s1"),
-		StyleProfile:               deepl.StyleProfileID("p1"),
-		TranslationMemory:          deepl.TranslationMemoryID("tm1"),
+		GlossaryIDs:                []deepl.GlossaryID{"g1", "g2"},
+		StyleRuleID:                "s1",
+		StyleProfileID:             "p1",
+		TranslationMemoryID:        "tm1",
 		TranslationMemoryThreshold: deepl.Ptr(0),
 		Formality:                  deepl.FormalityLess,
 		Filename:                   "renamed.docx",
 		OutputFormat:               "pdf",
 		EnableWatermark:            deepl.Ptr(false),
-		ExtraBodyParameters:        map[string]any{"extra": "x", "formality": "more", "output_format": nil},
-	})
+	}, deepl.WithExtraBodyParameters(map[string]any{"extra": "x", "formality": "more", "output_format": nil}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +125,7 @@ func TestTranslateDocumentUploadMinimal(t *testing.T) {
 func TestTranslateDocumentUploadSingleGlossaryAndWatermark(t *testing.T) {
 	s := newStub(t, ok(handleJSON))
 	_, err := s.client().TranslateDocumentUploadFromReader(context.Background(), strings.NewReader("hi"), "EN", "DE",
-		&deepl.TranslateDocumentOptions{Glossary: deepl.GlossaryID("g1"), EnableWatermark: deepl.Ptr(true), Filename: "a.txt"})
+		&deepl.TranslateDocumentOptions{GlossaryID: "g1", EnableWatermark: deepl.Ptr(true), Filename: "a.txt"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +140,7 @@ func TestTranslateDocumentUploadSingleGlossaryAndWatermark(t *testing.T) {
 }
 
 func TestTranslateDocumentUploadArgumentErrors(t *testing.T) {
-	ids := make([]deepl.MultilingualGlossaryRef, 6)
+	ids := make([]deepl.GlossaryID, 6)
 	for i := range ids {
 		ids[i] = deepl.GlossaryID(fmt.Sprint("g", i))
 	}
@@ -150,15 +149,15 @@ func TestTranslateDocumentUploadArgumentErrors(t *testing.T) {
 		opts           *deepl.TranslateDocumentOptions
 	}{
 		"empty targetLang":           {"EN", "", nil},
-		"Glossary and GlossaryIDs":   {"EN", "DE", &deepl.TranslateDocumentOptions{Glossary: deepl.GlossaryID("a"), GlossaryIDs: ids[:1]}},
+		"Glossary and GlossaryIDs":   {"EN", "DE", &deepl.TranslateDocumentOptions{GlossaryID: "a", GlossaryIDs: ids[:1]}},
 		"more than five GlossaryIDs": {"EN", "DE", &deepl.TranslateDocumentOptions{GlossaryIDs: ids}},
-		"Glossary without source":    {"", "DE", &deepl.TranslateDocumentOptions{Glossary: deepl.GlossaryID("a")}},
+		"Glossary without source":    {"", "DE", &deepl.TranslateDocumentOptions{GlossaryID: "a"}},
 		"GlossaryIDs without source": {"", "DE", &deepl.TranslateDocumentOptions{GlossaryIDs: ids[:1]}},
 		"threshold without TM":       {"EN", "DE", &deepl.TranslateDocumentOptions{TranslationMemoryThreshold: deepl.Ptr(50)}},
 		"threshold below 0": {"EN", "DE", &deepl.TranslateDocumentOptions{
-			TranslationMemory: deepl.TranslationMemoryID("tm"), TranslationMemoryThreshold: deepl.Ptr(-1)}},
+			TranslationMemoryID: "tm", TranslationMemoryThreshold: deepl.Ptr(-1)}},
 		"threshold above 100": {"EN", "DE", &deepl.TranslateDocumentOptions{
-			TranslationMemory: deepl.TranslationMemoryID("tm"), TranslationMemoryThreshold: deepl.Ptr(101)}},
+			TranslationMemoryID: "tm", TranslationMemoryThreshold: deepl.Ptr(101)}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -219,7 +218,7 @@ func TestTranslateDocumentGetStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := deepl.DocumentStatus{DocumentID: "doc-1234567890", Status: deepl.DocumentStatusCodeTranslating, SecondsRemaining: deepl.Ptr(7)}
+	want := deepl.DocumentStatus{ID: "doc-1234567890", Status: deepl.DocumentStatusCodeTranslating, SecondsRemaining: deepl.Ptr(7)}
 	if !reflect.DeepEqual(st, want) {
 		t.Errorf("status = %+v, want %+v (absent fields nil)", st, want)
 	}
@@ -252,7 +251,7 @@ func TestTranslateDocumentWaitUntilDonePollsEvery5s(t *testing.T) {
 		ok(`{"document_id":"doc-1234567890","status":"done","billed_characters":11}`))
 	c := s.client()
 	sleeps := c.FakeClockForTest()
-	st, err := c.TranslateDocumentWaitUntilDone(context.Background(), docHandle, nil)
+	st, err := c.TranslateDocumentWaitUntilDone(context.Background(), docHandle)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,59 +263,16 @@ func TestTranslateDocumentWaitUntilDonePollsEvery5s(t *testing.T) {
 	}
 }
 
-func TestTranslateDocumentWaitUntilDoneWithoutTimeoutHasNoLimit(t *testing.T) {
-	responses := make([]stubResponse, 200)
-	for i := range responses {
-		responses[i] = ok(`{"document_id":"doc-1234567890","status":"translating"}`)
-	}
-	responses = append(responses, ok(`{"document_id":"doc-1234567890","status":"done"}`))
-	s := newStub(t, responses...)
-	c := s.client()
-	c.FakeClockForTest()
-	if _, err := c.TranslateDocumentWaitUntilDone(context.Background(), docHandle, &deepl.WaitOptions{}); err != nil {
-		t.Fatalf("a wait of 1000 s without timeout failed: %v", err)
-	}
-}
-
 func TestTranslateDocumentWaitUntilDoneFailureStatus(t *testing.T) {
 	s := newStub(t,
 		ok(`{"document_id":"doc-1234567890","status":"translating"}`),
 		ok(`{"document_id":"doc-1234567890","status":"error","error_message":"Unsupported file type"}`))
 	c := s.client()
 	c.FakeClockForTest()
-	_, err := c.TranslateDocumentWaitUntilDone(context.Background(), docHandle, nil)
+	_, err := c.TranslateDocumentWaitUntilDone(context.Background(), docHandle)
 	var de *deepl.Error
-	if !errors.As(err, &de) || !strings.Contains(de.Message, "Unsupported file type") {
-		t.Fatalf("got %#v, want *Error with the API's message", err)
-	}
-}
-
-func TestTranslateDocumentWaitUntilDoneTimeout(t *testing.T) {
-	for _, tc := range []struct {
-		timeout  time.Duration
-		requests int
-		sleeps   []time.Duration
-	}{
-		{12 * time.Second, 4, []time.Duration{5 * time.Second, 5 * time.Second, 2 * time.Second}},
-		{0, 1, nil},
-		{-time.Second, 1, nil},
-	} {
-		t.Run(tc.timeout.String(), func(t *testing.T) {
-			s := newStub(t, ok(`{"document_id":"doc-1234567890","status":"translating"}`))
-			c := s.client()
-			sleeps := c.FakeClockForTest()
-			_, err := c.TranslateDocumentWaitUntilDone(context.Background(), docHandle, &deepl.WaitOptions{Timeout: deepl.Ptr(tc.timeout)})
-			var de *deepl.Error
-			if !errors.As(err, &de) || errors.Is(err, context.DeadlineExceeded) {
-				t.Fatalf("got %#v, want *Error", err)
-			}
-			if s.count() != tc.requests {
-				t.Errorf("status requests = %d, want %d", s.count(), tc.requests)
-			}
-			if !reflect.DeepEqual(*sleeps, tc.sleeps) && len(*sleeps)+len(tc.sleeps) > 0 {
-				t.Errorf("sleeps = %v, want %v (the last one cut to the deadline)", *sleeps, tc.sleeps)
-			}
-		})
+	if !errors.Is(err, deepl.ErrDocumentTranslationFailed) || !errors.As(err, &de) || !strings.Contains(de.Message, "Unsupported file type") {
+		t.Fatalf("got %#v, want *Error matching ErrDocumentTranslationFailed with the API's message", err)
 	}
 }
 
@@ -326,7 +282,7 @@ func TestTranslateDocumentWaitUntilDoneReturnsCallerCancellation(t *testing.T) {
 	c := s.client()
 	c.FakeClockForTest()
 	cancel()
-	_, err := c.TranslateDocumentWaitUntilDone(ctx, docHandle, nil)
+	_, err := c.TranslateDocumentWaitUntilDone(ctx, docHandle)
 	if err != context.Canceled { //nolint:errorlint // the error must be ctx.Err() itself
 		t.Fatalf("got %#v, want context.Canceled unwrapped", err)
 	}
@@ -382,7 +338,7 @@ func TestTranslateDocumentDownloadNotReady(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "out.txt")
 	err := s.client(deepl.WithMaxRetries(1)).TranslateDocumentDownload(context.Background(), docHandle, out)
 	var de *deepl.Error
-	if !errors.Is(err, deepl.ErrDocumentNotReady) || !errors.As(err, &de) || de.HTTPStatusCode != 503 || !de.ShouldRetry {
+	if !errors.Is(err, deepl.ErrDocumentNotReady) || !errors.As(err, &de) || de.StatusCode != 503 || !de.ShouldRetry {
 		t.Fatalf("got %#v, want *Error matching ErrDocumentNotReady", err)
 	}
 	if s.count() != 2 {
@@ -406,7 +362,7 @@ func TestUploadNeverRetriedOn5xx(t *testing.T) {
 	_, err := s.client().TranslateDocumentUploadFromReader(context.Background(), strings.NewReader("hi"), "", "DE",
 		&deepl.TranslateDocumentOptions{Filename: "x.txt"})
 	var de *deepl.Error
-	if !errors.As(err, &de) || de.HTTPStatusCode != 503 || de.ShouldRetry {
+	if !errors.As(err, &de) || de.StatusCode != 503 || de.ShouldRetry {
 		t.Fatalf("got %#v, want *Error with status 503 and ShouldRetry false", err)
 	}
 	if s.count() != 1 {
@@ -528,12 +484,11 @@ func TestTranslateDocumentEndToEnd(t *testing.T) {
 	c := clientFor(t, d.start(t))
 	in := writeInput(t, "Hello, world!")
 	out := filepath.Join(t.TempDir(), "out.txt")
-	st, err := c.TranslateDocument(context.Background(), in, out, "EN", "DE",
-		&deepl.TranslateDocumentOptions{Timeout: deepl.Ptr(time.Minute)})
+	st, err := c.TranslateDocument(context.Background(), in, out, "EN", "DE", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := deepl.DocumentStatus{DocumentID: "doc-1", Status: deepl.DocumentStatusCodeDone, BilledCharacters: deepl.Ptr[int64](5)}
+	want := deepl.DocumentStatus{ID: "doc-1", Status: deepl.DocumentStatusCodeDone, BilledCharacters: deepl.Ptr[int64](5)}
 	if !reflect.DeepEqual(st, want) {
 		t.Errorf("status = %+v, want %+v", st, want)
 	}
@@ -570,8 +525,8 @@ func TestTranslateDocumentExistingOutput(t *testing.T) {
 	}
 	_, err := c.TranslateDocument(context.Background(), writeInput(t, "Hello"), out, "", "DE", nil)
 	var dte *deepl.DocumentTranslationError
-	if !errors.As(err, &dte) || dte.Handle != nil || !errors.Is(err, fs.ErrExist) {
-		t.Fatalf("got %#v, want *DocumentTranslationError without handle wrapping the path error", err)
+	if errors.As(err, &dte) || !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("got %#v, want the unwrapped path error", err)
 	}
 	if d.hits.Load() != 0 {
 		t.Errorf("%d requests sent, want none", d.hits.Load())
@@ -581,43 +536,28 @@ func TestTranslateDocumentExistingOutput(t *testing.T) {
 	}
 }
 
-func TestTranslateDocumentWrapsFailures(t *testing.T) {
+func TestTranslateDocumentWrapsFailuresAfterUpload(t *testing.T) {
 	for name, tc := range map[string]struct {
-		server    *documentServer
-		opts      *deepl.TranslateDocumentOptions
-		target    string
-		hasHandle bool
-		status    int
-		retry     bool
-		check     func(error) bool
+		server *documentServer
+		check  func(error) bool
 	}{
-		"upload argument error": {server: &documentServer{}, target: "", check: func(err error) bool {
-			var ae *deepl.ArgumentError
-			return errors.As(err, &ae)
-		}},
-		"upload API error": {server: &documentServer{uploadStatus: 456}, target: "DE", status: 456,
-			check: func(err error) bool { return errors.Is(err, deepl.ErrQuotaExceeded) }},
 		"failure status": {server: &documentServer{docBody: `{"document_id":"doc-1","status":"error","error_message":"bad file"}`},
-			target: "DE", hasHandle: true, check: func(err error) bool { return strings.Contains(err.Error(), "bad file") }},
-		"wait timeout": {server: &documentServer{docBody: `{"document_id":"doc-1","status":"translating"}`},
-			opts: &deepl.TranslateDocumentOptions{Timeout: deepl.Ptr(time.Duration(0))}, target: "DE", hasHandle: true,
-			check: func(err error) bool { var de *deepl.Error; return errors.As(err, &de) }},
-		"download not ready": {server: &documentServer{resultStatus: 503}, target: "DE", hasHandle: true, status: 503, retry: true,
+			check: func(err error) bool {
+				return errors.Is(err, deepl.ErrDocumentTranslationFailed) && strings.Contains(err.Error(), "bad file")
+			}},
+		"download not ready": {server: &documentServer{resultStatus: 503},
 			check: func(err error) bool { return errors.Is(err, deepl.ErrDocumentNotReady) }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := clientFor(t, tc.server.start(t), deepl.WithMaxRetries(0))
 			out := filepath.Join(t.TempDir(), "out.txt")
-			_, err := c.TranslateDocument(context.Background(), writeInput(t, "Hello"), out, "", tc.target, tc.opts)
+			_, err := c.TranslateDocument(context.Background(), writeInput(t, "Hello"), out, "", "DE", nil)
 			var dte *deepl.DocumentTranslationError
 			if !errors.As(err, &dte) {
 				t.Fatalf("got %#v, want *DocumentTranslationError", err)
 			}
-			if (dte.Handle != nil) != tc.hasHandle || (tc.hasHandle && dte.Handle.DocumentID != "doc-1") {
-				t.Errorf("Handle = %v, want set: %v", dte.Handle, tc.hasHandle)
-			}
-			if dte.HTTPStatusCode != tc.status || dte.ShouldRetry != tc.retry {
-				t.Errorf("HTTPStatusCode, ShouldRetry = %d, %v, want %d, %v", dte.HTTPStatusCode, dte.ShouldRetry, tc.status, tc.retry)
+			if dte.Handle.ID != "doc-1" || dte.Handle.Key != "key-1" {
+				t.Errorf("Handle = %v, want the uploaded document", dte.Handle)
 			}
 			if !tc.check(err) {
 				t.Errorf("cause not reachable: %v", err)
@@ -629,8 +569,33 @@ func TestTranslateDocumentWrapsFailures(t *testing.T) {
 	}
 }
 
+func TestTranslateDocumentErrorsBeforeUploadAreNotWrapped(t *testing.T) {
+	for name, tc := range map[string]struct {
+		server *documentServer
+		target string
+		check  func(error) bool
+	}{
+		"argument error": {server: &documentServer{}, target: "", check: func(err error) bool {
+			var ae *deepl.ArgumentError
+			return errors.As(err, &ae)
+		}},
+		"upload API error": {server: &documentServer{uploadStatus: 456}, target: "DE",
+			check: func(err error) bool { return errors.Is(err, deepl.ErrQuotaExceeded) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := clientFor(t, tc.server.start(t), deepl.WithMaxRetries(0))
+			out := filepath.Join(t.TempDir(), "out.txt")
+			_, err := c.TranslateDocument(context.Background(), writeInput(t, "Hello"), out, "", tc.target, nil)
+			var dte *deepl.DocumentTranslationError
+			if errors.As(err, &dte) || !tc.check(err) {
+				t.Fatalf("got %#v, want the unwrapped error", err)
+			}
+		})
+	}
+}
+
 func TestDocumentHandleRedaction(t *testing.T) {
-	h := deepl.DocumentHandle{DocumentID: "doc-visible", DocumentKey: "key-super-secret"}
+	h := deepl.DocumentHandle{ID: "doc-visible", Key: "key-super-secret"}
 	for _, s := range []string{
 		fmt.Sprintf("h=%s", h),
 		fmt.Sprintf("h=%v", h),
@@ -682,8 +647,11 @@ func TestTranslateDocumentReturnsCallerCancellation(t *testing.T) {
 			c := clientFor(t, cancellingDocumentServer(t, path, cancel))
 			out := filepath.Join(t.TempDir(), "out.txt")
 			_, err := c.TranslateDocument(ctx, writeInput(t, "Hello"), out, "", "DE", nil)
-			if err != context.Canceled { //nolint:errorlint // the error must be ctx.Err() itself
-				t.Fatalf("got %#v, want context.Canceled unwrapped", err)
+			var dte *deepl.DocumentTranslationError
+			wrapped := errors.As(err, &dte)
+			// Before the upload succeeded there is no handle to keep.
+			if !errors.Is(err, context.Canceled) || wrapped != (path != "/v2/document") {
+				t.Fatalf("got %#v, want context.Canceled, wrapped with the handle once the upload succeeded", err)
 			}
 			if _, err := os.Stat(out); !os.IsNotExist(err) {
 				t.Error("the output file must be removed on cancellation")

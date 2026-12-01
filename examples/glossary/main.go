@@ -21,7 +21,7 @@ func main() {
 		log.Fatal("set DEEPL_AUTH_KEY in the environment")
 	}
 
-	var opts []deepl.Option
+	var opts []deepl.ClientOption
 	if u := os.Getenv("DEEPL_SERVER_URL"); u != "" {
 		opts = append(opts, deepl.WithServerURL(u))
 	}
@@ -32,7 +32,7 @@ func main() {
 	ctx := context.Background()
 
 	glossary, err := client.CreateMultilingualGlossary(ctx, "Example Glossary",
-		[]deepl.MultilingualGlossaryDictionaryEntries{{
+		[]deepl.GlossaryDictionaryEntries{{
 			SourceLang: "en",
 			TargetLang: "de",
 			Entries:    deepl.GlossaryEntries{"Hello": "Guten Tag"},
@@ -40,10 +40,10 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println("created glossary:", glossary.GlossaryID)
+	fmt.Println("created glossary:", glossary.ID)
 
-	glossary, err = client.UpdateMultilingualGlossaryDictionary(ctx, glossary,
-		deepl.MultilingualGlossaryDictionaryEntries{
+	glossary, err = client.UpdateMultilingualGlossaryDictionary(ctx, glossary.ID,
+		deepl.GlossaryDictionaryEntries{
 			SourceLang: "en",
 			TargetLang: "de",
 			Entries:    deepl.GlossaryEntries{"Goodbye": "Tschüss"},
@@ -52,7 +52,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	dict, err := client.GetMultilingualGlossaryDictionaryEntries(ctx, glossary, "en", "de")
+	dict, err := client.GetMultilingualGlossaryDictionaryEntries(ctx, glossary.ID, "en", "de")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func main() {
 		fmt.Printf("%s -> %s\n", source, target)
 	}
 
-	if err := client.DeleteMultilingualGlossary(ctx, glossary); err != nil {
+	if err := client.DeleteMultilingualGlossary(ctx, glossary.ID); err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println("deleted glossary")

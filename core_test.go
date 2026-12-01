@@ -52,7 +52,7 @@ func TestStatusErrorMapping(t *testing.T) {
 				t.Errorf("status %d: errors.Is(%v) = %v", tc.status, s, got)
 			}
 		}
-		if err.HTTPStatusCode != tc.status || err.Message != "msg" {
+		if err.StatusCode != tc.status || err.Message != "msg" {
 			t.Errorf("status %d: got %+v", tc.status, err)
 		}
 	}

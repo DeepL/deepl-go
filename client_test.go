@@ -19,19 +19,19 @@ import (
 func TestNewArgumentErrors(t *testing.T) {
 	cases := map[string]struct {
 		key  string
-		opts []deepl.Option
+		opts []deepl.ClientOption
 	}{
 		"empty key":            {"", nil},
 		"blank key":            {" \t\n", nil},
-		"relative server URL":  {"k", []deepl.Option{deepl.WithServerURL("/v2")}},
-		"server URL no host":   {"k", []deepl.Option{deepl.WithServerURL("https://")}},
-		"server URL ftp":       {"k", []deepl.Option{deepl.WithServerURL("ftp://example.com")}},
-		"server URL malformed": {"k", []deepl.Option{deepl.WithServerURL("http://[::1")}},
-		"proxy no scheme":      {"k", []deepl.Option{deepl.WithProxy("proxy.local:3128")}},
-		"proxy malformed":      {"k", []deepl.Option{deepl.WithProxy("http://[::1")}},
-		"negative retries":     {"k", []deepl.Option{deepl.WithMaxRetries(-1)}},
-		"zero timeout":         {"k", []deepl.Option{deepl.WithTimeout(0)}},
-		"nil HTTP client":      {"k", []deepl.Option{deepl.WithHTTPClient(nil)}},
+		"relative server URL":  {"k", []deepl.ClientOption{deepl.WithServerURL("/v2")}},
+		"server URL no host":   {"k", []deepl.ClientOption{deepl.WithServerURL("https://")}},
+		"server URL ftp":       {"k", []deepl.ClientOption{deepl.WithServerURL("ftp://example.com")}},
+		"server URL malformed": {"k", []deepl.ClientOption{deepl.WithServerURL("http://[::1")}},
+		"proxy no scheme":      {"k", []deepl.ClientOption{deepl.WithProxy("proxy.local:3128")}},
+		"proxy malformed":      {"k", []deepl.ClientOption{deepl.WithProxy("http://[::1")}},
+		"negative retries":     {"k", []deepl.ClientOption{deepl.WithMaxRetries(-1)}},
+		"zero timeout":         {"k", []deepl.ClientOption{deepl.WithTimeout(0)}},
+		"nil HTTP client":      {"k", []deepl.ClientOption{deepl.WithHTTPClient(nil)}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -97,7 +97,7 @@ func TestAuthorizationHeaderTrimsKey(t *testing.T) {
 
 func TestDefaultHeaders(t *testing.T) {
 	s := newStub(t, ok(translateOK))
-	if _, err := s.client(deepl.WithAppInfo("my-app", "1.2.0")).TranslateText(context.Background(), "Hi", "", "DE", nil); err != nil {
+	if _, err := s.client(deepl.WithAppInfo("my-app", "1.2.0")).TranslateText(context.Background(), "Hi", "DE", nil); err != nil {
 		t.Fatal(err)
 	}
 	h := s.only().Header
@@ -118,7 +118,7 @@ func TestCallerHeaders(t *testing.T) {
 		"content-type":   "text/plain",
 		"Content-Length": "1",
 	}))
-	if _, err := c.TranslateText(context.Background(), "Hi", "", "DE", nil); err != nil {
+	if _, err := c.TranslateText(context.Background(), "Hi", "DE", nil); err != nil {
 		t.Fatal(err)
 	}
 	r := s.only()
@@ -341,11 +341,20 @@ func TestTLSHandshakeTimeoutRetried(t *testing.T) {
 	}
 }
 
-func TestNewRejectsInvalidProxyWithHTTPClient(t *testing.T) {
-	_, err := deepl.New("k", deepl.WithHTTPClient(&http.Client{}), deepl.WithProxy("not a url"))
-	var ae *deepl.ArgumentError
-	if !errors.As(err, &ae) {
-		t.Fatalf("got %v, want *ArgumentError", err)
+func TestNewRejectsHTTPClientWithIgnoredOptions(t *testing.T) {
+	for name, opts := range map[string][]deepl.ClientOption{
+		"proxy":       {deepl.WithHTTPClient(&http.Client{}), deepl.WithProxy("http://proxy.local:3128")},
+		"invalid":     {deepl.WithHTTPClient(&http.Client{}), deepl.WithProxy("not a url")},
+		"insecure":    {deepl.WithInsecureSkipVerify(true), deepl.WithHTTPClient(&http.Client{})},
+		"both orders": {deepl.WithProxy("http://proxy.local:3128"), deepl.WithHTTPClient(&http.Client{})},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := deepl.New("k", opts...)
+			var ae *deepl.ArgumentError
+			if !errors.As(err, &ae) {
+				t.Fatalf("got %v, want *ArgumentError", err)
+			}
+		})
 	}
 }
 

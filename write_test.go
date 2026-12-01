@@ -46,7 +46,7 @@ func TestWriteText(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := deepl.WriteResult{Text: "How are you doing today?", DetectedSourceLanguage: "en", TargetLanguage: "en-US"}
+			want := deepl.WriteResult{Text: "How are you doing today?", DetectedSourceLang: "en", TargetLang: "en-US"}
 			if out != want {
 				t.Fatalf("got %+v, want %+v", out, want)
 			}
@@ -85,7 +85,7 @@ func TestWriteTexts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(out) != 2 || out[0].Text != "First." || out[1].Text != "Second." || out[1].TargetLanguage != "en-US" {
+			if len(out) != 2 || out[0].Text != "First." || out[1].Text != "Second." || out[1].TargetLang != "en-US" {
 				t.Fatalf("got %+v", out)
 			}
 			assertRequest(t, s.only(), "POST", wc.path, "", `{"text":["first","second"],"target_lang":"en-US"}`)
@@ -150,9 +150,6 @@ func TestRephraseTextOptions(t *testing.T) {
 			`{"text":["hi"],"writing_style":"business","tone":"confident"}`},
 		{"open_enums", deepl.RephraseTextOptions{WritingStyle: deepl.WritingStyle("poetic"), Tone: deepl.WritingTone("calm")},
 			`{"text":["hi"],"writing_style":"poetic","tone":"calm"}`},
-		{"extra_body_parameters", deepl.RephraseTextOptions{Tone: deepl.WritingToneFriendly,
-			ExtraBodyParameters: map[string]any{"tone": "diplomatic", "beta": nil}},
-			`{"text":["hi"],"tone":"diplomatic","beta":null}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -168,8 +165,8 @@ func TestRephraseTextOptions(t *testing.T) {
 
 func TestCorrectTextExtraBodyParameters(t *testing.T) {
 	s := newStub(t, ok(writeOK))
-	opts := &deepl.CorrectTextOptions{ExtraBodyParameters: map[string]any{"target_lang": "en-GB", "beta": true}}
-	if _, err := s.client().CorrectText(context.Background(), "hi", "en-US", opts); err != nil {
+	if _, err := s.client().CorrectText(context.Background(), "hi", "en-US", nil,
+		deepl.WithExtraBodyParameters(map[string]any{"target_lang": "en-GB", "beta": true})); err != nil {
 		t.Fatal(err)
 	}
 	assertRequest(t, s.only(), "POST", "/v2/write/correct", "", `{"text":["hi"],"target_lang":"en-GB","beta":true}`)

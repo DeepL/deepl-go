@@ -27,7 +27,7 @@ func main() {
 	}
 	inputPath, outputPath, targetLang := os.Args[1], os.Args[2], os.Args[3]
 
-	var opts []deepl.Option
+	var opts []deepl.ClientOption
 	if u := os.Getenv("DEEPL_SERVER_URL"); u != "" {
 		opts = append(opts, deepl.WithServerURL(u))
 	}
@@ -36,13 +36,14 @@ func main() {
 		log.Fatal(err)
 	}
 
-	status, err := client.TranslateDocument(context.Background(), inputPath, outputPath, "", targetLang,
-		&deepl.TranslateDocumentOptions{Timeout: deepl.Ptr(10 * time.Minute)})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	status, err := client.TranslateDocument(ctx, inputPath, outputPath, "", targetLang, nil)
 	if err != nil {
 		var docErr *deepl.DocumentTranslationError
-		if errors.As(err, &docErr) && docErr.Handle != nil {
+		if errors.As(err, &docErr) {
 			// The upload succeeded: the handle can resume the wait and download.
-			log.Fatalf("document %s: %v", docErr.Handle.DocumentID, err)
+			log.Fatalf("document %s: %v", docErr.Handle.ID, err)
 		}
 		log.Fatal(err)
 	}

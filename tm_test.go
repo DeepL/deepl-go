@@ -21,12 +21,12 @@ var (
 	tmCreated = time.Date(2026, 4, 1, 16, 34, 25, 223_000_000, time.UTC)
 	tmUpdated = time.Date(2026, 8, 6, 9, 12, 44, 108_000_000, time.UTC)
 	tmUsed    = time.Date(2026, 8, 5, 11, 2, 18, 771_000_000, time.UTC)
-	wantTM    = deepl.TranslationMemoryInfo{
-		TranslationMemoryID: tmID, Name: "Legal", SourceLanguage: "en", TargetLanguages: []string{"es", "de"},
+	wantTM    = deepl.TranslationMemory{
+		ID: tmID, Name: "Legal", SourceLang: "en", TargetLangs: []string{"es", "de"},
 		SegmentCount: 3542, CreationTime: &tmCreated, UpdatedTime: &tmUpdated,
 	}
-	wantTMBare = deepl.TranslationMemoryInfo{
-		TranslationMemoryID: tmID, Name: "Legal", SourceLanguage: "en", TargetLanguages: []string{"es", "de"}, SegmentCount: 3542,
+	wantTMBare = deepl.TranslationMemory{
+		ID: tmID, Name: "Legal", SourceLang: "en", TargetLangs: []string{"es", "de"}, SegmentCount: 3542,
 	}
 )
 
@@ -54,26 +54,20 @@ func TestListTranslationMemories(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			assertEqual(t, got, []deepl.TranslationMemoryInfo{wantTM, wantTMBare})
+			assertEqual(t, got, []deepl.TranslationMemory{wantTM, wantTMBare})
 			assertRequest(t, s.only(), "GET", "/v3/translation_memories", tc.query, "")
 		})
 	}
 }
 
 func TestGetTranslationMemory(t *testing.T) {
-	for name, ref := range map[string]deepl.TranslationMemoryRef{
-		"id": deepl.TranslationMemoryID(tmID), "object": wantTMBare, "pointer": &wantTMBare,
-	} {
-		t.Run(name, func(t *testing.T) {
-			s := newStub(t, ok(tmJSON))
-			got, err := s.client().GetTranslationMemory(context.Background(), ref)
-			if err != nil {
-				t.Fatal(err)
-			}
-			assertEqual(t, got, wantTM)
-			assertRequest(t, s.only(), "GET", "/v3/translation_memories/"+tmID, "", "")
-		})
+	s := newStub(t, ok(tmJSON))
+	got, err := s.client().GetTranslationMemory(context.Background(), tmID)
+	if err != nil {
+		t.Fatal(err)
 	}
+	assertEqual(t, got, wantTM)
+	assertRequest(t, s.only(), "GET", "/v3/translation_memories/"+tmID, "", "")
 }
 
 // TestGetTranslationMemoryWithoutTimes checks that absent optional times read
@@ -97,7 +91,7 @@ func TestTranslationMemoryIDIsEscaped(t *testing.T) {
 
 func TestDeleteTranslationMemory(t *testing.T) {
 	s := newStub(t, stubResponse{status: 204})
-	if err := s.client().DeleteTranslationMemory(context.Background(), wantTM); err != nil {
+	if err := s.client().DeleteTranslationMemory(context.Background(), tmID); err != nil {
 		t.Fatal(err)
 	}
 	assertRequest(t, s.only(), "DELETE", "/v3/translation_memories/"+tmID, "", "")
@@ -111,7 +105,7 @@ func TestListTranslationMemorySegments(t *testing.T) {
 		Segments: []deepl.TranslationMemorySegment{{
 			SourceSegmentID: "s1", SourceText: "Hello", CreationTime: &tmCreated, UpdatedTime: &tmUpdated, LastUsedTime: &tmUsed,
 			Targets: []deepl.TranslationMemoryTargetSegment{{
-				TargetSegmentID: "t1", TargetLanguage: "de", TargetText: "Hallo",
+				TargetSegmentID: "t1", TargetLang: "de", TargetText: "Hallo",
 				CreationTime: &tmCreated, UpdatedTime: &tmUpdated, LastUsedTime: &tmUsed,
 			}},
 		}},
@@ -158,7 +152,7 @@ func TestListTranslationMemorySegmentsLastPage(t *testing.T) {
 	}
 	assertEqual(t, got, deepl.TranslationMemorySegments{
 		Segments: []deepl.TranslationMemorySegment{{SourceSegmentID: "s1", SourceText: "Hello",
-			Targets: []deepl.TranslationMemoryTargetSegment{{TargetSegmentID: "t1", TargetLanguage: "de", TargetText: "Hallo"}}}},
+			Targets: []deepl.TranslationMemoryTargetSegment{{TargetSegmentID: "t1", TargetLang: "de", TargetText: "Hallo"}}}},
 		SegmentCount: 1,
 	})
 }
@@ -174,8 +168,6 @@ func TestCreateTranslationMemoryImport(t *testing.T) {
 		{"nil options", nil, `{"source_file":{"file_name":"legal.tmx","content_length":1024}}`},
 		{"all options", &deepl.CreateTranslationMemoryImportOptions{ContentType: "application/xml", DisplayName: "Legal"},
 			`{"source_file":{"file_name":"legal.tmx","content_type":"application/xml","content_length":1024},"parameters":{"display_name":"Legal"}}`},
-		{"extra parameters", &deepl.CreateTranslationMemoryImportOptions{ExtraBodyParameters: map[string]any{"parameters": map[string]any{"x": 1}, "beta": nil}},
-			`{"source_file":{"file_name":"legal.tmx","content_length":1024},"parameters":{"x":1},"beta":null}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -209,14 +201,14 @@ func TestCreateTranslationMemoryExport(t *testing.T) {
 		body   string
 		want   deepl.TranslationMemoryExport
 	}{
-		{"new export", 202, resp, deepl.TranslationMemoryExport{JobID: "7c2e5a91", TranslationMemoryID: deepl.Ptr(tmID)}},
-		{"reused export", 200, resp, deepl.TranslationMemoryExport{JobID: "7c2e5a91", TranslationMemoryID: deepl.Ptr(tmID), ReusedExisting: true}},
+		{"new export", 202, resp, deepl.TranslationMemoryExport{JobID: "7c2e5a91", TranslationMemoryID: deepl.Ptr(deepl.TranslationMemoryID(tmID))}},
+		{"reused export", 200, resp, deepl.TranslationMemoryExport{JobID: "7c2e5a91", TranslationMemoryID: deepl.Ptr(deepl.TranslationMemoryID(tmID)), ReusedExisting: true}},
 		{"without parameters", 202, `{"job_id":"7c2e5a91"}`, deepl.TranslationMemoryExport{JobID: "7c2e5a91"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newStub(t, stubResponse{status: tc.status, body: tc.body})
-			got, err := s.client().CreateTranslationMemoryExport(context.Background(), &wantTM)
+			got, err := s.client().CreateTranslationMemoryExport(context.Background(), tmID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -234,13 +226,13 @@ func TestGetTranslationMemoryJob(t *testing.T) {
 	result := func(r deepl.TranslationMemoryJobResult) *deepl.TranslationMemoryJobResult { return &r }
 
 	awaiting := deepl.TranslationMemoryJobResult{Status: deepl.TranslationMemoryJobStatusAwaitingInput, RequiredAction: deepl.Ptr("Waiting for upload")}
-	imported := deepl.TranslationMemoryJobResult{Status: deepl.TranslationMemoryJobStatusCompleted, TranslationMemoryID: deepl.Ptr(tmID), SkippedSegmentCount: deepl.Ptr(int64(12))}
+	imported := deepl.TranslationMemoryJobResult{Status: deepl.TranslationMemoryJobStatusCompleted, TranslationMemoryID: deepl.Ptr(deepl.TranslationMemoryID(tmID)), SkippedSegmentCount: deepl.Ptr(int64(12))}
 	exported := deepl.TranslationMemoryJobResult{Status: deepl.TranslationMemoryJobStatusCompleted, DownloadURL: deepl.Ptr("https://assets.example/download/1"), ExpiresAt: &expires}
 	failed := deepl.TranslationMemoryJobResult{Status: deepl.TranslationMemoryJobStatusFailed, ErrorMessage: deepl.Ptr("The uploaded file is not valid TMX.")}
 	unknown := deepl.TranslationMemoryJobResult{Status: "paused"}
 	importJob := func(r deepl.TranslationMemoryJobResult) deepl.TranslationMemoryJob {
 		return deepl.TranslationMemoryJob{
-			JobID: tmJobID, Operation: "import", Product: "translation_memory", Results: []deepl.TranslationMemoryJobResult{r},
+			ID: tmJobID, Operation: "import", Product: "translation_memory", Results: []deepl.TranslationMemoryJobResult{r},
 			CreationTime: jobCreated, UpdatedTime: jobUpdated, DisplayName: deepl.Ptr("Legal"),
 			SourceContentType: deepl.Ptr("application/xml"), SourceContentLength: deepl.Ptr(int64(1024)),
 			Result: result(r), Status: status(r.Status),
@@ -266,14 +258,14 @@ func TestGetTranslationMemoryJob(t *testing.T) {
 		{"unknown status is kept", importHead + `"results":[{"status":"paused"}]}`, importJob(unknown), false, true},
 		{"export completed", head + `"operation":"export","parameters":{"translation_memory_id":"a74d88fb-ed2a-4943-a664-a4512398b994"},"results":[{"status":"completed","download_url":"https://assets.example/download/1","expires_at":"2026-08-06T16:05:02.771Z"}]}`,
 			deepl.TranslationMemoryJob{
-				JobID: tmJobID, Operation: "export", Product: "translation_memory", Results: []deepl.TranslationMemoryJobResult{exported},
-				CreationTime: jobCreated, UpdatedTime: jobUpdated, TranslationMemoryID: deepl.Ptr(tmID),
+				ID: tmJobID, Operation: "export", Product: "translation_memory", Results: []deepl.TranslationMemoryJobResult{exported},
+				CreationTime: jobCreated, UpdatedTime: jobUpdated, TranslationMemoryID: deepl.Ptr(deepl.TranslationMemoryID(tmID)),
 				Result: result(exported), Status: status(exported.Status),
 			}, true, true},
 		// B8: every optional field and nested object absent.
 		{"optional fields absent", head + `"operation":"import","results":[{"status":"processing"}]}`,
 			deepl.TranslationMemoryJob{
-				JobID: tmJobID, Operation: "import", Product: "translation_memory",
+				ID: tmJobID, Operation: "import", Product: "translation_memory",
 				Results:      []deepl.TranslationMemoryJobResult{{Status: deepl.TranslationMemoryJobStatusProcessing}},
 				CreationTime: jobCreated, UpdatedTime: jobUpdated,
 				Result: result(deepl.TranslationMemoryJobResult{Status: deepl.TranslationMemoryJobStatusProcessing}),
@@ -281,7 +273,7 @@ func TestGetTranslationMemoryJob(t *testing.T) {
 			}, false, true},
 		{"no results", head + `"operation":"import","results":[]}`,
 			deepl.TranslationMemoryJob{
-				JobID: tmJobID, Operation: "import", Product: "translation_memory", Results: []deepl.TranslationMemoryJobResult{},
+				ID: tmJobID, Operation: "import", Product: "translation_memory", Results: []deepl.TranslationMemoryJobResult{},
 				CreationTime: jobCreated, UpdatedTime: jobUpdated,
 			}, false, true},
 	}
@@ -301,75 +293,42 @@ func TestGetTranslationMemoryJob(t *testing.T) {
 	}
 }
 
-func TestGetTranslationMemoryJobByObject(t *testing.T) {
-	job := deepl.TranslationMemoryJob{JobID: "a b/c"}
-	for name, ref := range map[string]deepl.TranslationMemoryJobRef{"object": job, "pointer": &job} {
-		t.Run(name, func(t *testing.T) {
-			s := newStub(t, ok(`{"job_id":"a b/c","operation":"export","product":"translation_memory","creation_time":"2026-08-06T15:04:25Z","updated_time":"2026-08-06T15:04:25Z","results":[]}`))
-			if _, err := s.client().GetTranslationMemoryJob(context.Background(), ref); err != nil {
-				t.Fatal(err)
-			}
-			assertRequest(t, s.only(), "GET", "/v3/translation_memories/jobs/a%20b%2Fc", "", "")
-		})
+func TestTranslationMemoryJobIDIsEscaped(t *testing.T) {
+	s := newStub(t, ok(`{"job_id":"a b/c","operation":"export","product":"translation_memory","creation_time":"2026-08-06T15:04:25Z","updated_time":"2026-08-06T15:04:25Z","results":[]}`))
+	if _, err := s.client().GetTranslationMemoryJob(context.Background(), "a b/c"); err != nil {
+		t.Fatal(err)
 	}
+	assertRequest(t, s.only(), "GET", "/v3/translation_memories/jobs/a%20b%2Fc", "", "")
 }
 
 // TestTranslationMemoryArgumentErrors has one case per argument error the
 // methods return; none sends a request.
 func TestTranslationMemoryArgumentErrors(t *testing.T) {
 	ctx := context.Background()
-	noID := deepl.TranslationMemoryInfo{Name: "no id"}
 	type call func(*deepl.Client) error
-	get := func(r deepl.TranslationMemoryRef) call {
-		return func(c *deepl.Client) error { _, err := c.GetTranslationMemory(ctx, r); return err }
-	}
-	del := func(r deepl.TranslationMemoryRef) call {
-		return func(c *deepl.Client) error { return c.DeleteTranslationMemory(ctx, r) }
-	}
-	segments := func(r deepl.TranslationMemoryRef) call {
-		return func(c *deepl.Client) error { _, err := c.ListTranslationMemorySegments(ctx, r, nil); return err }
-	}
-	export := func(r deepl.TranslationMemoryRef) call {
-		return func(c *deepl.Client) error { _, err := c.CreateTranslationMemoryExport(ctx, r); return err }
-	}
-	importCall := func(fileName string, length int64) call {
-		return func(c *deepl.Client) error {
-			_, err := c.CreateTranslationMemoryImport(ctx, fileName, length, nil)
+	cases := map[string]call{
+		"get empty id":      func(c *deepl.Client) error { _, err := c.GetTranslationMemory(ctx, ""); return err },
+		"delete empty id":   func(c *deepl.Client) error { return c.DeleteTranslationMemory(ctx, "") },
+		"segments empty id": func(c *deepl.Client) error { _, err := c.ListTranslationMemorySegments(ctx, "", nil); return err },
+		"export empty id":   func(c *deepl.Client) error { _, err := c.CreateTranslationMemoryExport(ctx, ""); return err },
+		"job empty id":      func(c *deepl.Client) error { _, err := c.GetTranslationMemoryJob(ctx, ""); return err },
+		"wait empty id":     func(c *deepl.Client) error { _, err := c.WaitUntilTranslationMemoryJobDone(ctx, ""); return err },
+		"import empty file name": func(c *deepl.Client) error {
+			_, err := c.CreateTranslationMemoryImport(ctx, "", 10, nil)
 			return err
-		}
+		},
+		"import zero length": func(c *deepl.Client) error {
+			_, err := c.CreateTranslationMemoryImport(ctx, "a.tmx", 0, nil)
+			return err
+		},
+		"import negative length": func(c *deepl.Client) error {
+			_, err := c.CreateTranslationMemoryImport(ctx, "a.tmx", -1, nil)
+			return err
+		},
+		"upload import without URL": func(c *deepl.Client) error {
+			return c.UploadTranslationMemoryFile(ctx, deepl.TranslationMemoryImport{JobID: tmJobID}, []byte("x"), nil)
+		},
 	}
-	job := func(r deepl.TranslationMemoryJobRef) call {
-		return func(c *deepl.Client) error { _, err := c.GetTranslationMemoryJob(ctx, r); return err }
-	}
-	upload := func(r deepl.TranslationMemoryImportRef) call {
-		return func(c *deepl.Client) error { return c.UploadTranslationMemoryFile(ctx, r, []byte("x"), nil) }
-	}
-	wait := func(r deepl.TranslationMemoryJobRef) call {
-		return func(c *deepl.Client) error { _, err := c.WaitUntilTranslationMemoryJobDone(ctx, r, nil); return err }
-	}
-	cases := map[string]call{}
-	for method, fn := range map[string]func(deepl.TranslationMemoryRef) call{
-		"get": get, "delete": del, "segments": segments, "export": export,
-	} {
-		cases[method+" nil"] = fn(nil)
-		cases[method+" nil pointer"] = fn((*deepl.TranslationMemoryInfo)(nil))
-		cases[method+" empty id"] = fn(deepl.TranslationMemoryID(""))
-		cases[method+" object without id"] = fn(noID)
-	}
-	cases["import empty file name"] = importCall("", 10)
-	cases["import zero length"] = importCall("a.tmx", 0)
-	cases["import negative length"] = importCall("a.tmx", -1)
-	for method, fn := range map[string]func(deepl.TranslationMemoryJobRef) call{"job": job, "wait": wait} {
-		cases[method+" nil"] = fn(nil)
-		cases[method+" nil pointer"] = fn((*deepl.TranslationMemoryJob)(nil))
-		cases[method+" empty id"] = fn(deepl.TranslationMemoryJobID(""))
-		cases[method+" object without id"] = fn(deepl.TranslationMemoryJob{Operation: "import"})
-	}
-	cases["upload nil"] = upload(nil)
-	cases["upload nil pointer"] = upload((*deepl.TranslationMemoryImport)(nil))
-	cases["upload empty URL"] = upload(deepl.TranslationMemoryUploadURL(""))
-	cases["upload import without URL"] = upload(deepl.TranslationMemoryImport{JobID: tmJobID})
-
 	for name, fn := range cases {
 		t.Run(name, func(t *testing.T) {
 			s := newStub(t, ok(tmJSON))

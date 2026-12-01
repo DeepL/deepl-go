@@ -24,7 +24,7 @@ func main() {
 		log.Fatal("set DEEPL_AUTH_KEY in the environment")
 	}
 
-	var opts []deepl.Option
+	var opts []deepl.ClientOption
 	if u := os.Getenv("DEEPL_SERVER_URL"); u != "" {
 		opts = append(opts, deepl.WithServerURL(u))
 	}
@@ -33,7 +33,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	result, err := client.TranslateText(context.Background(), "Hello, world!", "", "DE",
+	result, err := client.TranslateText(context.Background(), "Hello, world!", "DE",
 		&deepl.TranslateTextOptions{Formality: deepl.FormalityMore})
 	if err != nil {
 		log.Fatal(err)

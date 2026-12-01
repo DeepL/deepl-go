@@ -19,13 +19,13 @@ const (
 var (
 	spokenTime = time.Date(2025, 8, 3, 14, 16, 18, 329_000_000, time.UTC)
 	wantSpoken = deepl.SpokenTerms{
-		SpokenTermsID: spokenID,
-		Name:          "Technical Terms",
-		CreationTime:  spokenTime,
-		TermLists:     []deepl.SpokenTermsList{{Lang: "en", EntryCount: 3}, {Lang: "de", EntryCount: 1}},
+		ID:           spokenID,
+		Name:         "Technical Terms",
+		CreationTime: spokenTime,
+		TermLists:    []deepl.SpokenTermsList{{Lang: "en", EntryCount: 3}, {Lang: "de", EntryCount: 1}},
 	}
 	wantSpokenBare = deepl.SpokenTerms{
-		SpokenTermsID: spokenID, Name: "Technical Terms", CreationTime: spokenTime, TermLists: []deepl.SpokenTermsList{},
+		ID: spokenID, Name: "Technical Terms", CreationTime: spokenTime, TermLists: []deepl.SpokenTermsList{},
 	}
 )
 
@@ -48,9 +48,6 @@ func TestCreateSpokenTerms(t *testing.T) {
 			{Lang: "de", Entries: []string{"Schnittstelle"}},
 		}, nil, `{"name":"Technical Terms","term_lists":[{"lang":"en","entries":"DeepL\nAPI\nwebhook"},{"lang":"de","entries":"Schnittstelle"}]}`},
 		{"nil lists are sent as an empty list", nil, nil, `{"name":"Technical Terms","term_lists":[]}`},
-		{"extra parameters", []deepl.SpokenTermsEntries{{Lang: "en", Entries: []string{"DeepL"}}},
-			&deepl.CreateSpokenTermsOptions{ExtraBodyParameters: map[string]any{"name": "Other", "beta": nil}},
-			`{"name":"Other","term_lists":[{"lang":"en","entries":"DeepL"}],"beta":null}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -71,7 +68,7 @@ func TestCreateSpokenTermsRetriesOnlyBeforeSent(t *testing.T) {
 	s := newStub(t, stubResponse{status: 500, body: `{"message":"boom"}`}, stubResponse{status: 201, body: spokenJSON})
 	_, err := s.client().CreateSpokenTerms(context.Background(), "n", nil, nil)
 	var de *deepl.Error
-	if !errors.As(err, &de) || de.HTTPStatusCode != 500 {
+	if !errors.As(err, &de) || de.StatusCode != 500 {
 		t.Fatalf("err = %v, want *Error with status 500", err)
 	}
 	if s.count() != 1 {
@@ -103,19 +100,13 @@ func TestListSpokenTerms(t *testing.T) {
 }
 
 func TestGetSpokenTerms(t *testing.T) {
-	for name, ref := range map[string]deepl.SpokenTermsRef{
-		"id": deepl.SpokenTermsID(spokenID), "object": wantSpokenBare, "pointer": &wantSpokenBare,
-	} {
-		t.Run(name, func(t *testing.T) {
-			s := newStub(t, ok(spokenJSON))
-			st, err := s.client().GetSpokenTerms(context.Background(), ref)
-			if err != nil {
-				t.Fatal(err)
-			}
-			assertSpoken(t, st, wantSpoken)
-			assertRequest(t, s.only(), "GET", "/v3/spoken-terms/"+spokenID, "", "")
-		})
+	s := newStub(t, ok(spokenJSON))
+	st, err := s.client().GetSpokenTerms(context.Background(), spokenID)
+	if err != nil {
+		t.Fatal(err)
 	}
+	assertSpoken(t, st, wantSpoken)
+	assertRequest(t, s.only(), "GET", "/v3/spoken-terms/"+spokenID, "", "")
 }
 
 func TestSpokenTermsIDIsEscaped(t *testing.T) {
@@ -138,14 +129,11 @@ func TestUpdateSpokenTerms(t *testing.T) {
 			TermLists: []deepl.SpokenTermsEntries{{Lang: "en", Entries: []string{"authentication ", "endpoint"}}},
 		}, `{"term_lists":[{"lang":"en","entries":"authentication\nendpoint"}]}`},
 		{"empty term lists are sent", &deepl.UpdateSpokenTermsOptions{TermLists: []deepl.SpokenTermsEntries{}}, `{"term_lists":[]}`},
-		{"extra parameters", &deepl.UpdateSpokenTermsOptions{
-			Name: "Renamed", ExtraBodyParameters: map[string]any{"name": "Other", "x": 1},
-		}, `{"name":"Other","x":1}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newStub(t, ok(spokenJSON))
-			st, err := s.client().UpdateSpokenTerms(context.Background(), wantSpokenBare, tc.opts)
+			st, err := s.client().UpdateSpokenTerms(context.Background(), spokenID, tc.opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -194,13 +182,11 @@ func TestReplaceSpokenTermsList(t *testing.T) {
 		body string
 	}{
 		{"nil options", nil, `{"lang":"en","entries":"DeepL\nAPI"}`},
-		{"extra parameters", &deepl.ReplaceSpokenTermsListOptions{ExtraBodyParameters: map[string]any{"entries": "X", "y": true}},
-			`{"lang":"en","entries":"X","y":true}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newStub(t, ok(`{"lang":"en","entry_count":2}`))
-			l, err := s.client().ReplaceSpokenTermsList(context.Background(), &wantSpoken,
+			l, err := s.client().ReplaceSpokenTermsList(context.Background(), spokenID,
 				deepl.SpokenTermsEntries{Lang: "en", Entries: []string{"DeepL", " API "}}, tc.opts)
 			if err != nil {
 				t.Fatal(err)
@@ -215,7 +201,7 @@ func TestReplaceSpokenTermsList(t *testing.T) {
 
 func TestDeleteSpokenTermsList(t *testing.T) {
 	s := newStub(t, stubResponse{status: 204})
-	if err := s.client().DeleteSpokenTermsList(context.Background(), wantSpoken, "de"); err != nil {
+	if err := s.client().DeleteSpokenTermsList(context.Background(), spokenID, "de"); err != nil {
 		t.Fatal(err)
 	}
 	assertRequest(t, s.only(), "DELETE", "/v3/spoken-terms/"+spokenID+"/term-lists", "lang=de", "")
@@ -225,56 +211,50 @@ func TestDeleteSpokenTermsList(t *testing.T) {
 // return; none sends a request.
 func TestSpokenTermsArgumentErrors(t *testing.T) {
 	ctx := context.Background()
-	noID := deepl.SpokenTerms{Name: "no id"}
 	id := deepl.SpokenTermsID(spokenID)
 	good := deepl.SpokenTermsEntries{Lang: "en", Entries: []string{"DeepL"}}
 	type call func(*deepl.Client) error
 	create := func(lists ...deepl.SpokenTermsEntries) call {
 		return func(c *deepl.Client) error { _, err := c.CreateSpokenTerms(ctx, "n", lists, nil); return err }
 	}
-	get := func(r deepl.SpokenTermsRef) call {
+	get := func(r deepl.SpokenTermsID) call {
 		return func(c *deepl.Client) error { _, err := c.GetSpokenTerms(ctx, r); return err }
 	}
-	update := func(r deepl.SpokenTermsRef, lists ...deepl.SpokenTermsEntries) call {
+	update := func(r deepl.SpokenTermsID, lists ...deepl.SpokenTermsEntries) call {
 		return func(c *deepl.Client) error {
 			_, err := c.UpdateSpokenTerms(ctx, r, &deepl.UpdateSpokenTermsOptions{Name: "n", TermLists: lists})
 			return err
 		}
 	}
-	del := func(r deepl.SpokenTermsRef) call {
+	del := func(r deepl.SpokenTermsID) call {
 		return func(c *deepl.Client) error { return c.DeleteSpokenTerms(ctx, r) }
 	}
-	entries := func(r deepl.SpokenTermsRef, lang string) call {
+	entries := func(r deepl.SpokenTermsID, lang string) call {
 		return func(c *deepl.Client) error { _, err := c.GetSpokenTermsEntries(ctx, r, lang); return err }
 	}
-	replace := func(r deepl.SpokenTermsRef, e deepl.SpokenTermsEntries) call {
+	replace := func(r deepl.SpokenTermsID, e deepl.SpokenTermsEntries) call {
 		return func(c *deepl.Client) error { _, err := c.ReplaceSpokenTermsList(ctx, r, e, nil); return err }
 	}
-	delList := func(r deepl.SpokenTermsRef, lang string) call {
+	delList := func(r deepl.SpokenTermsID, lang string) call {
 		return func(c *deepl.Client) error { return c.DeleteSpokenTermsList(ctx, r, lang) }
 	}
 	cases := map[string]call{
 		"Create: term empty after trimming": create(good, deepl.SpokenTermsEntries{Lang: "de", Entries: []string{"ok", "  "}}),
 		"Create: term with a newline":       create(deepl.SpokenTermsEntries{Lang: "en", Entries: []string{"a\nb"}}),
 		"Create: term with a C1 character":  create(deepl.SpokenTermsEntries{Lang: "en", Entries: []string{"a\u0085b"}}),
-		"Create: term with U+2028":          create(deepl.SpokenTermsEntries{Lang: "en", Entries: []string{"a b"}}),
+		"Create: term with U+2028":          create(deepl.SpokenTermsEntries{Lang: "en", Entries: []string{"a\u2028b"}}),
 		"Create: empty lang":                create(deepl.SpokenTermsEntries{Entries: []string{"DeepL"}}),
-		"Get: nil collection":               get(nil),
-		"Get: empty id":                     get(deepl.SpokenTermsID("")),
-		"Get: object without id":            get(noID),
-		"Get: nil object pointer":           get((*deepl.SpokenTerms)(nil)),
-		"Update: empty id":                  update(deepl.SpokenTermsID("")),
-		"Update: object without id":         update(&noID),
+		"Get: empty id":                     get(""),
+		"Update: empty id":                  update(""),
 		"Update: invalid term":              update(id, deepl.SpokenTermsEntries{Lang: "en", Entries: []string{""}}),
 		"Update: empty lang":                update(id, deepl.SpokenTermsEntries{Entries: []string{"DeepL"}}),
-		"Delete: empty id":                  del(deepl.SpokenTermsID("")),
-		"Delete: object without id":         del(noID),
-		"GetEntries: object without id":     entries(noID, "en"),
+		"Delete: empty id":                  del(""),
+		"GetEntries: empty id":              entries("", "en"),
 		"GetEntries: empty lang":            entries(id, ""),
-		"ReplaceList: object without id":    replace(noID, good),
+		"ReplaceList: empty id":             replace("", good),
 		"ReplaceList: invalid term":         replace(id, deepl.SpokenTermsEntries{Lang: "en", Entries: []string{"a\tb"}}),
 		"ReplaceList: empty lang":           replace(id, deepl.SpokenTermsEntries{Entries: []string{"DeepL"}}),
-		"DeleteList: object without id":     delList(noID, "en"),
+		"DeleteList: empty id":              delList("", "en"),
 		"DeleteList: empty lang":            delList(id, ""),
 	}
 	for name, fn := range cases {

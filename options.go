@@ -1,0 +1,274 @@
+package deepl
+
+import (
+	"net/http"
+	"time"
+)
+
+// ClientOption configures a [Client] or an [AdminClient]. Pass options to [New]
+// or [NewAdminClient]. Only this package defines options.
+type ClientOption interface {
+	applyClient(*clientConfig) error
+}
+
+// RequestOption configures a single call. Pass options after the arguments of
+// any network method. Only this package defines options.
+type RequestOption interface {
+	applyRequest(*requestConfig) error
+}
+
+// Option is accepted both by [New] and by every method: it sets a default on
+// the client and overrides it for one call.
+type Option interface {
+	ClientOption
+	RequestOption
+}
+
+type clientConfig struct {
+	serverURL          string
+	headers            map[string]string
+	maxRetries         int
+	timeout            time.Duration
+	proxy              string
+	sendPlatformInfo   bool
+	appName            string
+	appVersion         string
+	httpClient         *http.Client
+	insecureSkipVerify bool
+}
+
+// requestConfig is the resolved configuration of one call: the client's values
+// with the call's options applied.
+type requestConfig struct {
+	headers    map[string]string
+	timeout    time.Duration
+	maxRetries int
+	extraBody  map[string]any
+}
+
+type clientOptionFunc func(*clientConfig) error
+
+func (f clientOptionFunc) applyClient(c *clientConfig) error { return f(c) }
+
+type requestOptionFunc func(*requestConfig) error
+
+func (f requestOptionFunc) applyRequest(r *requestConfig) error { return f(r) }
+
+type bothOption struct {
+	client  func(*clientConfig) error
+	request func(*requestConfig) error
+}
+
+func (o bothOption) applyClient(c *clientConfig) error   { return o.client(c) }
+func (o bothOption) applyRequest(r *requestConfig) error { return o.request(r) }
+
+// newRequestConfig resolves the client's defaults and reqOpts into the
+// configuration of one call.
+func (c *Client) newRequestConfig(reqOpts []RequestOption) (*requestConfig, error) {
+	rc := &requestConfig{headers: c.headers, timeout: c.timeout, maxRetries: c.maxRetries}
+	for _, o := range reqOpts {
+		if o == nil {
+			continue
+		}
+		if err := o.applyRequest(rc); err != nil {
+			return nil, err
+		}
+	}
+	return rc, nil
+}
+
+// noBody rejects [WithExtraBodyParameters] on a call that sends no request body.
+func (rc *requestConfig) noBody() error {
+	if len(rc.extraBody) > 0 {
+		return newArgumentError("WithExtraBodyParameters cannot be used with a method that sends no request body")
+	}
+	return nil
+}
+
+// withoutExtra returns the config for the follow-up requests of a composite
+// method: the extra body parameters belong to the request that creates the
+// resource only.
+func (rc *requestConfig) withoutExtra() *requestConfig {
+	cp := *rc
+	cp.extraBody = nil
+	return &cp
+}
+
+func checkMaxRetries(n int) error {
+	if n < 0 {
+		return newArgumentError("max retries must not be negative")
+	}
+	return nil
+}
+
+func checkTimeout(d time.Duration) error {
+	if d <= 0 {
+		return newArgumentError("timeout must be positive")
+	}
+	return nil
+}
+
+// WithServerURL overrides the API server URL, for example to use a mock server
+// or a regional endpoint. It must be an absolute http or https URL with a host;
+// a path prefix is kept.
+func WithServerURL(rawURL string) ClientOption {
+	return clientOptionFunc(func(c *clientConfig) error {
+		c.serverURL = rawURL
+		return nil
+	})
+}
+
+// WithHeaders adds HTTP headers to DeepL API requests: to every request of a
+// client, or to one call, where they are merged over the client's headers. On a
+// clash with a header the SDK sets, the caller's value wins, Authorization and
+// User-Agent included; Content-Type, Content-Length, Transfer-Encoding and Host
+// keep the SDK's value.
+func WithHeaders(headers map[string]string) Option {
+	return bothOption{
+		client: func(c *clientConfig) error {
+			c.headers = mergeHeaders(nil, headers)
+			return nil
+		},
+		request: func(r *requestConfig) error {
+			r.headers = mergeHeaders(r.headers, headers)
+			return nil
+		},
+	}
+}
+
+// mergeHeaders returns a copy of base with over added; a key that differs only
+// in case replaces the one in base.
+func mergeHeaders(base, over map[string]string) map[string]string {
+	out := make(map[string]string, len(base)+len(over))
+	for k, v := range base {
+		out[k] = v
+	}
+	for k, v := range over {
+		for existing := range out {
+			if http.CanonicalHeaderKey(existing) == http.CanonicalHeaderKey(k) {
+				delete(out, existing)
+			}
+		}
+		out[k] = v
+	}
+	return out
+}
+
+// WithMaxRetries sets the number of retries after the first attempt (default 5,
+// so up to 6 attempts), for a client or for one call. 0 disables retries.
+func WithMaxRetries(n int) Option {
+	return bothOption{
+		client: func(c *clientConfig) error {
+			if err := checkMaxRetries(n); err != nil {
+				return err
+			}
+			c.maxRetries = n
+			return nil
+		},
+		request: func(r *requestConfig) error {
+			if err := checkMaxRetries(n); err != nil {
+				return err
+			}
+			r.maxRetries = n
+			return nil
+		},
+	}
+}
+
+// WithTimeout sets the timeout of each attempt (default 10 s), for a client or
+// for one call. While retries are left, the effective timeout is the larger of
+// this value and the time until the next retry would start. For a streamed
+// download it covers the time until the response headers arrive, not the body
+// copy. An attempt that times out matches [ErrConnection] and
+// [context.DeadlineExceeded], never [context.Canceled].
+func WithTimeout(d time.Duration) Option {
+	return bothOption{
+		client: func(c *clientConfig) error {
+			if err := checkTimeout(d); err != nil {
+				return err
+			}
+			c.timeout = d
+			return nil
+		},
+		request: func(r *requestConfig) error {
+			if err := checkTimeout(d); err != nil {
+				return err
+			}
+			r.timeout = d
+			return nil
+		},
+	}
+}
+
+// WithExtraBodyParameters adds fields to the request body of one call. They are
+// added last and replace SDK fields with the same key (B9). In a JSON body a
+// nil value is sent as null; in a form or multipart body it removes the field.
+// A method that sends no request body returns an [*ArgumentError].
+func WithExtraBodyParameters(params map[string]any) RequestOption {
+	return requestOptionFunc(func(r *requestConfig) error {
+		if len(params) == 0 {
+			return nil
+		}
+		extra := make(map[string]any, len(r.extraBody)+len(params))
+		for k, v := range r.extraBody {
+			extra[k] = v
+		}
+		for k, v := range params {
+			extra[k] = v
+		}
+		r.extraBody = extra
+		return nil
+	})
+}
+
+// WithProxy routes requests through an HTTP or HTTPS proxy, given as an
+// absolute URL with a host. Without it, the standard proxy environment variables
+// (HTTPS_PROXY, NO_PROXY) apply. It cannot be combined with [WithHTTPClient].
+func WithProxy(rawURL string) ClientOption {
+	return clientOptionFunc(func(c *clientConfig) error {
+		c.proxy = rawURL
+		return nil
+	})
+}
+
+// WithSendPlatformInfo controls whether the User-Agent includes the operating
+// system and Go version. Defaults to true.
+func WithSendPlatformInfo(send bool) ClientOption {
+	return clientOptionFunc(func(c *clientConfig) error {
+		c.sendPlatformInfo = send
+		return nil
+	})
+}
+
+// WithAppInfo identifies the integrating application in the User-Agent as
+// "<appName>/<appVersion>".
+func WithAppInfo(appName, appVersion string) ClientOption {
+	return clientOptionFunc(func(c *clientConfig) error {
+		c.appName = appName
+		c.appVersion = appVersion
+		return nil
+	})
+}
+
+// WithHTTPClient supplies the [*http.Client] used for requests. Retries and
+// [WithTimeout] still apply. The SDK's own proxy and TLS handling does not, so
+// combining it with [WithProxy] or [WithInsecureSkipVerify] returns an
+// [*ArgumentError].
+func WithHTTPClient(hc *http.Client) ClientOption {
+	return clientOptionFunc(func(c *clientConfig) error {
+		if hc == nil {
+			return newArgumentError("HTTP client must not be nil")
+		}
+		c.httpClient = hc
+		return nil
+	})
+}
+
+// WithInsecureSkipVerify disables TLS certificate verification. Only for testing
+// against a server with a self-signed certificate, never in production.
+func WithInsecureSkipVerify(skip bool) ClientOption {
+	return clientOptionFunc(func(c *clientConfig) error {
+		c.insecureSkipVerify = skip
+		return nil
+	})
+}

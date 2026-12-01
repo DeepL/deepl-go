@@ -18,22 +18,22 @@ const (
 
 var (
 	wantProfileBare = deepl.StyleProfile{
-		StyleProfileID:       profileID,
+		ID:                   profileID,
 		Name:                 "Legal, German",
-		GlossaryIDs:          []string{},
-		StyleRuleIDs:         []string{},
-		TranslationMemoryIDs: []string{},
+		GlossaryIDs:          []deepl.GlossaryID{},
+		StyleRuleIDs:         []deepl.StyleRuleID{},
+		TranslationMemoryIDs: []deepl.TranslationMemoryID{},
 		CreationTime:         time.Date(2026, 4, 1, 16, 34, 25, 223_000_000, time.UTC),
 		UpdatedTime:          time.Date(2026, 4, 1, 16, 34, 25, 223_000_000, time.UTC),
 	}
 	wantProfile = deepl.StyleProfile{
-		StyleProfileID:               profileID,
+		ID:                           profileID,
 		Name:                         "Legal, German",
 		Description:                  deepl.Ptr("Contract wording."),
 		Industry:                     deepl.Ptr("Legal"),
-		GlossaryIDs:                  []string{"g1", "g2"},
-		StyleRuleIDs:                 []string{"s1"},
-		TranslationMemoryIDs:         []string{"tm1"},
+		GlossaryIDs:                  []deepl.GlossaryID{"g1", "g2"},
+		StyleRuleIDs:                 []deepl.StyleRuleID{"s1"},
+		TranslationMemoryIDs:         []deepl.TranslationMemoryID{"tm1"},
 		GlossaryPriorityOrderEnabled: true,
 		CreationTime:                 time.Date(2026, 4, 1, 16, 34, 25, 223_000_000, time.UTC),
 		UpdatedTime:                  time.Date(2026, 8, 6, 9, 12, 44, 108_000_000, time.UTC),
@@ -81,27 +81,23 @@ func TestCreateStyleProfile(t *testing.T) {
 		want deepl.StyleProfile
 	}{
 		{"name only", nil, profileBareJSON, `{"name":"Legal, German"}`, wantProfileBare},
-		{"all options as ids and objects", &deepl.CreateStyleProfileOptions{
+		{"all options", &deepl.CreateStyleProfileOptions{
 			Description:                  deepl.Ptr("Contract wording."),
 			Industry:                     deepl.Ptr("Legal"),
-			GlossaryIDs:                  []deepl.MultilingualGlossaryRef{deepl.GlossaryID("g1"), &deepl.MultilingualGlossaryInfo{GlossaryID: "g2"}},
-			StyleRuleIDs:                 []deepl.StyleRuleRef{deepl.StyleRuleInfo{StyleID: "s1"}},
-			TranslationMemoryIDs:         []deepl.TranslationMemoryRef{deepl.TranslationMemoryID("tm1")},
+			GlossaryIDs:                  []deepl.GlossaryID{"g1", "g2"},
+			StyleRuleIDs:                 []deepl.StyleRuleID{"s1"},
+			TranslationMemoryIDs:         []deepl.TranslationMemoryID{"tm1"},
 			GlossaryPriorityOrderEnabled: deepl.Ptr(true),
 		}, profileJSON,
 			`{"name":"Legal, German","description":"Contract wording.","industry":"Legal","glossary_ids":["g1","g2"],` +
 				`"style_rule_ids":["s1"],"translation_memory_ids":["tm1"],"glossary_priority_order_enabled":true}`, wantProfile},
 		{"empty values are sent", &deepl.CreateStyleProfileOptions{
 			Description:                  deepl.Ptr(""),
-			GlossaryIDs:                  []deepl.MultilingualGlossaryRef{},
-			StyleRuleIDs:                 []deepl.StyleRuleRef{nil, (*deepl.StyleRuleInfo)(nil), deepl.StyleRuleID("")},
+			GlossaryIDs:                  []deepl.GlossaryID{},
+			StyleRuleIDs:                 []deepl.StyleRuleID{""},
 			GlossaryPriorityOrderEnabled: deepl.Ptr(false),
 		}, profileBareJSON,
-			`{"name":"Legal, German","description":"","glossary_ids":[],"style_rule_ids":["","",""],"glossary_priority_order_enabled":false}`, wantProfileBare},
-		{"extra parameters", &deepl.CreateStyleProfileOptions{
-			Industry:            deepl.Ptr("Legal"),
-			ExtraBodyParameters: map[string]any{"name": "Other", "industry": nil, "beta": true},
-		}, profileBareJSON, `{"name":"Other","industry":null,"beta":true}`, wantProfileBare},
+			`{"name":"Legal, German","description":"","glossary_ids":[],"style_rule_ids":[""],"glossary_priority_order_enabled":false}`, wantProfileBare},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -117,19 +113,13 @@ func TestCreateStyleProfile(t *testing.T) {
 }
 
 func TestGetStyleProfile(t *testing.T) {
-	for name, ref := range map[string]deepl.StyleProfileRef{
-		"id": deepl.StyleProfileID(profileID), "object": wantProfileBare, "pointer": &wantProfileBare,
-	} {
-		t.Run(name, func(t *testing.T) {
-			s := newStub(t, ok(profileJSON))
-			sp, err := s.client().GetStyleProfile(context.Background(), ref)
-			if err != nil {
-				t.Fatal(err)
-			}
-			assertProfile(t, sp, wantProfile)
-			assertRequest(t, s.only(), "GET", "/v3/style_profiles/"+profileID, "", "")
-		})
+	s := newStub(t, ok(profileJSON))
+	sp, err := s.client().GetStyleProfile(context.Background(), profileID)
+	if err != nil {
+		t.Fatal(err)
 	}
+	assertProfile(t, sp, wantProfile)
+	assertRequest(t, s.only(), "GET", "/v3/style_profiles/"+profileID, "", "")
 }
 
 func TestStyleProfileIDIsEscaped(t *testing.T) {
@@ -151,28 +141,24 @@ func TestUpdateStyleProfile(t *testing.T) {
 			Name:                         "Renamed",
 			Description:                  deepl.Ptr("New."),
 			Industry:                     deepl.Ptr("Legal"),
-			GlossaryIDs:                  []deepl.MultilingualGlossaryRef{deepl.MultilingualGlossaryInfo{GlossaryID: "g2"}, deepl.GlossaryID("g1")},
-			StyleRuleIDs:                 []deepl.StyleRuleRef{deepl.StyleRuleID("s1")},
-			TranslationMemoryIDs:         []deepl.TranslationMemoryRef{&deepl.TranslationMemoryInfo{TranslationMemoryID: "tm1"}},
+			GlossaryIDs:                  []deepl.GlossaryID{"g2", "g1"},
+			StyleRuleIDs:                 []deepl.StyleRuleID{"s1"},
+			TranslationMemoryIDs:         []deepl.TranslationMemoryID{"tm1"},
 			GlossaryPriorityOrderEnabled: deepl.Ptr(true),
 		}, `{"name":"Renamed","description":"New.","industry":"Legal","glossary_ids":["g2","g1"],"style_rule_ids":["s1"],` +
 			`"translation_memory_ids":["tm1"],"glossary_priority_order_enabled":true}`},
 		{"clear and unlink", &deepl.UpdateStyleProfileOptions{
 			Description:          deepl.Ptr(""),
 			Industry:             deepl.Ptr(""),
-			GlossaryIDs:          []deepl.MultilingualGlossaryRef{},
-			StyleRuleIDs:         []deepl.StyleRuleRef{},
-			TranslationMemoryIDs: []deepl.TranslationMemoryRef{},
+			GlossaryIDs:          []deepl.GlossaryID{},
+			StyleRuleIDs:         []deepl.StyleRuleID{},
+			TranslationMemoryIDs: []deepl.TranslationMemoryID{},
 		}, `{"description":"","industry":"","glossary_ids":[],"style_rule_ids":[],"translation_memory_ids":[]}`},
-		{"extra parameters", &deepl.UpdateStyleProfileOptions{
-			Name:                "Renamed",
-			ExtraBodyParameters: map[string]any{"name": "Other", "x": nil},
-		}, `{"name":"Other","x":null}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newStub(t, ok(profileJSON))
-			sp, err := s.client().UpdateStyleProfile(context.Background(), wantProfileBare, tc.opts)
+			sp, err := s.client().UpdateStyleProfile(context.Background(), profileID, tc.opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -194,29 +180,14 @@ func TestDeleteStyleProfile(t *testing.T) {
 // return; none sends a request.
 func TestStyleProfileArgumentErrors(t *testing.T) {
 	ctx := context.Background()
-	noID := deepl.StyleProfile{Name: "no id"}
 	type call func(*deepl.Client) error
-	get := func(r deepl.StyleProfileRef) call {
-		return func(c *deepl.Client) error { _, err := c.GetStyleProfile(ctx, r); return err }
-	}
-	update := func(r deepl.StyleProfileRef) call {
-		return func(c *deepl.Client) error {
-			_, err := c.UpdateStyleProfile(ctx, r, &deepl.UpdateStyleProfileOptions{Name: "n"})
-			return err
-		}
-	}
-	del := func(r deepl.StyleProfileRef) call {
-		return func(c *deepl.Client) error { return c.DeleteStyleProfile(ctx, r) }
-	}
 	cases := map[string]call{
-		"Get: nil style profile":    get(nil),
-		"Get: empty id":             get(deepl.StyleProfileID("")),
-		"Get: object without id":    get(noID),
-		"Get: nil object pointer":   get((*deepl.StyleProfile)(nil)),
-		"Update: empty id":          update(deepl.StyleProfileID("")),
-		"Update: object without id": update(noID),
-		"Delete: empty id":          del(deepl.StyleProfileID("")),
-		"Delete: object without id": del(&noID),
+		"Get: empty id": func(c *deepl.Client) error { _, err := c.GetStyleProfile(ctx, ""); return err },
+		"Update: empty id": func(c *deepl.Client) error {
+			_, err := c.UpdateStyleProfile(ctx, "", &deepl.UpdateStyleProfileOptions{Name: "n"})
+			return err
+		},
+		"Delete: empty id": func(c *deepl.Client) error { return c.DeleteStyleProfile(ctx, "") },
 	}
 	for name, fn := range cases {
 		t.Run(name, func(t *testing.T) {

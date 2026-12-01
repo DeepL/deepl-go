@@ -2,29 +2,92 @@ package deepl
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 )
+
+// SentenceSplittingMode controls how the engine splits input into sentences
+// (the `split_sentences` option). Open enum: any string is sent as given.
+type SentenceSplittingMode string
+
+const (
+	// SentenceSplittingModeAll splits on punctuation and newlines — the default ("1").
+	SentenceSplittingModeAll SentenceSplittingMode = "1"
+	// SentenceSplittingModeOff treats the whole input as one sentence ("0").
+	SentenceSplittingModeOff SentenceSplittingMode = "0"
+	// SentenceSplittingModeNoNewlines splits on punctuation only, ignoring newlines.
+	SentenceSplittingModeNoNewlines SentenceSplittingMode = "nonewlines"
+)
+
+// TagHandlingMode selects which markup the engine handles (the `tag_handling`
+// option). Open enum: any string is sent as given.
+type TagHandlingMode string
+
+const (
+	TagHandlingModeHTML TagHandlingMode = "html"
+	TagHandlingModeXML  TagHandlingMode = "xml"
+)
+
+// ModelType selects the translation model (`model_type`), and — in
+// [TextResult.ModelTypeUsed] — reports which one served a response. Open enum:
+// any string is sent as given and unknown response values are kept.
+type ModelType string
+
+const (
+	ModelTypeQualityOptimized       ModelType = "quality_optimized"
+	ModelTypePreferQualityOptimized ModelType = "prefer_quality_optimized"
+	ModelTypeLatencyOptimized       ModelType = "latency_optimized"
+)
+
+// TagHandlingVersion is the tag-handling algorithm version
+// (`tag_handling_version`), set on a request and echoed in
+// [TextResult.TagHandlingVersion]. Open enum: unknown response values are kept.
+type TagHandlingVersion string
+
+const (
+	TagHandlingVersionV1 TagHandlingVersion = "v1"
+	TagHandlingVersionV2 TagHandlingVersion = "v2"
+)
+
+// TextResult is a single translated text from POST /v2/translate.
+type TextResult struct {
+	// Text is the translated text.
+	Text string `json:"text"`
+	// DetectedSourceLang is the source language DeepL detected.
+	DetectedSourceLang string `json:"detected_source_language"`
+	// BilledCharacters is the number of characters billed for this text.
+	BilledCharacters int64 `json:"billed_characters"`
+	// ModelTypeUsed is the model that served the request; empty when the
+	// request set no model type.
+	ModelTypeUsed ModelType `json:"model_type_used,omitempty"`
+	// TagHandlingVersion is the tag-handling version used; empty when the
+	// request set no tag handling.
+	TagHandlingVersion TagHandlingVersion `json:"tag_handling_version,omitempty"`
+}
+
+type translateResponse struct {
+	Translations []TextResult `json:"translations"`
+}
 
 // TranslateTextOptions are the optional parameters of [Client.TranslateText]
 // and [Client.TranslateTexts]. Empty strings, nil slices and nil pointers are
 // unset and not sent.
 type TranslateTextOptions struct {
-	// Glossary is a single glossary, by id ([GlossaryID]) or as a
-	// [MultilingualGlossaryInfo]. Mutually exclusive with GlossaryIDs.
-	Glossary MultilingualGlossaryRef
-	// GlossaryIDs are up to five glossaries, by id or object. Mutually
-	// exclusive with Glossary.
-	GlossaryIDs []MultilingualGlossaryRef
-	// StyleRule is a style rule list, by id ([StyleRuleID]) or as a [StyleRuleInfo].
-	StyleRule StyleRuleRef
-	// StyleProfile is a style profile, by id ([StyleProfileID]) or as a
-	// [StyleProfile].
-	StyleProfile StyleProfileRef
-	// TranslationMemory is a translation memory, by id ([TranslationMemoryID])
-	// or as a [TranslationMemoryInfo].
-	TranslationMemory TranslationMemoryRef
+	// SourceLang is the language of the text; "" lets DeepL detect it.
+	SourceLang string
+	// GlossaryID is a single glossary. Mutually exclusive with GlossaryIDs;
+	// requires SourceLang.
+	GlossaryID GlossaryID
+	// GlossaryIDs are up to five glossaries. Mutually exclusive with GlossaryID.
+	GlossaryIDs []GlossaryID
+	// StyleRuleID is a style rule list.
+	StyleRuleID StyleRuleID
+	// StyleProfileID is a style profile.
+	StyleProfileID StyleProfileID
+	// TranslationMemoryID is a translation memory.
+	TranslationMemoryID TranslationMemoryID
 	// TranslationMemoryThreshold is the minimum match percentage (0..100) for a
-	// translation-memory segment to apply. Requires TranslationMemory.
+	// translation-memory segment to apply. Requires TranslationMemoryID.
 	TranslationMemoryThreshold *int
 	// Formality is the target-language formality.
 	Formality Formality
@@ -51,9 +114,6 @@ type TranslateTextOptions struct {
 	// CustomInstructions are natural-language instructions that customize the
 	// translation.
 	CustomInstructions []string
-	// ExtraBodyParameters are added to the request body last and replace
-	// fields with the same key. A nil value is sent as JSON null.
-	ExtraBodyParameters map[string]any
 }
 
 // translateRequest is the wire body of POST /v2/translate. Unset options are
@@ -68,45 +128,42 @@ type translateRequest struct {
 	SplitSentences             SentenceSplittingMode `json:"split_sentences,omitempty"`
 	PreserveFormatting         *bool                 `json:"preserve_formatting,omitempty"`
 	OutlineDetection           *bool                 `json:"outline_detection,omitempty"`
-	GlossaryID                 *string               `json:"glossary_id,omitempty"`
-	GlossaryIDs                []string              `json:"glossary_ids,omitempty"`
-	StyleID                    *string               `json:"style_id,omitempty"`
-	StyleProfileID             *string               `json:"style_profile_id,omitempty"`
+	GlossaryID                 GlossaryID            `json:"glossary_id,omitempty"`
+	GlossaryIDs                []GlossaryID          `json:"glossary_ids,omitempty"`
+	StyleID                    StyleRuleID           `json:"style_id,omitempty"`
+	StyleProfileID             StyleProfileID        `json:"style_profile_id,omitempty"`
 	TagHandling                TagHandlingMode       `json:"tag_handling,omitempty"`
 	TagHandlingVersion         TagHandlingVersion    `json:"tag_handling_version,omitempty"`
 	SplittingTags              []string              `json:"splitting_tags,omitempty"`
 	NonSplittingTags           []string              `json:"non_splitting_tags,omitempty"`
 	IgnoreTags                 []string              `json:"ignore_tags,omitempty"`
-	TranslationMemoryID        *string               `json:"translation_memory_id,omitempty"`
+	TranslationMemoryID        TranslationMemoryID   `json:"translation_memory_id,omitempty"`
 	TranslationMemoryThreshold *int                  `json:"translation_memory_threshold,omitempty"`
 	CustomInstructions         []string              `json:"custom_instructions,omitempty"`
 	ShowBilledCharacters       bool                  `json:"show_billed_characters"`
 }
 
-// TranslateText translates text into targetLang. sourceLang "" lets DeepL
-// detect the source language. See [TranslateTextOptions]; opts may be nil.
-// It returns an [*ArgumentError] without sending a request for an empty text
-// or targetLang, Glossary together with GlossaryIDs, more than five
-// GlossaryIDs, or a TranslationMemoryThreshold without TranslationMemory or
-// outside 0..100.
-func (c *Client) TranslateText(ctx context.Context, text string, sourceLang, targetLang string, opts *TranslateTextOptions) (TextResult, error) {
-	results, err := c.translate(ctx, []string{text}, sourceLang, targetLang, opts)
+// TranslateText translates text into targetLang. See [TranslateTextOptions];
+// opts may be nil. It returns an [*ArgumentError] without sending a request for
+// an empty text or targetLang, GlossaryID together with GlossaryIDs, more than
+// five GlossaryIDs, or a TranslationMemoryThreshold without TranslationMemoryID
+// or outside 0..100.
+func (c *Client) TranslateText(ctx context.Context, text, targetLang string, opts *TranslateTextOptions, reqOpts ...RequestOption) (TextResult, error) {
+	results, err := c.TranslateTexts(ctx, []string{text}, targetLang, opts, reqOpts...)
 	if err != nil {
 		return TextResult{}, err
-	}
-	if len(results) == 0 {
-		return TextResult{}, decodeError(http.StatusOK, "no translation in response")
 	}
 	return results[0], nil
 }
 
 // TranslateTexts translates texts into targetLang and returns one result per
-// text, in order. It works like [Client.TranslateText].
-func (c *Client) TranslateTexts(ctx context.Context, texts []string, sourceLang, targetLang string, opts *TranslateTextOptions) ([]TextResult, error) {
-	return c.translate(ctx, texts, sourceLang, targetLang, opts)
-}
-
-func (c *Client) translate(ctx context.Context, texts []string, sourceLang, targetLang string, opts *TranslateTextOptions) ([]TextResult, error) {
+// text, in order. It works like [Client.TranslateText], and additionally returns
+// an [*ArgumentError] for an empty list and an [*Error] if the response holds
+// fewer or more results than texts.
+func (c *Client) TranslateTexts(ctx context.Context, texts []string, targetLang string, opts *TranslateTextOptions, reqOpts ...RequestOption) ([]TextResult, error) {
+	if len(texts) == 0 {
+		return nil, newArgumentError("texts must not be empty")
+	}
 	for _, t := range texts {
 		if t == "" {
 			return nil, newArgumentError("text must not be empty")
@@ -116,40 +173,37 @@ func (c *Client) translate(ctx context.Context, texts []string, sourceLang, targ
 		return nil, newArgumentError("targetLang must not be empty")
 	}
 	// show_billed_characters is always sent, so BilledCharacters is always set.
-	req := translateRequest{Text: texts, SourceLang: sourceLang, TargetLang: targetLang, ShowBilledCharacters: true}
-	var extra map[string]any
+	req := translateRequest{Text: texts, TargetLang: targetLang, ShowBilledCharacters: true}
 	if opts != nil {
 		if err := setTranslateOptions(&req, opts); err != nil {
 			return nil, err
 		}
-		extra = opts.ExtraBodyParameters
+	}
+	rc, err := c.newRequestConfig(reqOpts)
+	if err != nil {
+		return nil, err
 	}
 	var resp translateResponse
-	if err := c.sendJSON(ctx, http.MethodPost, "/v2/translate", req, extra, false, &resp); err != nil {
+	if err := c.sendJSON(ctx, rc, http.MethodPost, "/v2/translate", req, false, &resp); err != nil {
 		return nil, err
+	}
+	if len(resp.Translations) != len(texts) {
+		return nil, &Error{Message: fmt.Sprintf("expected %d translations in the response, received %d",
+			len(texts), len(resp.Translations))}
 	}
 	return resp.Translations, nil
 }
 
 func setTranslateOptions(req *translateRequest, o *TranslateTextOptions) error {
-	if err := checkResourceOptions(o.Glossary, o.GlossaryIDs, o.TranslationMemory, o.TranslationMemoryThreshold); err != nil {
+	if err := checkResourceOptions(o.GlossaryID, o.GlossaryIDs, o.TranslationMemoryID, o.TranslationMemoryThreshold); err != nil {
 		return err
 	}
-	if o.Glossary != nil {
-		req.GlossaryID = Ptr(o.Glossary.multilingualGlossaryID())
-	}
-	for _, g := range o.GlossaryIDs {
-		req.GlossaryIDs = append(req.GlossaryIDs, g.multilingualGlossaryID())
-	}
-	if o.StyleRule != nil {
-		req.StyleID = Ptr(o.StyleRule.styleRuleID())
-	}
-	if o.StyleProfile != nil {
-		req.StyleProfileID = Ptr(o.StyleProfile.styleProfileID())
-	}
-	if o.TranslationMemory != nil {
-		req.TranslationMemoryID = Ptr(o.TranslationMemory.translationMemoryID())
-	}
+	req.SourceLang = o.SourceLang
+	req.GlossaryID = o.GlossaryID
+	req.GlossaryIDs = o.GlossaryIDs
+	req.StyleID = o.StyleRuleID
+	req.StyleProfileID = o.StyleProfileID
+	req.TranslationMemoryID = o.TranslationMemoryID
 	req.TranslationMemoryThreshold = o.TranslationMemoryThreshold
 	req.Formality = o.Formality
 	req.SplitSentences = o.SplitSentences
@@ -168,16 +222,16 @@ func setTranslateOptions(req *translateRequest, o *TranslateTextOptions) error {
 
 // checkResourceOptions applies the B17 checks shared by text and document
 // translation.
-func checkResourceOptions(glossary MultilingualGlossaryRef, glossaryIDs []MultilingualGlossaryRef, tm TranslationMemoryRef, threshold *int) error {
-	if glossary != nil && len(glossaryIDs) > 0 {
-		return newArgumentError("Glossary and GlossaryIDs cannot be used together")
+func checkResourceOptions(glossary GlossaryID, glossaryIDs []GlossaryID, tm TranslationMemoryID, threshold *int) error {
+	if glossary != "" && len(glossaryIDs) > 0 {
+		return newArgumentError("GlossaryID and GlossaryIDs cannot be used together")
 	}
 	if len(glossaryIDs) > 5 {
 		return newArgumentError("GlossaryIDs supports at most 5 glossaries")
 	}
 	if threshold != nil {
-		if tm == nil {
-			return newArgumentError("TranslationMemoryThreshold requires TranslationMemory")
+		if tm == "" {
+			return newArgumentError("TranslationMemoryThreshold requires TranslationMemoryID")
 		}
 		if t := *threshold; t < 0 || t > 100 {
 			return newArgumentError("TranslationMemoryThreshold must be between 0 and 100")

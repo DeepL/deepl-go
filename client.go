@@ -39,123 +39,6 @@ type Client struct {
 	now            func() time.Time
 }
 
-// Option configures a [Client]. Pass options to [New].
-type Option func(*clientConfig) error
-
-type clientConfig struct {
-	serverURL          string
-	headers            map[string]string
-	maxRetries         int
-	timeout            time.Duration
-	proxy              string
-	sendPlatformInfo   bool
-	appName            string
-	appVersion         string
-	httpClient         *http.Client
-	insecureSkipVerify bool
-}
-
-// WithServerURL overrides the API server URL, for example to use a mock server
-// or a regional endpoint. It must be an absolute http or https URL with a host;
-// a path prefix is kept.
-func WithServerURL(rawURL string) Option {
-	return func(c *clientConfig) error {
-		c.serverURL = rawURL
-		return nil
-	}
-}
-
-// WithHeaders adds HTTP headers to every DeepL API request. On a clash with a
-// header the SDK sets, the caller's value wins, Authorization and User-Agent
-// included; Content-Type, Content-Length, Transfer-Encoding and Host keep the
-// SDK's value.
-func WithHeaders(headers map[string]string) Option {
-	return func(c *clientConfig) error {
-		c.headers = make(map[string]string, len(headers))
-		for k, v := range headers {
-			c.headers[k] = v
-		}
-		return nil
-	}
-}
-
-// WithMaxRetries sets the number of retries after the first attempt (default 5,
-// so up to 6 attempts). 0 disables retries.
-func WithMaxRetries(n int) Option {
-	return func(c *clientConfig) error {
-		if n < 0 {
-			return newArgumentError("max retries must not be negative")
-		}
-		c.maxRetries = n
-		return nil
-	}
-}
-
-// WithTimeout sets the timeout of each attempt (default 10 s). The effective
-// timeout is the larger of this value and the time until the next retry would
-// start. For a streamed download it covers the time until the response headers
-// arrive, not the body copy.
-func WithTimeout(d time.Duration) Option {
-	return func(c *clientConfig) error {
-		if d <= 0 {
-			return newArgumentError("timeout must be positive")
-		}
-		c.timeout = d
-		return nil
-	}
-}
-
-// WithProxy routes requests through an HTTP or HTTPS proxy, given as an
-// absolute URL with a host. Without it, the standard proxy environment variables
-// (HTTPS_PROXY, NO_PROXY) apply.
-func WithProxy(rawURL string) Option {
-	return func(c *clientConfig) error {
-		c.proxy = rawURL
-		return nil
-	}
-}
-
-// WithSendPlatformInfo controls whether the User-Agent includes the operating
-// system and Go version. Defaults to true.
-func WithSendPlatformInfo(send bool) Option {
-	return func(c *clientConfig) error {
-		c.sendPlatformInfo = send
-		return nil
-	}
-}
-
-// WithAppInfo identifies the integrating application in the User-Agent as
-// "<appName>/<appVersion>".
-func WithAppInfo(appName, appVersion string) Option {
-	return func(c *clientConfig) error {
-		c.appName = appName
-		c.appVersion = appVersion
-		return nil
-	}
-}
-
-// WithHTTPClient supplies the [*http.Client] used for requests. Retries and
-// [WithTimeout] still apply; [WithInsecureSkipVerify] and the SDK's proxy handling
-// do not ([WithProxy] is only validated).
-func WithHTTPClient(hc *http.Client) Option {
-	return func(c *clientConfig) error {
-		if hc == nil {
-			return newArgumentError("HTTP client must not be nil")
-		}
-		c.httpClient = hc
-		return nil
-	}
-}
-
-// WithInsecureSkipVerify disables TLS certificate verification. Only for testing
-// against a server with a self-signed certificate, never in production.
-func WithInsecureSkipVerify(skip bool) Option {
-	return func(c *clientConfig) error {
-		c.insecureSkipVerify = skip
-		return nil
-	}
-}
-
 // IsFreeAccountAuthKey reports whether authKey is a DeepL API Free key (it ends
 // with ":fx").
 func IsFreeAccountAuthKey(authKey string) bool {
@@ -166,7 +49,7 @@ func IsFreeAccountAuthKey(authKey string) bool {
 // [IsFreeAccountAuthKey]) selects https://api-free.deepl.com and any other key
 // https://api.deepl.com. It returns an [*ArgumentError] for an empty auth key,
 // an invalid server or proxy URL, or an invalid option value.
-func New(rawAuthKey string, opts ...Option) (*Client, error) {
+func New(rawAuthKey string, opts ...ClientOption) (*Client, error) {
 	return newClient(rawAuthKey, "auth key", func(key string) string {
 		if IsFreeAccountAuthKey(key) {
 			return freeServerURL
@@ -177,14 +60,17 @@ func New(rawAuthKey string, opts ...Option) (*Client, error) {
 
 // newClient builds a client; defaultServer picks the server URL from the
 // trimmed key when [WithServerURL] is not given. keyName names the key in errors.
-func newClient(rawKey, keyName string, defaultServer func(key string) string, opts []Option) (*Client, error) {
+func newClient(rawKey, keyName string, defaultServer func(key string) string, opts []ClientOption) (*Client, error) {
 	key := strings.TrimSpace(rawKey)
 	if key == "" {
 		return nil, newArgumentError(keyName + " must not be empty")
 	}
 	cfg := clientConfig{maxRetries: defaultMaxRetries, timeout: defaultTimeout, sendPlatformInfo: true}
 	for _, opt := range opts {
-		if err := opt(&cfg); err != nil {
+		if opt == nil {
+			continue
+		}
+		if err := opt.applyClient(&cfg); err != nil {
 			return nil, err
 		}
 	}
@@ -237,6 +123,12 @@ func buildHTTPClient(cfg *clientConfig) (*http.Client, error) {
 		proxyURL = u
 	}
 	if cfg.httpClient != nil {
+		if cfg.proxy != "" {
+			return nil, newArgumentError("WithHTTPClient cannot be combined with WithProxy: set the proxy on the HTTP client's transport")
+		}
+		if cfg.insecureSkipVerify {
+			return nil, newArgumentError("WithHTTPClient cannot be combined with WithInsecureSkipVerify: set TLS options on the HTTP client's transport")
+		}
 		return cfg.httpClient, nil
 	}
 	// Clone the default transport to keep its dial and TLS handshake timeouts.
