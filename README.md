@@ -657,7 +657,7 @@ Methods:
   like a create.
 - `GetTranslationMemoryJob(ctx, jobID)`: the state of an import or export job.
 - `UploadTranslationMemoryImport(ctx, imp, r, opts)`: `PUT`s the content of `r`
-  (non-empty, at most 1 GiB, buffered in memory) to the import's pre-signed upload
+  (non-empty, at most 1 GB, buffered in memory) to the import's pre-signed upload
   URL. `UploadTranslationMemoryImportOptions` has `ContentType` (`""` means
   `application/xml`); it must match the one declared on the job. The API notices
   the upload asynchronously, so the job keeps reporting `awaiting_input` for a
@@ -1018,7 +1018,7 @@ fmt.Println(client != nil)
 
 Other limits: JSON responses are read up to 10 MiB (glossary dictionary entries
 up to 64 MiB), documents are buffered up to 100 MiB, translation memory uploads up
-to 1 GiB. The API's error message is truncated to 200 characters.
+to 1 GB. The API's error message is truncated to 200 characters.
 
 #### Retries and timeouts
 

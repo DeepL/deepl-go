@@ -555,7 +555,7 @@ type UploadTranslationMemoryImportOptions struct {
 // URL of an import job created by [Client.CreateTranslationMemoryImport]. See
 // [UploadTranslationMemoryImportOptions]; opts may be nil. r is read to the end
 // into memory before the request, so that a retry can send it again; the
-// content must be non-empty and at most 1 GiB, matching the API's limit. The
+// content must be non-empty and at most 1 GB, matching the API's limit. The
 // URL is storage outside the DeepL API: the request carries no auth key and
 // none of the [WithHeaders] headers, only the User-Agent (the one set with
 // WithHeaders, if any). The API notices the upload asynchronously, so the job
