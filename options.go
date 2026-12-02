@@ -2,6 +2,8 @@ package deepl
 
 import (
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -144,18 +146,50 @@ func WithServerURL(rawURL string) ClientOption {
 // merged over the client's headers. On a
 // clash with a header the SDK sets, the caller's value wins, Authorization and
 // User-Agent included; Content-Type, Content-Length, Transfer-Encoding and Host
-// keep the SDK's value.
+// keep the SDK's value. A header name that is not an HTTP token, or a value
+// with a control character other than tab, is an [*ArgumentError].
 func WithHeaders(headers map[string]string) Option {
 	return bothOption{
 		client: func(c *clientConfig) error {
+			if err := checkHeaders(headers); err != nil {
+				return err
+			}
 			c.headers = mergeHeaders(c.headers, headers)
 			return nil
 		},
 		request: func(r *requestConfig) error {
+			if err := checkHeaders(headers); err != nil {
+				return err
+			}
 			r.headers = mergeHeaders(r.headers, headers)
 			return nil
 		},
 	}
+}
+
+// checkHeaders rejects a header name that is not an HTTP token and a value with
+// a control character other than tab, as net/http does: such a request could
+// never be sent. The message leaves out the value, which may be a secret.
+func checkHeaders(headers map[string]string) error {
+	for k, v := range headers {
+		if k == "" || strings.IndexFunc(k, func(r rune) bool { return !isTokenRune(r) }) >= 0 {
+			return newArgumentError("invalid header name " + strconv.Quote(k))
+		}
+		for i := 0; i < len(v); i++ {
+			if b := v[i]; (b < ' ' && b != '\t') || b == 0x7f {
+				return newArgumentError("header " + strconv.Quote(k) + " has an invalid value: control character")
+			}
+		}
+	}
+	return nil
+}
+
+// isTokenRune reports an RFC 7230 token character.
+func isTokenRune(r rune) bool {
+	if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
+		return true
+	}
+	return r < 0x80 && strings.ContainsRune("!#$%&'*+-.^_`|~", r)
 }
 
 // mergeHeaders returns a copy of base with over added; a key that differs only

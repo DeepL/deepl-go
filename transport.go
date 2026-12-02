@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -283,7 +284,7 @@ func (c *Client) transportError(err error, create, wrote, handshakeFailed, timed
 		e := connectionError("TLS error: "+cause.Error(), false, cause)
 		return &attemptError{err: e}
 	}
-	retry := !create || !wrote
+	retry := (!create || !wrote) && isTransient(cause, timedOut)
 	msg := cause.Error()
 	if timedOut {
 		// The timer cancelled the attempt's context: report a deadline, not the
@@ -299,6 +300,37 @@ func (c *Client) transportError(err error, create, wrote, handshakeFailed, timed
 func isTimeout(err error, timedOut bool) bool {
 	var ne net.Error
 	return timedOut || errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout())
+}
+
+// isTransient reports whether a transport failure is plausibly temporary and
+// worth another attempt: timeouts, network errors, a connection that was cut or
+// refused. Anything else (an invalid header, too many redirects, a custom
+// RoundTripper's own error) would fail the same way again. err has no
+// *url.Error wrapper, which would match net.Error for every failure.
+func isTransient(err error, timedOut bool) bool {
+	if isTimeout(err, timedOut) {
+		return true
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED) ||
+		errors.Is(err, syscall.ECONNABORTED) || errors.Is(err, syscall.EPIPE) {
+		return true
+	}
+	var (
+		addrErr *net.AddrError
+		invAddr net.InvalidAddrError
+		unkNet  net.UnknownNetworkError
+	)
+	if errors.As(err, &addrErr) || errors.As(err, &invAddr) || errors.As(err, &unkNet) {
+		return false
+	}
+	var ne net.Error
+	if errors.As(err, &ne) {
+		return true
+	}
+	// net/http and its HTTP/2 stack report these two without an exported type.
+	msg := err.Error()
+	return strings.Contains(msg, "server closed idle connection") || strings.Contains(msg, "GOAWAY")
 }
 
 // isTLSError reports certificate and TLS protocol failures, which are never

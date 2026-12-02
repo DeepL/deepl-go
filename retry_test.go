@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -155,7 +156,7 @@ func TestCreateRetriedBeforeRequestWritten(t *testing.T) {
 			var dials atomic.Int32
 			transport := &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 				if dials.Add(1) == 1 {
-					return nil, errors.New("connection refused")
+					return nil, &net.OpError{Op: "dial", Net: network, Err: syscall.ECONNREFUSED}
 				}
 				return (&net.Dialer{}).DialContext(ctx, network, addr)
 			}}
@@ -450,5 +451,40 @@ func TestErrorKindFollowsStatusCode(t *testing.T) {
 	}
 	if err := error(&deepl.Error{}); errors.Is(err, deepl.ErrNotFound) {
 		t.Errorf("an error without a status matches a kind")
+	}
+}
+
+func TestNonTransientTransportErrorIsNotRetried(t *testing.T) {
+	var calls atomic.Int32
+	rt := roundTripFunc(func(*http.Request) (*http.Response, error) {
+		calls.Add(1)
+		return nil, errors.New("boom")
+	})
+	c, err := deepl.New(testAuthKey, deepl.WithHTTPClient(&http.Client{Transport: rt}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.DisableRetrySleepForTest()
+	_, err = c.GetUsage(context.Background())
+	var de *deepl.Error
+	if !errors.As(err, &de) || !errors.Is(err, deepl.ErrConnection) || de.ShouldRetry {
+		t.Fatalf("got %#v, want a connection error with ShouldRetry false", err)
+	}
+	if calls.Load() != 1 {
+		t.Errorf("attempts = %d, want 1", calls.Load())
+	}
+}
+
+func TestInvalidHeaderIsRejectedBeforeAnyRequest(t *testing.T) {
+	s := newStub(t, ok(`{}`))
+	var ae *deepl.ArgumentError
+	if _, err := s.client().GetUsage(context.Background(), deepl.WithHeaders(map[string]string{"X-Trace": "a\nb"})); !errors.As(err, &ae) {
+		t.Errorf("per call: got %v, want *ArgumentError", err)
+	}
+	if _, err := deepl.New(testAuthKey, deepl.WithHeaders(map[string]string{"Bad Name": "v"})); !errors.As(err, &ae) {
+		t.Errorf("client: got %v, want *ArgumentError", err)
+	}
+	if s.count() != 0 {
+		t.Errorf("requests = %d, want 0", s.count())
 	}
 }
