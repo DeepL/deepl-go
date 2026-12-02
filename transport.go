@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -595,6 +596,11 @@ type multipartFile struct {
 // part is bounded by maxBytes.
 func encodeMultipart(fields []formField, file multipartFile) ([]byte, string, error) {
 	var buf bytes.Buffer
+	if n := knownSize(file.content); n > 0 {
+		// Room for the file plus the multipart framing, so the buffer is not
+		// regrown while it fills.
+		buf.Grow(int(min(n, file.maxBytes)) + 1024)
+	}
 	mw := multipart.NewWriter(&buf)
 	for _, f := range fields {
 		if err := mw.WriteField(f.name, f.value); err != nil {
@@ -616,6 +622,20 @@ func encodeMultipart(fields []formField, file multipartFile) ([]byte, string, er
 		return nil, "", err
 	}
 	return buf.Bytes(), mw.FormDataContentType(), nil
+}
+
+// knownSize returns the number of bytes r will deliver when it says so (a file
+// or a reader with Len), else 0.
+func knownSize(r io.Reader) int64 {
+	switch v := r.(type) {
+	case interface{ Len() int }:
+		return int64(v.Len())
+	case *os.File:
+		if fi, err := v.Stat(); err == nil && fi.Mode().IsRegular() {
+			return fi.Size()
+		}
+	}
+	return 0
 }
 
 // validateMultipartFilename rejects characters that could break out of the
