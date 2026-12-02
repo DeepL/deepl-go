@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -48,6 +49,11 @@ func (h DocumentHandle) String() string {
 
 // GoString returns the same redacted form as [DocumentHandle.String].
 func (h DocumentHandle) GoString() string { return h.String() }
+
+// LogValue redacts Key for [log/slog].
+func (h DocumentHandle) LogValue() slog.Value {
+	return slog.GroupValue(slog.String("document_id", string(h.ID)), slog.String("document_key", "[redacted]"))
+}
 
 // DocumentStatus is the status of a document translation.
 type DocumentStatus struct {
@@ -468,8 +474,8 @@ func (c *Client) downloadToFile(ctx context.Context, rc *requestConfig, req apiR
 }
 
 // DownloadDocument works like [Client.DownloadDocumentFile] but streams the
-// result to w with bounded memory. The per-attempt timeout covers the time until
-// the response starts, not the body copy. A body cut off before anything was
+// result to w with bounded memory. The per-attempt timeout is an idle timeout
+// covering the wait for the response and each wait for more body data. A body cut off before anything was
 // written to w is retried within the retry budget; once bytes reached w, the cut
 // is returned as an [*Error] matching [ErrConnection].
 func (c *Client) DownloadDocument(ctx context.Context, handle DocumentHandle, w io.Writer, reqOpts ...RequestOption) error {

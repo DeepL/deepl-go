@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"mime"
 	"mime/multipart"
 	"net"
@@ -1012,5 +1013,14 @@ func TestWaitForDocumentSendsExtraBodyParametersOnEveryPoll(t *testing.T) {
 	}
 	for _, r := range s.requests {
 		assertRequest(t, r, "POST", "/v2/document/doc-1234567890", "", `{"document_key":"key-abcdef0123456789","x":1}`)
+	}
+}
+
+func TestDocumentHandleLogValueRedactsKey(t *testing.T) {
+	var buf bytes.Buffer
+	slog.New(slog.NewJSONHandler(&buf, nil)).Info("x", "handle", deepl.DocumentHandle{ID: "id1", Key: "secret-key"})
+	out := buf.String()
+	if strings.Contains(out, "secret-key") || !strings.Contains(out, "id1") {
+		t.Errorf("log line %s", out)
 	}
 }
