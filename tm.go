@@ -155,10 +155,31 @@ const (
 	TranslationMemoryJobStatusExpired       TranslationMemoryJobStatus = "expired"
 )
 
-// TranslationMemoryJobResult is the outcome of a [TranslationMemoryJob]. Absent
-// optional fields are zero.
-type TranslationMemoryJobResult struct {
+// TranslationMemoryJob is a translation memory import or export job, from
+// [Client.GetTranslationMemoryJob]. The API reports the outcome in a one-entry
+// results array and the parameters, source_file, status_metadata and error in
+// nested objects; all of it is flattened into the job. Absent optional fields
+// are zero.
+type TranslationMemoryJob struct {
+	ID TranslationMemoryJobID `json:"job_id"`
+	// Operation tells whether this is an import or an export job.
+	Operation TranslationMemoryJobOperation `json:"operation"`
+	// Product is "translation_memory".
+	Product      string    `json:"product"`
+	CreationTime time.Time `json:"creation_time"`
+	UpdatedTime  time.Time `json:"updated_time"`
+	// Status is the state of the job; see [TranslationMemoryJob.Done].
 	Status TranslationMemoryJobStatus `json:"status"`
+	// TranslationMemoryID is the translation memory the job imports into or
+	// exports from. An import job reports it once the translation memory
+	// exists; "" before.
+	TranslationMemoryID TranslationMemoryID `json:"translation_memory_id"`
+	// DisplayName is the name an import gives the new translation memory.
+	DisplayName string `json:"display_name"`
+	// SourceContentType is the declared content type of an imported file.
+	SourceContentType string `json:"source_content_type"`
+	// SourceContentLength is the declared size of an imported file.
+	SourceContentLength int64 `json:"source_content_length"`
 	// RequiredAction tells what the job waits for, e.g. the upload.
 	RequiredAction string `json:"required_action"`
 	// DownloadURL is the pre-signed URL of a completed export.
@@ -167,52 +188,13 @@ type TranslationMemoryJobResult struct {
 	ExpiresAt time.Time `json:"expires_at"`
 	// ErrorMessage is the reason of a failed job.
 	ErrorMessage string `json:"error_message"`
-	// TranslationMemoryID is the translation memory a completed import
-	// created; empty for an export job.
-	TranslationMemoryID TranslationMemoryID `json:"translation_memory_id"`
 	// SkippedSegmentCount is the number of segments an import skipped.
 	SkippedSegmentCount int64 `json:"skipped_segment_count"`
 }
 
-// TranslationMemoryJob is a translation memory import or export job, from
-// [Client.GetTranslationMemoryJob]. The wire's nested objects (parameters,
-// source_file, a result's status_metadata and error) are flattened. Absent
-// optional fields are zero.
-type TranslationMemoryJob struct {
-	ID TranslationMemoryJobID `json:"job_id"`
-	// Operation tells whether this is an import or an export job.
-	Operation TranslationMemoryJobOperation `json:"operation"`
-	// Product is "translation_memory".
-	Product string `json:"product"`
-	// Results holds the job's outcome; the API returns exactly one entry. See
-	// [TranslationMemoryJob.Status].
-	Results      []TranslationMemoryJobResult `json:"results"`
-	CreationTime time.Time                    `json:"creation_time"`
-	UpdatedTime  time.Time                    `json:"updated_time"`
-	// TranslationMemoryID is the exported translation memory; set on export
-	// jobs only. An import job reports the translation memory it created in
-	// Results[0].TranslationMemoryID.
-	TranslationMemoryID TranslationMemoryID `json:"translation_memory_id"`
-	// DisplayName is the name an import gives the new translation memory.
-	DisplayName string `json:"display_name"`
-	// SourceContentType is the declared content type of an imported file.
-	SourceContentType string `json:"source_content_type"`
-	// SourceContentLength is the declared size of an imported file.
-	SourceContentLength int64 `json:"source_content_length"`
-}
-
-// Status returns the status of the first entry of Results, or "" if the job has
-// none.
-func (j TranslationMemoryJob) Status() TranslationMemoryJobStatus {
-	if len(j.Results) == 0 {
-		return ""
-	}
-	return j.Results[0].Status
-}
-
 // Done reports whether the job succeeded (its status is completed).
 func (j TranslationMemoryJob) Done() bool {
-	return j.Status() == TranslationMemoryJobStatusCompleted
+	return j.Status == TranslationMemoryJobStatusCompleted
 }
 
 type translationMemoryJobWire struct {
@@ -246,7 +228,7 @@ type translationMemoryJobWire struct {
 
 // job flattens the API's nested job object.
 func (w translationMemoryJobWire) job() TranslationMemoryJob {
-	j := &TranslationMemoryJob{
+	j := TranslationMemoryJob{
 		ID:           w.JobID,
 		Operation:    w.Operation,
 		Product:      w.Product,
@@ -261,26 +243,23 @@ func (w translationMemoryJobWire) job() TranslationMemoryJob {
 		j.TranslationMemoryID = w.Parameters.TranslationMemoryID
 		j.DisplayName = w.Parameters.DisplayName
 	}
-	if w.Results != nil {
-		j.Results = make([]TranslationMemoryJobResult, len(w.Results))
-	}
-	for i, r := range w.Results {
-		res := TranslationMemoryJobResult{
-			Status:              r.Status,
-			DownloadURL:         r.DownloadURL,
-			ExpiresAt:           r.ExpiresAt,
-			TranslationMemoryID: r.TranslationMemoryID,
-			SkippedSegmentCount: r.SkippedSegmentCount,
+	if len(w.Results) > 0 {
+		r := w.Results[0]
+		j.Status = r.Status
+		j.DownloadURL = r.DownloadURL
+		j.ExpiresAt = r.ExpiresAt
+		j.SkippedSegmentCount = r.SkippedSegmentCount
+		if r.TranslationMemoryID != "" {
+			j.TranslationMemoryID = r.TranslationMemoryID
 		}
 		if r.StatusMetadata != nil {
-			res.RequiredAction = r.StatusMetadata.RequiredAction
+			j.RequiredAction = r.StatusMetadata.RequiredAction
 		}
 		if r.Error != nil {
-			res.ErrorMessage = r.Error.Message
+			j.ErrorMessage = r.Error.Message
 		}
-		j.Results[i] = res
 	}
-	return *j
+	return j
 }
 
 // translationMemoryPath returns the translation memory's URL path, or an
@@ -628,12 +607,12 @@ func (c *Client) waitForTranslationMemoryJob(ctx context.Context, rc *requestCon
 		if onStatus != nil {
 			onStatus(current)
 		}
-		switch current.Status() {
+		switch current.Status {
 		case TranslationMemoryJobStatusCompleted:
 			return current, nil
 		case TranslationMemoryJobStatusFailed, TranslationMemoryJobStatusExpired:
-			msg := "job " + string(current.Status())
-			if m := current.Results[0].ErrorMessage; m != "" {
+			msg := "job " + string(current.Status)
+			if m := current.ErrorMessage; m != "" {
 				msg = m
 			}
 			return current, &Error{Message: msg, kind: ErrTranslationMemoryJobFailed}
@@ -701,27 +680,27 @@ func (c *Client) DownloadTranslationMemoryExport(ctx context.Context, job Transl
 // returned. A missing or malformed download URL is an API failure, not an
 // argument error.
 func exportDownloadRequest(job TranslationMemoryJob) (apiRequest, error) {
-	if len(job.Results) == 0 || job.Results[0].DownloadURL == "" {
+	if job.DownloadURL == "" {
 		return apiRequest{}, decodeError(http.StatusOK, "export job has no download_url; it may not have completed yet")
 	}
-	if checkStorageURL(job.Results[0].DownloadURL) != nil {
+	if checkStorageURL(job.DownloadURL) != nil {
 		return apiRequest{}, decodeError(http.StatusOK, "download_url is not an absolute http or https URL")
 	}
-	return apiRequest{method: http.MethodGet, storageURL: job.Results[0].DownloadURL}, nil
+	return apiRequest{method: http.MethodGet, storageURL: job.DownloadURL}, nil
 }
 
 // tmDownloadRequest builds the download request of a job the caller passed in.
 func tmDownloadRequest(job TranslationMemoryJob) (apiRequest, error) {
-	if len(job.Results) == 0 || job.Results[0].DownloadURL == "" {
+	if job.DownloadURL == "" {
 		return apiRequest{}, newArgumentError("translation memory export job has no download URL; it may not have completed yet")
 	}
-	return apiRequest{method: http.MethodGet, storageURL: job.Results[0].DownloadURL}, nil
+	return apiRequest{method: http.MethodGet, storageURL: job.DownloadURL}, nil
 }
 
 // ImportTranslationMemory imports the TMX file read from r as a new
 // translation memory: it creates the import job for filename, uploads the
 // content and waits until the job is completed, which it returns; its
-// Results[0].TranslationMemoryID is the new translation memory. See
+// TranslationMemoryID is the new translation memory. See
 // [ImportTranslationMemoryOptions]; opts may be nil. The deadline of ctx bounds
 // the whole call. r is buffered in memory, see
 // [Client.UploadTranslationMemoryImport].

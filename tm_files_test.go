@@ -109,9 +109,7 @@ func TestStorageErrors(t *testing.T) {
 		{http.StatusServiceUnavailable, 2, true},
 	}
 	exportJob := func(u string) deepl.TranslationMemoryJob {
-		return deepl.TranslationMemoryJob{ID: tmJobID, Results: []deepl.TranslationMemoryJobResult{{
-			Status: deepl.TranslationMemoryJobStatusCompleted, DownloadURL: u,
-		}}}
+		return deepl.TranslationMemoryJob{ID: tmJobID, Status: deepl.TranslationMemoryJobStatusCompleted, DownloadURL: u}
 	}
 	calls := map[string]func(*deepl.Client, string) error{
 		"upload": func(c *deepl.Client, u string) error {
@@ -173,7 +171,7 @@ func TestWaitForTranslationMemoryJobPollsEvery5s(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !job.Done() || job.Results[0].TranslationMemoryID != tmID {
+			if !job.Done() || job.TranslationMemoryID != tmID {
 				t.Fatalf("job = %+v", job)
 			}
 			if want := []time.Duration{5 * time.Second, 5 * time.Second, 5 * time.Second}; !reflect.DeepEqual(*sleeps, want) {
@@ -223,9 +221,7 @@ func TestWaitForTranslationMemoryJobReturnsCallerCancellation(t *testing.T) {
 }
 
 func completedExport(url string) deepl.TranslationMemoryJob {
-	return deepl.TranslationMemoryJob{ID: tmJobID, Operation: "export", Results: []deepl.TranslationMemoryJobResult{{
-		Status: deepl.TranslationMemoryJobStatusCompleted, DownloadURL: url,
-	}}}
+	return deepl.TranslationMemoryJob{ID: tmJobID, Operation: "export", Status: deepl.TranslationMemoryJobStatusCompleted, DownloadURL: url}
 }
 
 func TestDownloadTranslationMemoryExportFile(t *testing.T) {
@@ -271,9 +267,9 @@ func TestDownloadTranslationMemoryExportRetriesCutBody(t *testing.T) {
 func TestDownloadTranslationMemoryExportWithoutURL(t *testing.T) {
 	jobs := map[string]deepl.TranslationMemoryJob{
 		"no results":  {ID: tmJobID},
-		"pending":     {ID: tmJobID, Results: []deepl.TranslationMemoryJobResult{{Status: deepl.TranslationMemoryJobStatusProcessing}}},
+		"pending":     {ID: tmJobID, Status: deepl.TranslationMemoryJobStatusProcessing},
 		"empty URL":   completedExport(""),
-		"import done": {ID: tmJobID, Operation: "import", Results: []deepl.TranslationMemoryJobResult{{Status: deepl.TranslationMemoryJobStatusCompleted}}},
+		"import done": {ID: tmJobID, Operation: "import", Status: deepl.TranslationMemoryJobStatusCompleted},
 	}
 	for name, job := range jobs {
 		t.Run(name, func(t *testing.T) {
@@ -434,7 +430,7 @@ func TestImportTranslationMemoryFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !job.Done() || job.Results[0].TranslationMemoryID != tmID {
+	if !job.Done() || job.TranslationMemoryID != tmID {
 		t.Fatalf("job = %+v", job)
 	}
 	wantPaths := []string{
@@ -491,7 +487,7 @@ func TestImportTranslationMemoryReader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !job.Done() || job.Results[0].TranslationMemoryID != tmID {
+	if !job.Done() || job.TranslationMemoryID != tmID {
 		t.Fatalf("job = %+v", job)
 	}
 	assertRequest(t, s.requests[0], "POST", "/v3/translation_memories/import", "",
@@ -813,18 +809,18 @@ func TestWrappedTranslationMemoryOperationsReturnTheLastJob(t *testing.T) {
 	c := clientFor(t, s.start(t), deepl.WithMaxRetries(0))
 	job, err := c.ImportTranslationMemoryFile(context.Background(), writeTMX(t, "a.tmx", liveLikeTMX), nil)
 	var je *deepl.TranslationMemoryJobError
-	if !errors.As(err, &je) || job.Status() != deepl.TranslationMemoryJobStatusFailed {
+	if !errors.As(err, &je) || job.Status != deepl.TranslationMemoryJobStatusFailed {
 		t.Fatalf("import: job = %+v, err = %v, want the failed job with the error", job, err)
 	}
 
 	s = &tmServer{downloadStatus: 403, jobs: []string{exportDone}}
 	c = clientFor(t, s.start(t), deepl.WithMaxRetries(0))
 	job, err = c.ExportTranslationMemory(context.Background(), tmID, io.Discard, nil)
-	if !errors.As(err, &je) || job.Status() != deepl.TranslationMemoryJobStatusCompleted {
+	if !errors.As(err, &je) || job.Status != deepl.TranslationMemoryJobStatusCompleted {
 		t.Fatalf("export to writer: job = %+v, err = %v, want the completed job with the error", job, err)
 	}
 	job, err = c.ExportTranslationMemoryFile(context.Background(), tmID, filepath.Join(t.TempDir(), "out.tmx"), nil)
-	if !errors.As(err, &je) || job.Status() != deepl.TranslationMemoryJobStatusCompleted {
+	if !errors.As(err, &je) || job.Status != deepl.TranslationMemoryJobStatusCompleted {
 		t.Fatalf("export to file: job = %+v, err = %v, want the completed job with the error", job, err)
 	}
 }

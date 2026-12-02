@@ -223,14 +223,19 @@ func TestGetTranslationMemoryJob(t *testing.T) {
 	jobCreated := time.Date(2026, 8, 6, 15, 4, 25, 223_000_000, time.UTC)
 	jobUpdated := time.Date(2026, 8, 6, 15, 5, 2, 771_000_000, time.UTC)
 	expires := time.Date(2026, 8, 6, 16, 5, 2, 771_000_000, time.UTC)
-	awaiting := deepl.TranslationMemoryJobResult{Status: deepl.TranslationMemoryJobStatusAwaitingInput, RequiredAction: "Waiting for upload"}
-	imported := deepl.TranslationMemoryJobResult{Status: deepl.TranslationMemoryJobStatusCompleted, TranslationMemoryID: tmID, SkippedSegmentCount: 12}
-	exported := deepl.TranslationMemoryJobResult{Status: deepl.TranslationMemoryJobStatusCompleted, DownloadURL: "https://assets.example/download/1", ExpiresAt: expires}
-	failed := deepl.TranslationMemoryJobResult{Status: deepl.TranslationMemoryJobStatusFailed, ErrorMessage: "The uploaded file is not valid TMX."}
-	unknown := deepl.TranslationMemoryJobResult{Status: "paused"}
-	importJob := func(r deepl.TranslationMemoryJobResult) deepl.TranslationMemoryJob {
+	type outcome struct {
+		status   deepl.TranslationMemoryJobStatus
+		required string
+		tmID     deepl.TranslationMemoryID
+		skipped  int64
+		url      string
+		expires  time.Time
+		errMsg   string
+	}
+	importJob := func(o outcome) deepl.TranslationMemoryJob {
 		return deepl.TranslationMemoryJob{
-			ID: tmJobID, Operation: "import", Product: "translation_memory", Results: []deepl.TranslationMemoryJobResult{r},
+			ID: tmJobID, Operation: "import", Product: "translation_memory", Status: o.status,
+			RequiredAction: o.required, TranslationMemoryID: o.tmID, SkippedSegmentCount: o.skipped, ErrorMessage: o.errMsg,
 			CreationTime: jobCreated, UpdatedTime: jobUpdated, DisplayName: "Legal",
 			SourceContentType: "application/xml", SourceContentLength: 1024,
 		}
@@ -246,29 +251,30 @@ func TestGetTranslationMemoryJob(t *testing.T) {
 		done   bool
 	}{
 		{"import awaiting upload", importHead + `"results":[{"status":"awaiting_input","status_metadata":{"required_action":"Waiting for upload"}}]}`,
-			importJob(awaiting), deepl.TranslationMemoryJobStatusAwaitingInput, false},
+			importJob(outcome{status: deepl.TranslationMemoryJobStatusAwaitingInput, required: "Waiting for upload"}), deepl.TranslationMemoryJobStatusAwaitingInput, false},
 		{"import completed", importHead + `"results":[{"status":"completed","translation_memory_id":"a74d88fb-ed2a-4943-a664-a4512398b994","skipped_segment_count":12}]}`,
-			importJob(imported), deepl.TranslationMemoryJobStatusCompleted, true},
+			importJob(outcome{status: deepl.TranslationMemoryJobStatusCompleted, tmID: tmID, skipped: 12}), deepl.TranslationMemoryJobStatusCompleted, true},
 		{"import failed", importHead + `"results":[{"status":"failed","error":{"message":"The uploaded file is not valid TMX."}}]}`,
-			importJob(failed), deepl.TranslationMemoryJobStatusFailed, false},
+			importJob(outcome{status: deepl.TranslationMemoryJobStatusFailed, errMsg: "The uploaded file is not valid TMX."}), deepl.TranslationMemoryJobStatusFailed, false},
 		{"expired", importHead + `"results":[{"status":"expired"}]}`,
-			importJob(deepl.TranslationMemoryJobResult{Status: deepl.TranslationMemoryJobStatusExpired}), deepl.TranslationMemoryJobStatusExpired, false},
-		{"unknown status is kept", importHead + `"results":[{"status":"paused"}]}`, importJob(unknown), "paused", false},
+			importJob(outcome{status: deepl.TranslationMemoryJobStatusExpired}), deepl.TranslationMemoryJobStatusExpired, false},
+		{"unknown status is kept", importHead + `"results":[{"status":"paused"}]}`, importJob(outcome{status: "paused"}), "paused", false},
 		{"export completed", head + `"operation":"export","parameters":{"translation_memory_id":"a74d88fb-ed2a-4943-a664-a4512398b994"},"results":[{"status":"completed","download_url":"https://assets.example/download/1","expires_at":"2026-08-06T16:05:02.771Z"}]}`,
 			deepl.TranslationMemoryJob{
-				ID: tmJobID, Operation: "export", Product: "translation_memory", Results: []deepl.TranslationMemoryJobResult{exported},
+				ID: tmJobID, Operation: "export", Product: "translation_memory", Status: deepl.TranslationMemoryJobStatusCompleted,
+				DownloadURL: "https://assets.example/download/1", ExpiresAt: expires,
 				CreationTime: jobCreated, UpdatedTime: jobUpdated, TranslationMemoryID: tmID,
 			}, deepl.TranslationMemoryJobStatusCompleted, true},
 		// Every optional field and nested object absent.
 		{"optional fields absent", head + `"operation":"import","results":[{"status":"processing"}]}`,
 			deepl.TranslationMemoryJob{
 				ID: tmJobID, Operation: "import", Product: "translation_memory",
-				Results:      []deepl.TranslationMemoryJobResult{{Status: deepl.TranslationMemoryJobStatusProcessing}},
+				Status:       deepl.TranslationMemoryJobStatusProcessing,
 				CreationTime: jobCreated, UpdatedTime: jobUpdated,
 			}, deepl.TranslationMemoryJobStatusProcessing, false},
 		{"no results", head + `"operation":"import","results":[]}`,
 			deepl.TranslationMemoryJob{
-				ID: tmJobID, Operation: "import", Product: "translation_memory", Results: []deepl.TranslationMemoryJobResult{},
+				ID: tmJobID, Operation: "import", Product: "translation_memory",
 				CreationTime: jobCreated, UpdatedTime: jobUpdated,
 			}, "", false},
 	}
@@ -280,8 +286,8 @@ func TestGetTranslationMemoryJob(t *testing.T) {
 				t.Fatal(err)
 			}
 			assertEqual(t, got, tc.want)
-			if got.Status() != tc.status || got.Done() != tc.done {
-				t.Errorf("Status() = %q, Done() = %v, want %q, %v", got.Status(), got.Done(), tc.status, tc.done)
+			if got.Status != tc.status || got.Done() != tc.done {
+				t.Errorf("Status = %q, Done() = %v, want %q, %v", got.Status, got.Done(), tc.status, tc.done)
 			}
 			assertRequest(t, s.only(), "GET", "/v3/translation_memories/jobs/"+tmJobID, "", "")
 		})

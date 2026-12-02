@@ -43,10 +43,10 @@ func TestLiveTranslationMemory(t *testing.T) {
 			if err != nil {
 				job, err = c.GetTranslationMemoryJob(ctx, imp.JobID)
 			}
-			if err != nil || len(job.Results) == 0 || job.Results[0].TranslationMemoryID == "" {
+			if err != nil || job.TranslationMemoryID == "" {
 				return
 			}
-			tmID = job.Results[0].TranslationMemoryID
+			tmID = job.TranslationMemoryID
 		}
 		if err := c.DeleteTranslationMemory(ctx, tmID); err != nil && !errors.Is(err, deepl.ErrNotFound) {
 			t.Errorf("cleanup: %v", err)
@@ -54,7 +54,7 @@ func TestLiveTranslationMemory(t *testing.T) {
 	})
 
 	pending, err := c.GetTranslationMemoryJob(ctx, imp.JobID)
-	if err != nil || pending.ID != imp.JobID || pending.Operation != "import" || pending.Status() == "" {
+	if err != nil || pending.ID != imp.JobID || pending.Operation != "import" || pending.Status == "" {
 		t.Fatalf("get job: %+v, %v", pending, err)
 	}
 
@@ -67,10 +67,10 @@ func TestLiveTranslationMemory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("wait for import: %v", err)
 	}
-	if !job.Done() || job.Results[0].TranslationMemoryID == "" {
+	if !job.Done() || job.TranslationMemoryID == "" {
 		t.Fatalf("import job: %+v", job)
 	}
-	tmID = job.Results[0].TranslationMemoryID
+	tmID = job.TranslationMemoryID
 
 	tm, err := c.GetTranslationMemory(ctx, tmID)
 	if err != nil || tm.ID != tmID || tm.Name != name || tm.SourceLang == "" {
@@ -104,7 +104,7 @@ func TestLiveTranslationMemory(t *testing.T) {
 		t.Fatalf("create export: %+v, %v", exp, err)
 	}
 	exportJob, err := c.WaitForTranslationMemoryJob(waitCtx, exp.JobID)
-	if err != nil || !exportJob.Done() || exportJob.Operation != "export" || exportJob.Results[0].DownloadURL == "" {
+	if err != nil || !exportJob.Done() || exportJob.Operation != "export" || exportJob.DownloadURL == "" {
 		t.Fatalf("export job: %+v, %v", exportJob, err)
 	}
 	out := filepath.Join(t.TempDir(), "export.tmx")

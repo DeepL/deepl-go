@@ -36,7 +36,7 @@ func TestResponseModelsRoundTripThroughJSON(t *testing.T) {
 		"TranslationMemoryJob": deepl.TranslationMemoryJob{
 			ID: "j", Operation: "import", Product: "translation_memory", CreationTime: ts, UpdatedTime: ts,
 			TranslationMemoryID: "t", DisplayName: "Legal", SourceContentType: "application/xml", SourceContentLength: 1024,
-			Results: []deepl.TranslationMemoryJobResult{{Status: "completed", ExpiresAt: ts, TranslationMemoryID: "t", SkippedSegmentCount: 2}},
+			Status: "failed", RequiredAction: "upload", DownloadURL: "https://x/dl", ExpiresAt: ts, ErrorMessage: "bad", SkippedSegmentCount: 2,
 		},
 		"DocumentStatus": deepl.DocumentStatus{ID: "d", Status: deepl.DocumentStatusCodeTranslating, BilledCharacters: 5, SecondsRemaining: 7},
 		"DeveloperKey": deepl.DeveloperKey{
