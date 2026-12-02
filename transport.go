@@ -298,7 +298,9 @@ func (c *Client) transportError(err error, create, wrote, handshakeFailed, timed
 		e := connectionError(pe.Error(), false, cause)
 		return &attemptError{err: e}
 	}
-	if !isTimeout(err, timedOut) && (handshakeFailed || isTLSError(err)) {
+	// A handshake cut off by EOF or a reset is transient; certificate and
+	// protocol failures are not.
+	if !isTimeout(err, timedOut) && (isTLSError(err) || (handshakeFailed && !isConnCut(cause))) {
 		e := connectionError("TLS error: "+cause.Error(), false, cause)
 		return &attemptError{err: e}
 	}
@@ -329,9 +331,7 @@ func isTransient(err error, timedOut bool) bool {
 	if isTimeout(err, timedOut) {
 		return true
 	}
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
-		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED) ||
-		errors.Is(err, syscall.ECONNABORTED) || errors.Is(err, syscall.EPIPE) {
+	if isConnCut(err) || errors.Is(err, syscall.ECONNREFUSED) {
 		return true
 	}
 	var (
@@ -342,13 +342,31 @@ func isTransient(err error, timedOut bool) bool {
 	if errors.As(err, &addrErr) || errors.As(err, &invAddr) || errors.As(err, &unkNet) {
 		return false
 	}
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) && dnsErr.IsNotFound && !dnsErr.IsTimeout && !dnsErr.IsTemporary {
+		return false
+	}
 	var ne net.Error
 	if errors.As(err, &ne) {
 		return true
 	}
-	// net/http and its HTTP/2 stack report these two without an exported type.
+	// net/http and its HTTP/2 stack report these without an exported type.
 	msg := err.Error()
-	return strings.Contains(msg, "server closed idle connection") || strings.Contains(msg, "GOAWAY")
+	for _, s := range []string{
+		"server closed idle connection", "GOAWAY", "stream error:", "http2: client connection lost",
+		"http2: client conn not usable", "http2: client conn could not be established",
+	} {
+		if strings.Contains(msg, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// isConnCut reports a connection that ended early: EOF, reset, abort, broken pipe.
+func isConnCut(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNABORTED) || errors.Is(err, syscall.EPIPE)
 }
 
 // isTLSError reports certificate and TLS protocol failures, which are never

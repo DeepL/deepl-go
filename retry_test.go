@@ -527,3 +527,23 @@ func TestDotSegmentIDIsRejectedBeforeAnyRequest(t *testing.T) {
 		t.Errorf("requests = %d, want 0", s.count())
 	}
 }
+
+func TestHTTP2StreamResetIsRetried(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if calls.Add(1) == 1 {
+			panic(http.ErrAbortHandler)
+		}
+		_, _ = w.Write([]byte(`{"character_count":1,"character_limit":2}`))
+	}))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	defer srv.Close()
+	c := clientFor(t, srv, deepl.WithHTTPClient(srv.Client()))
+	if _, err := c.GetUsage(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 2 {
+		t.Errorf("attempts = %d, want 2", calls.Load())
+	}
+}

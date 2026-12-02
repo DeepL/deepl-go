@@ -3,6 +3,8 @@ package deepl
 import (
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
 	"net/url"
 	"reflect"
 	"regexp"
@@ -151,6 +153,26 @@ func TestValidateMultipartFilename(t *testing.T) {
 	for _, name := range []string{"", "a\r.txt", "a\n.txt", "a\x00.txt"} {
 		if err := validateMultipartFilename(name); err == nil {
 			t.Errorf("validateMultipartFilename(%q) = nil, want error", name)
+		}
+	}
+}
+
+func TestIsTransient(t *testing.T) {
+	cases := map[string]struct {
+		err  error
+		want bool
+	}{
+		"h2 stream error":  {errors.New("stream error: stream ID 1; INTERNAL_ERROR; received from peer"), true},
+		"h2 conn lost":     {errors.New("http2: client connection lost"), true},
+		"eof":              {io.EOF, true},
+		"nxdomain":         {&net.DNSError{Err: "no such host", IsNotFound: true}, false},
+		"dns timeout":      {&net.DNSError{Err: "timeout", IsTimeout: true}, true},
+		"dns temporary":    {&net.DNSError{Err: "try again", IsTemporary: true, IsNotFound: true}, true},
+		"plain errors.New": {errors.New("boom"), false},
+	}
+	for name, c := range cases {
+		if got := isTransient(c.err, false); got != c.want {
+			t.Errorf("%s: isTransient = %v, want %v", name, got, c.want)
 		}
 	}
 }
