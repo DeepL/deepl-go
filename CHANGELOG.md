@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 ### Added
 - Per-request options: every network method ends in `...RequestOption`. `WithHeaders`,
-  `WithTimeout` and `WithMaxRetries` also work for one call, and
+  `WithRequestTimeout` and `WithMaxRetries` also work for one call, and
   `WithExtraBodyParameters` adds fields to one request body. The new types are
   `ClientOption` and `RequestOption`; `Option` is now an interface that satisfies both.
 - `TranslateDocument` reads from an `io.Reader` and writes to an `io.Writer`;
@@ -21,12 +21,67 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `GlossaryDictionaryEntries.CSV` and `LanguagePair`.
 - The enum types `LanguageStatus` and `TranslationMemoryJobOperation`.
 - `ErrDocumentTranslationFailed` and `ErrTranslationMemoryJobFailed`.
-- `TranslationMemoryJob.Status()`.
+- `DocumentID` and `TranslationMemorySegmentID`, the types of `DocumentHandle.ID`,
+  `DocumentStatus.ID`, `TranslationMemorySegment.SourceSegmentID` and
+  `TranslationMemoryTargetSegment.TargetSegmentID`.
+- `DocumentStatus.TimeRemaining`, a `time.Duration` (0 when absent).
+- The options of the language lists: `ListSourceLanguagesOptions`,
+  `ListTargetLanguagesOptions` and `ListGlossaryLanguagesOptions` take `Include`
+  (`LanguageIncludeBeta`, `LanguageIncludeExternal`); `ListLanguageResourcesOptions`
+  has no fields yet.
+- `TranslationMemoryJob` has `Status`, `RequiredAction`, `DownloadURL`, `ExpiresAt`,
+  `ErrorMessage` and `SkippedSegmentCount`; `TranslationMemoryID` is always set once
+  the translation memory is known (also after an import).
+- Every response model has snake_case `json` tags and round-trips through
+  `encoding/json`.
+- Header names and values from `WithHeaders` are validated; an invalid one is an
+  `*ArgumentError`.
 
 ### Changed
 - Breaking release: the module path is now `github.com/DeepL/deepl-go/v2`. Update your
   imports; see "Migrating from v1" in the README for the rules and a table of the
   renamed methods.
+- `WithTimeout` is `WithRequestTimeout`. It bounds one attempt, not the call: `ctx`
+  bounds the call. A translate or write request that timed out is sent again and may
+  be billed again. For a streamed download (`DownloadDocument`,
+  `DownloadTranslationMemoryExport`, …) the timeout is an idle timeout, so a stalled
+  body ends with `ErrConnection` and `context.DeadlineExceeded` instead of hanging.
+- `Option` is an interface accepted by `New` and by every method; `WithServerURL`,
+  `WithProxy`, `WithHTTPClient`, `WithSendPlatformInfo`, `WithAppInfo` and
+  `WithInsecureSkipVerify` are `ClientOption`s. A `[]deepl.Option` slice cannot be
+  passed to `New` any more: use a `[]deepl.ClientOption`. Custom `Option` funcs are
+  no longer possible.
+- `GetSourceLanguages`, `GetTargetLanguages`, `GetGlossaryLanguages`,
+  `GetLanguageResources` and `GetLanguagesForResource` are `ListSourceLanguages`,
+  `ListTargetLanguages`, `ListGlossaryLanguages`, `ListLanguageResources` and
+  `ListLanguagesForResource`, and take an options struct after `ctx`.
+  `GetLanguagesForResourceOptions` is `ListLanguagesForResourceOptions`.
+- The list methods without options (`ListGlossaries`, `ListSpokenTerms`,
+  `ListDeveloperKeys`) and `CreateTranslationMemoryExport` take an options struct:
+  `ListX(ctx)` is `ListX(ctx, nil)`.
+- `TranslationMemoryJob` is flat: `Results` and `TranslationMemoryJobResult` are gone,
+  `Status` is a field, and `TranslationMemoryID` is the translation memory the job
+  imports into or exports from. `Operation` is a `TranslationMemoryJobOperation`.
+- `DocumentStatus.SecondsRemaining` is `TimeRemaining`; `DocumentHandle.DocumentID`
+  and `DocumentKey` are `ID` and `Key`, and `DocumentStatus.DocumentID` is `ID`.
+- Paging and flag options are plain `int` and `bool` (`Page`, `PageSize`, `Detailed`,
+  `FilterCaseSensitive`) in `ListStyleRulesOptions`, `ListStyleProfilesOptions`,
+  `ListTranslationMemoriesOptions` and `ListTranslationMemorySegmentsOptions`; zero
+  and `false` are not sent. The admin `Page` options stay `*int`. The style rules
+  list has no total count: stop at a page shorter than `PageSize`.
+- Numbers and nested structs in results are values too (`DocumentStatus.BilledCharacters`,
+  `UsageProduct` fields, `Usage.StartTime`, `DeveloperKey.UsageLimits`, the admin report
+  times): drop the `*` and the `nil` check.
+- `GetAllStyleRulesOptions` is `ListStyleRulesOptions`,
+  `UploadTranslationMemoryFileOptions` is `UploadTranslationMemoryImportOptions`, and the
+  `CustomTagUsageAggregateBy` constants are `UsageAggregateByDay` and
+  `UsageAggregateByPeriod`.
+- `LanguageSupport.Status` and `LanguageFeature.Status` are a `LanguageStatus`.
+- Transport failures are retried only if they are plausibly transient (timeouts, net
+  errors, EOF, connection reset or refused). Others, such as too many redirects or a
+  plain error from a custom `RoundTripper`, are returned at once as `ErrConnection`.
+- `WithServerURL` with a query, fragment or user information is an `*ArgumentError`.
+- An id of `.` or `..` is an `*ArgumentError` before any request.
 - Optional values are fields of the options structs: the source language of
   `TranslateText`, `TranslateTexts` and the document methods, the target language of
   `RephraseText`, `RephraseTexts`, `CorrectText` and `CorrectTexts`, and the rules and
@@ -52,7 +107,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Waiting is bounded by the deadline of `ctx` alone: `WaitOptions` and the `Timeout`
   fields are gone.
 - `DocumentTranslationError` and `TranslationMemoryJobError` are `{Handle, Err}` and
-  `{JobID, Job, Err}`, with `Handle` a value. After the upload or job creation every
+  `{JobID, Job, Err}`, with `Handle` a value; their `Message`, `ShouldRetry` and
+  `HTTPStatusCode` are gone, use `errors.As` to reach the `*Error`. After the upload or job creation every
   failure is wrapped, ctx errors included. `Error.HTTPStatusCode` is `StatusCode`.
 - Response fields are plain values where zero is not a valid value of its own:
   optional strings, enums and times (`TextResult.ModelTypeUsed`,
@@ -79,16 +135,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 - The `…Ref` interfaces, `BaseRequestOptions` and every `ExtraBodyParameters` field:
   use the typed ids and `WithExtraBodyParameters`.
-- `WaitOptions`, the `Timeout` fields and `TranslationMemoryUploadURL`.
+- `WaitOptions`, the `Timeout` fields, `TranslationMemoryUploadURL` and
+  `TranslationMemoryImportRef`: `UploadTranslationMemoryImport` takes the
+  `TranslationMemoryImport`.
+- The `UnmarshalJSON` methods of `Usage`, `TranslationMemoryJob`, `DeveloperKey`,
+  `KeyUsage` and the admin reports: the models decode with plain `encoding/json`.
 - `TranslateDocumentOptions.Filename`: pass `filename` to `UploadDocument` or
   `TranslateDocument`.
 - The `…FromCSV` glossary methods: set `GlossaryDictionaryEntries.CSV`.
-- `TranslationMemoryJob.Result`, its `OK` method and the `Status` field: use `Results`
-  and `Status()`.
+- `TranslationMemoryJob.Results`, `TranslationMemoryJob.Result`,
+  `TranslationMemoryJobResult` and `TranslationMemoryJob.OK()`: read the job's fields;
+  check for `TranslationMemoryJobStatusFailed` and `…Expired` yourself.
 
 ### Fixed
 - A timeout of one attempt matches `context.DeadlineExceeded`, never
-  `context.Canceled`, and `WithTimeout` has no 1 s floor when no retry follows.
+  `context.Canceled`, and `WithRequestTimeout` has no 1 s floor when no retry follows.
+- An invalid header name or value is an `*ArgumentError` instead of a request that fails
+  and is retried for about 16 s.
+- `New` no longer panics when `http.DefaultTransport` is not an `*http.Transport`.
 - `TranslateTexts`, `RephraseTexts` and `CorrectTexts` return an error when the
   response holds fewer or more results than texts.
 - An empty text list is an `*ArgumentError`, as are an empty handle, id, name, a nil
