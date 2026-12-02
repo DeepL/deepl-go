@@ -223,7 +223,7 @@ func TestGetDocumentStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := deepl.DocumentStatus{ID: "doc-1234567890", Status: deepl.DocumentStatusCodeTranslating, SecondsRemaining: 7}
+	want := deepl.DocumentStatus{ID: "doc-1234567890", Status: deepl.DocumentStatusCodeTranslating, TimeRemaining: 7 * time.Second}
 	if !reflect.DeepEqual(st, want) {
 		t.Errorf("status = %+v, want %+v (absent fields nil)", st, want)
 	}

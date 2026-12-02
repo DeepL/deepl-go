@@ -36,7 +36,7 @@ const (
 // visible.
 type DocumentHandle struct {
 	// ID identifies the document.
-	ID string `json:"document_id"`
+	ID DocumentID `json:"document_id"`
 	// Key authorizes status and download requests for the document.
 	Key string `json:"document_key"`
 }
@@ -52,16 +52,31 @@ func (h DocumentHandle) GoString() string { return h.String() }
 // DocumentStatus is the status of a document translation.
 type DocumentStatus struct {
 	// ID identifies the document.
-	ID string `json:"document_id"`
+	ID DocumentID `json:"document_id"`
 	// Status is the lifecycle state.
 	Status DocumentStatusCode `json:"status"`
-	// SecondsRemaining is the estimated time to completion while translating,
-	// 0 when not reported.
-	SecondsRemaining int `json:"seconds_remaining"`
+	// TimeRemaining is the estimated time to completion while translating, 0
+	// when not reported.
+	TimeRemaining time.Duration `json:"time_remaining"`
 	// BilledCharacters is reported once the translation is done, 0 before.
 	BilledCharacters int64 `json:"billed_characters"`
 	// ErrorMessage is set when Status is [DocumentStatusCodeError].
 	ErrorMessage string `json:"error_message"`
+}
+
+type documentStatusWire struct {
+	ID               DocumentID         `json:"document_id"`
+	Status           DocumentStatusCode `json:"status"`
+	SecondsRemaining int                `json:"seconds_remaining"`
+	BilledCharacters int64              `json:"billed_characters"`
+	ErrorMessage     string             `json:"error_message"`
+}
+
+func (w documentStatusWire) status() DocumentStatus {
+	return DocumentStatus{
+		ID: w.ID, Status: w.Status, TimeRemaining: time.Duration(w.SecondsRemaining) * time.Second,
+		BilledCharacters: w.BilledCharacters, ErrorMessage: w.ErrorMessage,
+	}
 }
 
 // OK reports whether the translation has not failed: it is true for every state
@@ -343,11 +358,12 @@ func (c *Client) GetDocumentStatus(ctx context.Context, handle DocumentHandle, r
 }
 
 func (c *Client) documentStatus(ctx context.Context, rc *requestConfig, handle DocumentHandle) (DocumentStatus, error) {
-	var st DocumentStatus
-	if err := c.sendJSON(ctx, rc, http.MethodPost, "/v2/document/"+escapePath(handle.ID),
-		documentKeyBody{DocumentKey: handle.Key}, false, &st); err != nil {
+	var w documentStatusWire
+	if err := c.sendJSON(ctx, rc, http.MethodPost, "/v2/document/"+escapePath(string(handle.ID)),
+		documentKeyBody{DocumentKey: handle.Key}, false, &w); err != nil {
 		return DocumentStatus{}, err
 	}
+	st := w.status()
 	if st.ID == "" {
 		st.ID = handle.ID
 	}
@@ -485,7 +501,7 @@ func documentResultRequest(handle DocumentHandle, rc *requestConfig) (apiRequest
 	}
 	return apiRequest{
 		method:           http.MethodPost,
-		path:             "/v2/document/" + escapePath(handle.ID) + "/result",
+		path:             "/v2/document/" + escapePath(string(handle.ID)) + "/result",
 		body:             payload,
 		contentType:      "application/json",
 		documentDownload: true,

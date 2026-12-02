@@ -132,7 +132,7 @@ type DocumentTranslationError struct {
 
 // Error returns the document id and the cause.
 func (e *DocumentTranslationError) Error() string {
-	return "deepl: document " + e.Handle.ID + ": " + causeMessage(e.Err)
+	return "deepl: document " + string(e.Handle.ID) + ": " + causeMessage(e.Err)
 }
 
 // Unwrap returns the cause.

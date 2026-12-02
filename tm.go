@@ -46,9 +46,9 @@ type ListTranslationMemoriesOptions struct {
 // TranslationMemoryTargetSegment is one translation of a
 // [TranslationMemorySegment].
 type TranslationMemoryTargetSegment struct {
-	TargetSegmentID string `json:"target_segment_id"`
-	TargetLang      string `json:"target_language"`
-	TargetText      string `json:"target_text"`
+	TargetSegmentID TranslationMemorySegmentID `json:"target_segment_id"`
+	TargetLang      string                     `json:"target_language"`
+	TargetText      string                     `json:"target_text"`
 	// CreationTime is the zero time when absent.
 	CreationTime time.Time `json:"creation_time"`
 	// UpdatedTime is the zero time when absent.
@@ -60,7 +60,7 @@ type TranslationMemoryTargetSegment struct {
 // TranslationMemorySegment is a source segment of a translation memory with
 // its translations.
 type TranslationMemorySegment struct {
-	SourceSegmentID string                           `json:"source_segment_id"`
+	SourceSegmentID TranslationMemorySegmentID       `json:"source_segment_id"`
 	SourceText      string                           `json:"source_text"`
 	Targets         []TranslationMemoryTargetSegment `json:"targets"`
 	// CreationTime is the zero time when absent.

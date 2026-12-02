@@ -24,6 +24,11 @@ type (
 	SpokenTermsID string
 	// DeveloperKeyID is the id of a developer key.
 	DeveloperKeyID string
+	// DocumentID is the id of a document translation.
+	DocumentID string
+	// TranslationMemorySegmentID is the id of a translation memory segment,
+	// source or target.
+	TranslationMemorySegmentID string
 )
 
 // Formality is the target-language formality preference (the `formality`
