@@ -229,8 +229,6 @@ func TestGetTranslationMemoryJob(t *testing.T) {
 		required string
 		tmID     deepl.TranslationMemoryID
 		skipped  int64
-		url      string
-		expires  time.Time
 		errMsg   string
 	}
 	importJob := func(o outcome) deepl.TranslationMemoryJob {
