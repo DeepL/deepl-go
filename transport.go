@@ -166,15 +166,24 @@ func (c *Client) attempt(ctx context.Context, rc *requestConfig, r apiRequest, f
 			timer.Reset(timeout)
 		}
 	}
-	stopTimer := func() {
+	// stopTimer disarms the timer and reports whether it fired. Stop returns
+	// false when the timer ran or is running, so the flag is not read before the
+	// timer function stored it.
+	stopTimer := func() bool {
 		timerMu.Lock()
 		defer timerMu.Unlock()
-		timerStopped = true
-		timer.Stop()
+		if !timerStopped {
+			timerStopped = true
+			if !timer.Stop() {
+				timedOut.Store(true)
+			}
+		}
+		return timedOut.Load()
 	}
-	release := func() {
-		stopTimer()
+	release := func() bool {
+		fired := stopTimer()
 		cancel()
+		return fired
 	}
 
 	var wrote, handshakeFailed atomic.Bool
@@ -212,8 +221,8 @@ func (c *Client) attempt(ctx context.Context, rc *requestConfig, r apiRequest, f
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		release()
-		return nil, c.transportError(err, r.create, wrote.Load(), handshakeFailed.Load(), timedOut.Load())
+		fired := release()
+		return nil, c.transportError(err, r.create, wrote.Load(), handshakeFailed.Load(), fired)
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
@@ -238,15 +247,15 @@ func (c *Client) attempt(ctx context.Context, rc *requestConfig, r apiRequest, f
 	}
 
 	if stream {
-		stopTimer()
-		if timedOut.Load() {
+		if stopTimer() {
 			// The timer fired between the headers arriving and stopTimer: the
 			// body is already cancelled.
 			_ = resp.Body.Close()
 			cancel()
 			return nil, c.transportError(context.Canceled, r.create, wrote.Load(), false, true)
 		}
-		return &response{status: resp.StatusCode, stream: &cancelOnClose{ReadCloser: resp.Body, cancel: cancel}}, nil
+		body := &idleReader{body: resp.Body, timer: timer, timeout: timeout, timedOut: &timedOut, cancel: cancel}
+		return &response{status: resp.StatusCode, stream: body}, nil
 	}
 	limit := maxJSONBody
 	if r.maxResponse > 0 {
@@ -254,13 +263,13 @@ func (c *Client) attempt(ctx context.Context, rc *requestConfig, r apiRequest, f
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
 	_ = resp.Body.Close()
-	release()
+	fired := release()
 	if err != nil {
 		// A body cut off mid-read: the request was processed, so creates stop here,
 		// but a retry could still succeed (B4).
 		cause := stripURL(err)
 		msg := "response body cut off: " + err.Error()
-		if timedOut.Load() {
+		if fired {
 			msg = "request timed out while reading the response"
 			cause = context.DeadlineExceeded
 		}
@@ -387,18 +396,48 @@ func (p *progressReader) Read(b []byte) (int, error) {
 	return n, err
 }
 
-// cancelOnClose ends the attempt's context when the caller closes the stream.
-type cancelOnClose struct {
-	io.ReadCloser
-	cancel context.CancelFunc
-	once   sync.Once
+// idleReader is a streamed response body with an idle timeout: the attempt's
+// timer runs while a Read waits for data, so a server that stalls mid-body ends
+// the attempt, and time the caller spends between reads does not count. Closing
+// the body ends the attempt's context.
+type idleReader struct {
+	body     io.ReadCloser
+	timer    *time.Timer
+	timeout  time.Duration
+	timedOut *atomic.Bool
+	cancel   context.CancelFunc
+	once     sync.Once
 }
 
-func (c *cancelOnClose) Close() error {
-	err := c.ReadCloser.Close()
-	c.once.Do(c.cancel)
+func (r *idleReader) Read(p []byte) (int, error) {
+	r.timer.Reset(r.timeout)
+	n, err := r.body.Read(p)
+	if !r.timer.Stop() {
+		// The timer ran or is running; it cancels the attempt's context.
+		r.timedOut.Store(true)
+	}
+	if err != nil && err != io.EOF && r.timedOut.Load() {
+		return n, &bodyTimeoutError{}
+	}
+	return n, err
+}
+
+func (r *idleReader) Close() error {
+	err := r.body.Close()
+	r.once.Do(func() {
+		r.timer.Stop()
+		r.cancel()
+	})
 	return err
 }
+
+// bodyTimeoutError ends a streamed body read that made no progress for the
+// attempt timeout. It matches [context.DeadlineExceeded].
+type bodyTimeoutError struct{}
+
+func (*bodyTimeoutError) Error() string { return "request timed out while reading the response" }
+
+func (*bodyTimeoutError) Is(target error) bool { return target == context.DeadlineExceeded }
 
 // setHeaders applies B2/B3: the SDK's Authorization and User-Agent, then the
 // caller's headers (which win), then the headers describing the body.

@@ -907,19 +907,21 @@ func TestTimeoutRestartsWhenRequestWritten(t *testing.T) {
 }
 
 func TestTimeoutNotReArmedAfterStreamedHeaders(t *testing.T) {
-	// The request counts as written only after the headers arrived; that must
-	// not re-arm the stopped timer while the caller reads the body slowly.
+	// The request counts as written only after the headers arrived; the body
+	// is cut only after the full timeout without progress, not by total time.
 	c := fakeClient(t, func(req *http.Request, trace *httptrace.ClientTrace) (*http.Response, error) {
 		pr, pw := io.Pipe()
 		go func() {
 			time.Sleep(30 * time.Millisecond) // after execute has seen the headers
 			trace.WroteRequest(httptrace.WroteRequestInfo{})
 			_, _ = io.WriteString(pw, "first ")
-			if err := waitOrDone(req.Context(), 400*time.Millisecond); err != nil {
-				pw.CloseWithError(err)
-				return
+			for _, chunk := range []string{"second", " third"} {
+				if err := waitOrDone(req.Context(), 150*time.Millisecond); err != nil {
+					pw.CloseWithError(err)
+					return
+				}
+				_, _ = io.WriteString(pw, chunk)
 			}
-			_, _ = io.WriteString(pw, "second")
 			_ = pw.Close()
 		}()
 		return &http.Response{StatusCode: 200, Body: pr, Header: http.Header{}}, nil
@@ -928,7 +930,7 @@ func TestTimeoutNotReArmedAfterStreamedHeaders(t *testing.T) {
 	if err := c.DownloadDocument(context.Background(), docHandle, &buf); err != nil {
 		t.Fatalf("streamed body cut: %v", err)
 	}
-	if buf.String() != "first second" {
+	if buf.String() != "first second third" {
 		t.Errorf("downloaded %q", buf.String())
 	}
 }

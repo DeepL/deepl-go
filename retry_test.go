@@ -333,22 +333,48 @@ func TestTimeoutExtendsToBackoffDeadline(t *testing.T) {
 	}
 }
 
-func TestTimeoutDoesNotCutStreamedDownload(t *testing.T) {
+func TestTimeoutDoesNotCutStreamedDownloadWithProgress(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, "first ")
-		w.(http.Flusher).Flush()
-		time.Sleep(200 * time.Millisecond)
-		_, _ = io.WriteString(w, "second")
+		for _, chunk := range []string{"first ", "second ", "third"} {
+			_, _ = io.WriteString(w, chunk)
+			w.(http.Flusher).Flush()
+			time.Sleep(80 * time.Millisecond)
+		}
 	}))
 	defer server.Close()
-	c := clientFor(t, server, deepl.WithTimeout(50*time.Millisecond))
-	c.SetInitialBackoffForTest(10 * time.Millisecond)
+	c := clientFor(t, server, deepl.WithTimeout(200*time.Millisecond), deepl.WithMaxRetries(0))
 	var buf safeBuffer
 	if err := c.DownloadDocument(context.Background(), docHandle, &buf); err != nil {
 		t.Fatal(err)
 	}
-	if buf.String() != "first second" {
+	if buf.String() != "first second third" {
 		t.Errorf("downloaded %q", buf.String())
+	}
+}
+
+func TestStalledDownloadBodyTimesOut(t *testing.T) {
+	done := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "first ")
+		w.(http.Flusher).Flush()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+		}
+	}))
+	defer server.Close()
+	defer close(done)
+	c := clientFor(t, server, deepl.WithTimeout(200*time.Millisecond), deepl.WithMaxRetries(0))
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	start := time.Now()
+	var buf safeBuffer
+	err := c.DownloadDocument(ctx, docHandle, &buf)
+	if !errors.Is(err, context.DeadlineExceeded) || !errors.Is(err, deepl.ErrConnection) {
+		t.Fatalf("got %v, want ErrConnection and DeadlineExceeded", err)
+	}
+	if ctx.Err() != nil || time.Since(start) > time.Second {
+		t.Errorf("returned after %v, want about the attempt timeout", time.Since(start))
 	}
 }
 
