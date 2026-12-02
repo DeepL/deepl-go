@@ -33,7 +33,7 @@ type Client struct {
 	maxRetries int
 	timeout    time.Duration
 
-	// Test seams; production uses real time and the B4 initial backoff.
+	// Test seams; production uses real time and the initial backoff.
 	sleep          func(context.Context, time.Duration) error
 	backoffInitial time.Duration
 	jitter         func() float64 // nil: math/rand
@@ -164,7 +164,7 @@ func buildHTTPClient(cfg *clientConfig) (*http.Client, error) {
 	return &http.Client{Transport: transport}, nil
 }
 
-// userAgent builds the B3 User-Agent.
+// userAgent builds the User-Agent.
 func userAgent(sendPlatformInfo bool, appName, appVersion string) string {
 	ua := "deepl-go/" + Version
 	if sendPlatformInfo {

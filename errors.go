@@ -176,8 +176,8 @@ func causeMessage(err error) string {
 	return strings.TrimPrefix(err.Error(), "deepl: ")
 }
 
-// statusError maps a non-success HTTP status to an [*Error] (B7). shouldRetry is
-// decided by the caller, since creates and other requests differ (B4).
+// statusError maps a non-success HTTP status to an [*Error]. shouldRetry is
+// decided by the caller, since creates and other requests differ.
 func statusError(status int, body []byte, shouldRetry bool) *Error {
 	return &Error{
 		Message:     errorMessage(status, body),
@@ -217,7 +217,7 @@ func connectionError(msg string, shouldRetry bool, cause error) *Error {
 	return &Error{Message: msg, ShouldRetry: shouldRetry, kind: ErrConnection, err: cause}
 }
 
-// decodeError is a success response whose body could not be parsed (B8).
+// decodeError is a success response whose body could not be parsed.
 func decodeError(status int, msg string) *Error {
 	return &Error{Message: "failed to decode API response: " + msg, StatusCode: status}
 }

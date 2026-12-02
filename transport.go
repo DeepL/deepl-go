@@ -42,7 +42,7 @@ type apiRequest struct {
 	query       url.Values
 	body        []byte
 	contentType string
-	// create marks the methods tagged as creates (B4): retried only on 429 and on
+	// create marks the methods tagged as creates: retried only on 429 and on
 	// failures before the first request byte was written.
 	create bool
 	// documentDownload maps a final 503 to ErrDocumentNotReady.
@@ -63,9 +63,9 @@ type response struct {
 	stream io.ReadCloser
 }
 
-// execute sends r with the B4 retry policy and the B5 per-attempt timeout. With
-// stream set, the attempt timer stops once the headers arrive, so it never cuts
-// the caller's body copy; the returned stream must be closed.
+// execute sends r with the retry policy and the per-attempt timeout. With
+// stream set, the attempt timer stops once the headers arrive and then runs as
+// an idle timer around each body read; the returned stream must be closed.
 func (c *Client) execute(ctx context.Context, rc *requestConfig, r apiRequest, stream bool) (*response, error) {
 	return c.executeWith(ctx, rc, r, stream, c.newRetryState())
 }
@@ -275,7 +275,7 @@ func (c *Client) attempt(ctx context.Context, rc *requestConfig, r apiRequest, f
 	fired := release()
 	if err != nil {
 		// A body cut off mid-read: the request was processed, so creates stop here,
-		// but a retry could still succeed (B4).
+		// but a retry could still succeed.
 		cause := stripURL(err)
 		msg := "response body cut off: " + err.Error()
 		if fired {
@@ -290,7 +290,7 @@ func (c *Client) attempt(ctx context.Context, rc *requestConfig, r apiRequest, f
 	return &response{status: resp.StatusCode, body: b}, nil
 }
 
-// transportError classifies a failure without an HTTP response (B4, B7).
+// transportError classifies a failure without an HTTP response.
 func (c *Client) transportError(err error, create, wrote, handshakeFailed, timedOut bool) error {
 	cause := stripURL(err)
 	var pe *proxyConnectError
@@ -314,7 +314,7 @@ func (c *Client) transportError(err error, create, wrote, handshakeFailed, timed
 }
 
 // isTimeout reports a timeout; during the TLS handshake it counts as a connect
-// timeout and is retried (B4).
+// timeout and is retried.
 func isTimeout(err error, timedOut bool) bool {
 	var ne net.Error
 	return timedOut || errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout())
@@ -368,7 +368,7 @@ func isTLSError(err error) bool {
 }
 
 // proxyConnectError is a proxy's non-2xx answer to CONNECT, 407 included. Never
-// retried (B4).
+// retried.
 type proxyConnectError struct {
 	status string
 }
@@ -448,7 +448,7 @@ func (*bodyTimeoutError) Error() string { return "request timed out while readin
 
 func (*bodyTimeoutError) Is(target error) bool { return target == context.DeadlineExceeded }
 
-// setHeaders applies B2/B3: the SDK's Authorization and User-Agent, then the
+// setHeaders sets the SDK's Authorization and User-Agent, then the
 // caller's headers (which win), then the headers describing the body.
 func (c *Client) setHeaders(req *http.Request, rc *requestConfig, contentType string) {
 	req.Header.Set("Authorization", c.authKey.headerValue())
@@ -508,7 +508,7 @@ func checkPathSegments(path string) error {
 	return nil
 }
 
-// encodeQuery encodes a query with a space as %20, never '+' (B10). Encode
+// encodeQuery encodes a query with a space as %20, never '+'. Encode
 // already turns a literal '+' into %2B.
 func encodeQuery(q url.Values) string {
 	return strings.ReplaceAll(q.Encode(), "+", "%20")

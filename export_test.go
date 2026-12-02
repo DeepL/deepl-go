@@ -14,7 +14,7 @@ func (c *Client) DisableRetrySleepForTest() {
 }
 
 // SetInitialBackoffForTest shortens the first backoff wait. The per-attempt
-// timeout is at least this wait (B5), so timeout tests need it small.
+// timeout is at least this wait, so timeout tests need it small.
 func (c *Client) SetInitialBackoffForTest(d time.Duration) {
 	c.backoffInitial = d
 }

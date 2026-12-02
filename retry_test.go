@@ -86,7 +86,7 @@ func TestRetryThenSuccess(t *testing.T) {
 	}
 }
 
-// createCalls are the methods that create a resource (B4 creates).
+// createCalls are the methods that create a resource.
 func createCalls() map[string]func(*deepl.Client) error {
 	ctx := context.Background()
 	return map[string]func(*deepl.Client) error{

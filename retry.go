@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// Backoff constants (B4): gRPC connection backoff.
+// Backoff constants: gRPC connection backoff.
 const (
 	backoffInitial    = 1 * time.Second
 	backoffMax        = 120 * time.Second
@@ -41,7 +41,7 @@ func (b *backoff) advance() {
 	b.wait = time.Duration(float64(next) * (1 + backoffJitter*(2*b.rand()-1)))
 }
 
-// isRetryableStatus reports whether a status is in the B4 retry set: 429 and 5xx.
+// isRetryableStatus reports whether a status is in the retry set: 429 and 5xx.
 func isRetryableStatus(status int) bool {
 	return status == 429 || (status >= 500 && status <= 599)
 }

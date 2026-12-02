@@ -309,7 +309,7 @@ func TestTLSHandshakeFailuresNotRetried(t *testing.T) {
 }
 
 // TestTLSHandshakeTimeoutRetried: a handshake that hangs until the handshake
-// timeout counts as a connect timeout (B4).
+// timeout counts as a connect timeout.
 func TestTLSHandshakeTimeoutRetried(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -362,7 +362,7 @@ func TestNewRejectsHTTPClientWithIgnoredOptions(t *testing.T) {
 }
 
 // TestProxyFailureBeforeAnswerRetried: a proxy that drops the connection before
-// answering CONNECT is a normal network failure, retried (B4).
+// answering CONNECT is a normal network failure, retried.
 func TestProxyFailureBeforeAnswerRetried(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
