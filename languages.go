@@ -12,12 +12,12 @@ import (
 // [Client.GetSourceLanguages] and [Client.GetTargetLanguages].
 type Language struct {
 	// Code is the language code (e.g. "EN", "DE", "PT-BR").
-	Code string
+	Code string `json:"code"`
 	// Name is the English name (e.g. "English").
-	Name string
+	Name string `json:"name"`
 	// SupportsFormality reports whether the target language honors `formality`.
 	// Set on target languages only; nil on source languages.
-	SupportsFormality *bool
+	SupportsFormality *bool `json:"supports_formality"`
 }
 
 // LanguageResourceName is an API resource languages can be queried for (the
@@ -64,9 +64,9 @@ type ResourceFeature struct {
 // name, as returned by [Client.GetLanguageResources].
 type LanguageResource struct {
 	// Name is the resource name.
-	Name LanguageResourceName
+	Name LanguageResourceName `json:"name"`
 	// Features are the resource's features, keyed by feature name.
-	Features map[string]ResourceFeature
+	Features map[string]ResourceFeature `json:"features"`
 }
 
 // LanguageStatus is the availability status of a language or of one of its
@@ -105,9 +105,9 @@ type LanguageSupport struct {
 // UsageDetail is consumption against a single limit.
 type UsageDetail struct {
 	// Count is the amount used so far.
-	Count int64
+	Count int64 `json:"count"`
 	// Limit is the allowed amount.
-	Limit int64
+	Limit int64 `json:"limit"`
 }
 
 // LimitReached reports whether usage has reached or exceeded the limit
@@ -134,22 +134,22 @@ type UsageProduct struct {
 // limit, or neither); the other fields read as their zero value when absent.
 type Usage struct {
 	// Character is the account-wide character usage (translate and write).
-	Character *UsageDetail
+	Character *UsageDetail `json:"character"`
 	// APIKeyCharacter is the character usage of this API key (translate and
 	// write).
-	APIKeyCharacter *UsageDetail
+	APIKeyCharacter *UsageDetail `json:"api_key_character"`
 	// SpeechToTextMinutes is the speech-to-text usage in minutes.
-	SpeechToTextMinutes *UsageDetail
+	SpeechToTextMinutes *UsageDetail `json:"speech_to_text_minutes"`
 	// SpeechToSpeechMinutes is the speech-to-speech usage in minutes.
-	SpeechToSpeechMinutes *UsageDetail
+	SpeechToSpeechMinutes *UsageDetail `json:"speech_to_speech_minutes"`
 	// Products is the per-product usage; nil when absent.
-	Products []UsageProduct
+	Products []UsageProduct `json:"products"`
 	// StartTime is the start of the current billing period; the zero time
 	// (check IsZero) when absent.
-	StartTime time.Time
+	StartTime time.Time `json:"start_time"`
 	// EndTime is the end of the current billing period; the zero time (check
 	// IsZero) when absent.
-	EndTime time.Time
+	EndTime time.Time `json:"end_time"`
 }
 
 // AnyCharacterLimitReached reports whether Character or APIKeyCharacter has
@@ -161,43 +161,30 @@ func (u Usage) AnyCharacterLimitReached() bool {
 
 // usageWire is the flat wire shape of GET /v2/usage.
 type usageWire struct {
-	CharacterCount             *int64          `json:"character_count"`
-	CharacterLimit             *int64          `json:"character_limit"`
-	APIKeyCharacterCount       *int64          `json:"api_key_character_count"`
-	APIKeyCharacterLimit       *int64          `json:"api_key_character_limit"`
-	SpeechToTextMinutesCount   *int64          `json:"speech_to_text_minutes_count"`
-	SpeechToTextMinutesLimit   *int64          `json:"speech_to_text_minutes_limit"`
-	SpeechToSpeechMinutesCount *int64          `json:"speech_to_speech_minutes_count"`
-	SpeechToSpeechMinutesLimit *int64          `json:"speech_to_speech_minutes_limit"`
-	Products                   []UsageProduct  `json:"products"`
-	StartTime                  json.RawMessage `json:"start_time"`
-	EndTime                    json.RawMessage `json:"end_time"`
+	CharacterCount             *int64         `json:"character_count"`
+	CharacterLimit             *int64         `json:"character_limit"`
+	APIKeyCharacterCount       *int64         `json:"api_key_character_count"`
+	APIKeyCharacterLimit       *int64         `json:"api_key_character_limit"`
+	SpeechToTextMinutesCount   *int64         `json:"speech_to_text_minutes_count"`
+	SpeechToTextMinutesLimit   *int64         `json:"speech_to_text_minutes_limit"`
+	SpeechToSpeechMinutesCount *int64         `json:"speech_to_speech_minutes_count"`
+	SpeechToSpeechMinutesLimit *int64         `json:"speech_to_speech_minutes_limit"`
+	Products                   []UsageProduct `json:"products"`
+	StartTime                  rfc3339Time    `json:"start_time"`
+	EndTime                    rfc3339Time    `json:"end_time"`
 }
 
-// UnmarshalJSON decodes the API's flat usage object into the grouped fields.
-func (u *Usage) UnmarshalJSON(b []byte) error {
-	var w usageWire
-	if err := json.Unmarshal(b, &w); err != nil {
-		return err
-	}
-	start, err := parseTime(w.StartTime)
-	if err != nil {
-		return err
-	}
-	end, err := parseTime(w.EndTime)
-	if err != nil {
-		return err
-	}
-	*u = Usage{
+// usage converts the flat wire object into the grouped fields.
+func (w usageWire) usage() Usage {
+	return Usage{
 		Character:             usageDetail(w.CharacterCount, w.CharacterLimit),
 		APIKeyCharacter:       usageDetail(w.APIKeyCharacterCount, w.APIKeyCharacterLimit),
 		SpeechToTextMinutes:   usageDetail(w.SpeechToTextMinutesCount, w.SpeechToTextMinutesLimit),
 		SpeechToSpeechMinutes: usageDetail(w.SpeechToSpeechMinutesCount, w.SpeechToSpeechMinutesLimit),
 		Products:              w.Products,
-		StartTime:             start,
-		EndTime:               end,
+		StartTime:             w.StartTime.t,
+		EndTime:               w.EndTime.t,
 	}
-	return nil
 }
 
 func usageDetail(count, limit *int64) *UsageDetail {
@@ -207,17 +194,22 @@ func usageDetail(count, limit *int64) *UsageDetail {
 	return &UsageDetail{Count: *count, Limit: *limit}
 }
 
-// parseTime parses an RFC 3339 time. A missing or null value reads as the zero
-// time; any other value that is not an RFC 3339 string is an error.
-func parseTime(raw json.RawMessage) (time.Time, error) {
-	if len(raw) == 0 || string(raw) == "null" {
-		return time.Time{}, nil
+// rfc3339Time reads an RFC 3339 time. A missing or null value reads as the
+// zero time; any other value that is not an RFC 3339 string is an error.
+type rfc3339Time struct{ t time.Time }
+
+// UnmarshalJSON reads one timestamp.
+func (r *rfc3339Time) UnmarshalJSON(b []byte) error {
+	if string(b) == "null" {
+		return nil
 	}
-	var str string
-	if err := json.Unmarshal(raw, &str); err != nil {
-		return time.Time{}, err
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return err
 	}
-	return time.Parse(time.RFC3339Nano, str)
+	t, err := time.Parse(time.RFC3339Nano, s)
+	r.t = t
+	return err
 }
 
 // GetSourceLanguages returns the languages the API can translate text from,
@@ -359,9 +351,9 @@ func (c *Client) GetUsage(ctx context.Context, reqOpts ...RequestOption) (Usage,
 	if err != nil {
 		return Usage{}, err
 	}
-	var u Usage
-	if err := c.get(ctx, rc, "/v2/usage", nil, &u); err != nil {
+	var w usageWire
+	if err := c.get(ctx, rc, "/v2/usage", nil, &w); err != nil {
 		return Usage{}, err
 	}
-	return u, nil
+	return w.usage(), nil
 }

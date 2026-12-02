@@ -17,9 +17,9 @@ import (
 // [*ArgumentError].
 type SpokenTermsEntries struct {
 	// Lang is the language code of the terms, e.g. "en".
-	Lang string
+	Lang string `json:"lang"`
 	// Entries are the terms, one per element.
-	Entries []string
+	Entries []string `json:"entries"`
 }
 
 // SpokenTermsList describes one language's term list of a spoken terms

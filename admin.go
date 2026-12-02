@@ -54,22 +54,6 @@ type DeveloperKey struct {
 	UsageLimits DeveloperKeyUsageLimits `json:"usage_limits"`
 }
 
-// UnmarshalJSON decodes the API's timestamps, which may carry no zone and are
-// then read as UTC.
-func (k *DeveloperKey) UnmarshalJSON(b []byte) error {
-	type plain DeveloperKey
-	w := struct {
-		*plain
-		CreationTime    adminTime `json:"creation_time"`
-		DeactivatedTime adminTime `json:"deactivated_time"`
-	}{plain: (*plain)(k)}
-	if err := json.Unmarshal(b, &w); err != nil {
-		return err
-	}
-	k.CreationTime, k.DeactivatedTime = w.CreationTime.t, w.DeactivatedTime.t
-	return nil
-}
-
 // UsageLimitUpdate is one limit of a [DeveloperKeyUsageLimitsUpdate]. The zero
 // value leaves the limit unchanged; set it with [UsageLimit] or [NoUsageLimit].
 type UsageLimitUpdate struct {
@@ -141,21 +125,6 @@ type KeyUsage struct {
 	UsageDate time.Time `json:"usage_date"`
 }
 
-// UnmarshalJSON decodes the API's timestamps, which may carry no zone and are
-// then read as UTC.
-func (u *KeyUsage) UnmarshalJSON(b []byte) error {
-	type plain KeyUsage
-	w := struct {
-		*plain
-		UsageDate adminTime `json:"usage_date"`
-	}{plain: (*plain)(u)}
-	if err := json.Unmarshal(b, &w); err != nil {
-		return err
-	}
-	u.UsageDate = w.UsageDate.t
-	return nil
-}
-
 // AdminUsageReport is the result of [AdminClient.GetUsageAnalytics].
 type AdminUsageReport struct {
 	// TotalUsage is the usage of the whole organization; zero when absent.
@@ -171,22 +140,6 @@ type AdminUsageReport struct {
 	KeyUsages []KeyUsage `json:"key_usages"`
 	// KeyAndDayUsages is set when grouped by key and day.
 	KeyAndDayUsages []KeyUsage `json:"key_and_day_usages"`
-}
-
-// UnmarshalJSON decodes the API's timestamps, which may carry no zone and are
-// then read as UTC.
-func (r *AdminUsageReport) UnmarshalJSON(b []byte) error {
-	type plain AdminUsageReport
-	w := struct {
-		*plain
-		StartDate adminTime `json:"start_date"`
-		EndDate   adminTime `json:"end_date"`
-	}{plain: (*plain)(r)}
-	if err := json.Unmarshal(b, &w); err != nil {
-		return err
-	}
-	r.StartDate, r.EndDate = w.StartDate.t, w.EndDate.t
-	return nil
 }
 
 // CustomTagUsageBreakdown is the usage of one custom tag.
@@ -208,21 +161,6 @@ type CustomTagUsage struct {
 	UsageDate time.Time `json:"usage_date"`
 }
 
-// UnmarshalJSON decodes the API's timestamps, which may carry no zone and are
-// then read as UTC.
-func (u *CustomTagUsage) UnmarshalJSON(b []byte) error {
-	type plain CustomTagUsage
-	w := struct {
-		*plain
-		UsageDate adminTime `json:"usage_date"`
-	}{plain: (*plain)(u)}
-	if err := json.Unmarshal(b, &w); err != nil {
-		return err
-	}
-	u.UsageDate = w.UsageDate.t
-	return nil
-}
-
 // CustomTagUsageReport is one page of [AdminClient.GetCustomTagUsageAnalytics].
 type CustomTagUsageReport struct {
 	// AggregateBy is the aggregation the API applied; "" when absent.
@@ -234,22 +172,6 @@ type CustomTagUsageReport struct {
 	// NextPage is the page to request next; nil on the last page.
 	NextPage *int             `json:"next_page"`
 	Usage    []CustomTagUsage `json:"usage"`
-}
-
-// UnmarshalJSON decodes the API's timestamps, which may carry no zone and are
-// then read as UTC.
-func (r *CustomTagUsageReport) UnmarshalJSON(b []byte) error {
-	type plain CustomTagUsageReport
-	w := struct {
-		*plain
-		StartDate adminTime `json:"start_date"`
-		EndDate   adminTime `json:"end_date"`
-	}{plain: (*plain)(r)}
-	if err := json.Unmarshal(b, &w); err != nil {
-		return err
-	}
-	r.StartDate, r.EndDate = w.StartDate.t, w.EndDate.t
-	return nil
 }
 
 // LanguagePairUsage is the usage of one language pair in a
@@ -267,21 +189,6 @@ type LanguagePairUsage struct {
 	// day.
 	UsageDate time.Time           `json:"usage_date"`
 	Usage     AdminUsageBreakdown `json:"usage"`
-}
-
-// UnmarshalJSON decodes the API's timestamps, which may carry no zone and are
-// then read as UTC.
-func (u *LanguagePairUsage) UnmarshalJSON(b []byte) error {
-	type plain LanguagePairUsage
-	w := struct {
-		*plain
-		UsageDate adminTime `json:"usage_date"`
-	}{plain: (*plain)(u)}
-	if err := json.Unmarshal(b, &w); err != nil {
-		return err
-	}
-	u.UsageDate = w.UsageDate.t
-	return nil
 }
 
 // LanguagePairUsageReport is one page of
@@ -302,20 +209,110 @@ type LanguagePairUsageReport struct {
 	LanguagePairUsages []LanguagePairUsage `json:"language_pair_usages"`
 }
 
-// UnmarshalJSON decodes the API's timestamps, which may carry no zone and are
-// then read as UTC.
-func (r *LanguagePairUsageReport) UnmarshalJSON(b []byte) error {
-	type plain LanguagePairUsageReport
-	w := struct {
-		*plain
-		StartDate adminTime `json:"start_date"`
-		EndDate   adminTime `json:"end_date"`
-	}{plain: (*plain)(r)}
-	if err := json.Unmarshal(b, &w); err != nil {
-		return err
-	}
+// The wire types read the API's timestamps, which may carry no zone and are
+// then read as UTC. The exported models carry no UnmarshalJSON, so they
+// round-trip through encoding/json.
+
+type developerKeyWire struct {
+	DeveloperKey
+	CreationTime    adminTime `json:"creation_time"`
+	DeactivatedTime adminTime `json:"deactivated_time"`
+}
+
+func (w developerKeyWire) value() DeveloperKey {
+	k := w.DeveloperKey
+	k.CreationTime, k.DeactivatedTime = w.CreationTime.t, w.DeactivatedTime.t
+	return k
+}
+
+type keyUsageWire struct {
+	KeyUsage
+	UsageDate adminTime `json:"usage_date"`
+}
+
+func (w keyUsageWire) value() KeyUsage {
+	u := w.KeyUsage
+	u.UsageDate = w.UsageDate.t
+	return u
+}
+
+type adminUsageReportWire struct {
+	AdminUsageReport
+	StartDate       adminTime      `json:"start_date"`
+	EndDate         adminTime      `json:"end_date"`
+	KeyUsages       []keyUsageWire `json:"key_usages"`
+	KeyAndDayUsages []keyUsageWire `json:"key_and_day_usages"`
+}
+
+func (w adminUsageReportWire) value() AdminUsageReport {
+	r := w.AdminUsageReport
 	r.StartDate, r.EndDate = w.StartDate.t, w.EndDate.t
-	return nil
+	r.KeyUsages = mapSlice(w.KeyUsages, keyUsageWire.value)
+	r.KeyAndDayUsages = mapSlice(w.KeyAndDayUsages, keyUsageWire.value)
+	return r
+}
+
+type customTagUsageWire struct {
+	CustomTagUsage
+	UsageDate adminTime `json:"usage_date"`
+}
+
+func (w customTagUsageWire) value() CustomTagUsage {
+	u := w.CustomTagUsage
+	u.UsageDate = w.UsageDate.t
+	return u
+}
+
+type customTagUsageReportWire struct {
+	CustomTagUsageReport
+	StartDate adminTime            `json:"start_date"`
+	EndDate   adminTime            `json:"end_date"`
+	Usage     []customTagUsageWire `json:"usage"`
+}
+
+func (w customTagUsageReportWire) value() CustomTagUsageReport {
+	r := w.CustomTagUsageReport
+	r.StartDate, r.EndDate = w.StartDate.t, w.EndDate.t
+	r.Usage = mapSlice(w.Usage, customTagUsageWire.value)
+	return r
+}
+
+type languagePairUsageWire struct {
+	LanguagePairUsage
+	UsageDate adminTime `json:"usage_date"`
+}
+
+func (w languagePairUsageWire) value() LanguagePairUsage {
+	u := w.LanguagePairUsage
+	u.UsageDate = w.UsageDate.t
+	return u
+}
+
+type languagePairUsageReportWire struct {
+	LanguagePairUsageReport
+	StartDate          adminTime               `json:"start_date"`
+	EndDate            adminTime               `json:"end_date"`
+	LanguagePairUsages []languagePairUsageWire `json:"language_pair_usages"`
+}
+
+func (w languagePairUsageReportWire) value() LanguagePairUsageReport {
+	r := w.LanguagePairUsageReport
+	r.StartDate, r.EndDate = w.StartDate.t, w.EndDate.t
+	r.LanguagePairUsages = mapSlice(w.LanguagePairUsages, languagePairUsageWire.value)
+	return r
+}
+
+// mapSlice converts a decoded slice, keeping nil (absent or null) apart from
+// empty.
+func mapSlice[W, T any](in []W, f func(W) T) []T {
+	if in == nil {
+		return nil
+	}
+	out := make([]T, len(in))
+	for i, w := range in {
+		out[i] = f(w)
+	}
+	return out
 }
 
 // adminTime reads an Admin API timestamp: RFC 3339, without a zone (read as
@@ -414,11 +411,11 @@ func (a *AdminClient) CreateDeveloperKey(ctx context.Context, opts *CreateDevelo
 	if opts != nil {
 		body.Label = opts.Label
 	}
-	var key DeveloperKey
+	var key developerKeyWire
 	if err := a.client.sendJSON(ctx, rc, http.MethodPost, "/v2/admin/developer-keys", body, true, &key); err != nil {
 		return DeveloperKey{}, err
 	}
-	return key, nil
+	return key.value(), nil
 }
 
 // ListDeveloperKeysOptions are the optional parameters of
@@ -432,11 +429,11 @@ func (a *AdminClient) ListDeveloperKeys(ctx context.Context, opts *ListDeveloper
 	if err != nil {
 		return nil, err
 	}
-	var keys []DeveloperKey
+	var keys []developerKeyWire
 	if err := a.client.get(ctx, rc, "/v2/admin/developer-keys", nil, &keys); err != nil {
 		return nil, err
 	}
-	return keys, nil
+	return mapSlice(keys, developerKeyWire.value), nil
 }
 
 // DeactivateDeveloperKey deactivates a developer key, permanently. It returns
@@ -497,11 +494,11 @@ func (a *AdminClient) putDeveloperKey(ctx context.Context, rc *requestConfig, ac
 	for k, v := range fields {
 		body[k] = v
 	}
-	var out DeveloperKey
+	var out developerKeyWire
 	if err := a.client.sendJSON(ctx, rc, http.MethodPut, "/v2/admin/developer-keys/"+action, body, false, &out); err != nil {
 		return DeveloperKey{}, err
 	}
-	return out, nil
+	return out.value(), nil
 }
 
 // adminDate formats t as the UTC calendar day of that moment.
@@ -534,12 +531,12 @@ func (a *AdminClient) GetUsageAnalytics(ctx context.Context, startDate, endDate 
 		q.Set("group_by", string(opts.GroupBy))
 	}
 	var w struct {
-		UsageReport AdminUsageReport `json:"usage_report"`
+		UsageReport adminUsageReportWire `json:"usage_report"`
 	}
 	if err := a.client.get(ctx, rc, "/v2/admin/analytics", q, &w); err != nil {
 		return AdminUsageReport{}, err
 	}
-	return w.UsageReport, nil
+	return w.UsageReport.value(), nil
 }
 
 // GetCustomTagUsageAnalytics returns one page of the usage per custom tag from
@@ -563,12 +560,12 @@ func (a *AdminClient) GetCustomTagUsageAnalytics(ctx context.Context, startDate,
 		}
 	}
 	var w struct {
-		Report CustomTagUsageReport `json:"custom_tag_usage_report"`
+		Report customTagUsageReportWire `json:"custom_tag_usage_report"`
 	}
 	if err := a.client.get(ctx, rc, "/v2/admin/analytics/custom-tags", q, &w); err != nil {
 		return CustomTagUsageReport{}, err
 	}
-	return w.Report, nil
+	return w.Report.value(), nil
 }
 
 // GetLanguagePairUsageAnalytics returns one page of the usage per source and
@@ -597,10 +594,10 @@ func (a *AdminClient) GetLanguagePairUsageAnalytics(ctx context.Context, startDa
 		}
 	}
 	var w struct {
-		Report LanguagePairUsageReport `json:"language_pair_usage_report"`
+		Report languagePairUsageReportWire `json:"language_pair_usage_report"`
 	}
 	if err := a.client.get(ctx, rc, "/v2/admin/analytics/language-pairs", q, &w); err != nil {
 		return LanguagePairUsageReport{}, err
 	}
-	return w.Report, nil
+	return w.Report.value(), nil
 }

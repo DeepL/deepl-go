@@ -126,12 +126,12 @@ type CreateTranslationMemoryImportOptions struct {
 // TranslationMemoryExport is an export job created by
 // [Client.CreateTranslationMemoryExport].
 type TranslationMemoryExport struct {
-	JobID TranslationMemoryJobID
+	JobID TranslationMemoryJobID `json:"job_id"`
 	// TranslationMemoryID is the exported translation memory; "" when absent.
-	TranslationMemoryID TranslationMemoryID
+	TranslationMemoryID TranslationMemoryID `json:"translation_memory_id"`
 	// ReusedExisting reports that the API reused a recent export (200) instead
 	// of starting a new one (202).
-	ReusedExisting bool
+	ReusedExisting bool `json:"reused_existing"`
 }
 
 // TranslationMemoryJobOperation is the kind of a [TranslationMemoryJob]. Open
@@ -158,20 +158,20 @@ const (
 // TranslationMemoryJobResult is the outcome of a [TranslationMemoryJob]. Absent
 // optional fields are zero.
 type TranslationMemoryJobResult struct {
-	Status TranslationMemoryJobStatus
+	Status TranslationMemoryJobStatus `json:"status"`
 	// RequiredAction tells what the job waits for, e.g. the upload.
-	RequiredAction string
+	RequiredAction string `json:"required_action"`
 	// DownloadURL is the pre-signed URL of a completed export.
-	DownloadURL string
+	DownloadURL string `json:"download_url"`
 	// ExpiresAt is when DownloadURL stops working.
-	ExpiresAt time.Time
+	ExpiresAt time.Time `json:"expires_at"`
 	// ErrorMessage is the reason of a failed job.
-	ErrorMessage string
+	ErrorMessage string `json:"error_message"`
 	// TranslationMemoryID is the translation memory a completed import
 	// created; empty for an export job.
-	TranslationMemoryID TranslationMemoryID
+	TranslationMemoryID TranslationMemoryID `json:"translation_memory_id"`
 	// SkippedSegmentCount is the number of segments an import skipped.
-	SkippedSegmentCount int64
+	SkippedSegmentCount int64 `json:"skipped_segment_count"`
 }
 
 // TranslationMemoryJob is a translation memory import or export job, from
@@ -179,26 +179,26 @@ type TranslationMemoryJobResult struct {
 // source_file, a result's status_metadata and error) are flattened. Absent
 // optional fields are zero.
 type TranslationMemoryJob struct {
-	ID TranslationMemoryJobID
+	ID TranslationMemoryJobID `json:"job_id"`
 	// Operation tells whether this is an import or an export job.
-	Operation TranslationMemoryJobOperation
+	Operation TranslationMemoryJobOperation `json:"operation"`
 	// Product is "translation_memory".
-	Product string
+	Product string `json:"product"`
 	// Results holds the job's outcome; the API returns exactly one entry. See
 	// [TranslationMemoryJob.Status].
-	Results      []TranslationMemoryJobResult
-	CreationTime time.Time
-	UpdatedTime  time.Time
+	Results      []TranslationMemoryJobResult `json:"results"`
+	CreationTime time.Time                    `json:"creation_time"`
+	UpdatedTime  time.Time                    `json:"updated_time"`
 	// TranslationMemoryID is the exported translation memory; set on export
 	// jobs only. An import job reports the translation memory it created in
 	// Results[0].TranslationMemoryID.
-	TranslationMemoryID TranslationMemoryID
+	TranslationMemoryID TranslationMemoryID `json:"translation_memory_id"`
 	// DisplayName is the name an import gives the new translation memory.
-	DisplayName string
+	DisplayName string `json:"display_name"`
 	// SourceContentType is the declared content type of an imported file.
-	SourceContentType string
+	SourceContentType string `json:"source_content_type"`
 	// SourceContentLength is the declared size of an imported file.
-	SourceContentLength int64
+	SourceContentLength int64 `json:"source_content_length"`
 }
 
 // Status returns the status of the first entry of Results, or "" if the job has
@@ -244,13 +244,9 @@ type translationMemoryJobWire struct {
 	} `json:"results"`
 }
 
-// UnmarshalJSON decodes the API's nested job object into the flattened fields.
-func (j *TranslationMemoryJob) UnmarshalJSON(b []byte) error {
-	var w translationMemoryJobWire
-	if err := json.Unmarshal(b, &w); err != nil {
-		return err
-	}
-	*j = TranslationMemoryJob{
+// job flattens the API's nested job object.
+func (w translationMemoryJobWire) job() TranslationMemoryJob {
+	j := &TranslationMemoryJob{
 		ID:           w.JobID,
 		Operation:    w.Operation,
 		Product:      w.Product,
@@ -284,7 +280,7 @@ func (j *TranslationMemoryJob) UnmarshalJSON(b []byte) error {
 		}
 		j.Results[i] = res
 	}
-	return nil
+	return *j
 }
 
 // translationMemoryPath returns the translation memory's URL path, or an
@@ -496,11 +492,11 @@ func (c *Client) translationMemoryJob(ctx context.Context, rc *requestConfig, id
 	if id == "" {
 		return TranslationMemoryJob{}, newArgumentError("job id must not be empty")
 	}
-	var j TranslationMemoryJob
-	if err := c.get(ctx, rc, "/v3/translation_memories/jobs/"+escapePath(string(id)), nil, &j); err != nil {
+	var w translationMemoryJobWire
+	if err := c.get(ctx, rc, "/v3/translation_memories/jobs/"+escapePath(string(id)), nil, &w); err != nil {
 		return TranslationMemoryJob{}, err
 	}
-	return j, nil
+	return w.job(), nil
 }
 
 const (

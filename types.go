@@ -42,6 +42,6 @@ const (
 // LanguagePair is a source/target language pair, for example one supported for
 // glossaries.
 type LanguagePair struct {
-	SourceLang string
-	TargetLang string
+	SourceLang string `json:"source_lang"`
+	TargetLang string `json:"target_lang"`
 }
