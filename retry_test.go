@@ -514,3 +514,16 @@ func TestInvalidHeaderIsRejectedBeforeAnyRequest(t *testing.T) {
 		t.Errorf("requests = %d, want 0", s.count())
 	}
 }
+
+func TestDotSegmentIDIsRejectedBeforeAnyRequest(t *testing.T) {
+	s := newStub(t, ok(`{}`))
+	for _, id := range []string{".", ".."} {
+		var ae *deepl.ArgumentError
+		if err := s.client().DeleteGlossary(context.Background(), deepl.GlossaryID(id)); !errors.As(err, &ae) {
+			t.Errorf("id %q: got %v, want *ArgumentError", id, err)
+		}
+	}
+	if s.count() != 0 {
+		t.Errorf("requests = %d, want 0", s.count())
+	}
+}

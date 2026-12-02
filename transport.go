@@ -96,6 +96,9 @@ func (c *Client) executeWith(ctx context.Context, rc *requestConfig, r apiReques
 	if err := rc.checkExtraUsed(); err != nil {
 		return nil, err
 	}
+	if err := checkPathSegments(r.path); err != nil {
+		return nil, err
+	}
 	fullURL := c.serverURL + r.path
 	if r.storageURL != "" {
 		if err := checkStorageURL(r.storageURL); err != nil {
@@ -482,8 +485,22 @@ func (c *Client) setStorageHeaders(req *http.Request, rc *requestConfig, content
 	}
 }
 
-// escapePath escapes one path segment (B10).
+// escapePath escapes one path segment.
 func escapePath(id string) string { return url.PathEscape(id) }
+
+// checkPathSegments rejects an empty, "." or ".." segment in an escaped path,
+// which escaping leaves unchanged and which would address another resource.
+func checkPathSegments(path string) error {
+	if path == "" {
+		return nil
+	}
+	for _, seg := range strings.Split(path[1:], "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return newArgumentError("id must not be empty, \".\" or \"..\"")
+		}
+	}
+	return nil
+}
 
 // encodeQuery encodes a query with a space as %20, never '+' (B10). Encode
 // already turns a literal '+' into %2B.
