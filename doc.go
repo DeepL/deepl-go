@@ -71,8 +71,8 @@
 // # Retries and timeouts
 //
 // Requests are retried on 429, 5xx and transient network failures (timeouts,
-// resets, refused connections, EOF; not TLS errors, a proxy's error answer or
-// other transport errors), up to [WithMaxRetries] times (default 5), with
+// resets, refused connections, EOF, HTTP/2 stream resets; not an unknown host,
+// TLS errors, a proxy's error answer or other transport errors), up to [WithMaxRetries] times (default 5), with
 // exponential backoff from 1 s to 120 s. Calls that create a resource retry only
 // on 429 and on failures before the request was sent. Each attempt has a timeout
 // ([WithRequestTimeout], default 10 s); an attempt that times out matches

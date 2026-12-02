@@ -266,7 +266,7 @@ if err := client.DownloadDocumentFile(ctx, handle, "output.docx"); err != nil {
   file on failure; after a failure `TranslateDocument` may have written part of
   the result to the writer.
 - **`UploadDocument`, `UploadDocumentFile`**: return a `DocumentHandle` (`ID`, a
-  `DocumentID`, and `Key`; its `String` hides the key). `UploadDocumentFile` sends the path's base
+  `DocumentID`, and `Key`; `fmt` and `log/slog` output hide the key). `UploadDocumentFile` sends the path's base
   name. The document is buffered in memory so the request can be retried, and
   one larger than 100 MiB, the largest size the API accepts, is an
   `*ArgumentError`. The upload is never billed twice (see
@@ -1044,7 +1044,8 @@ to 1 GB. The API's error message is truncated to 200 characters.
 #### Retries and timeouts
 
 Requests are retried on 429, 5xx and transient network failures (timeouts,
-connection resets and refusals, EOF, other `net.Error`s), up to `WithMaxRetries`
+connection resets and refusals, EOF, HTTP/2 stream resets, other `net.Error`s except
+an unknown host), up to `WithMaxRetries`
 times (default 5). TLS errors, a proxy's error answer and other transport errors
 (too many redirects, a plain error from a custom `RoundTripper`) are returned at
 once as `ErrConnection` with `ShouldRetry` false. Waits start at 1 s and grow

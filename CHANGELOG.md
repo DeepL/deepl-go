@@ -6,6 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 ### Added
+- `DocumentHandle` implements `slog.LogValuer`, so `log/slog` output redacts the key.
 - Per-request options: every network method ends in `...RequestOption`. `WithHeaders`,
   `WithRequestTimeout` and `WithMaxRetries` also work for one call, and
   `WithExtraBodyParameters` adds fields to one request body. The new types are
@@ -120,7 +121,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   file or an existing output path is a `*fs.PathError` (v1: an `*ArgumentError` and a
   `*DocumentTranslationError` without a handle). Only later failures are wrapped.
 - Transport failures are retried only if they are plausibly transient (timeouts, net
-  errors, EOF, connection reset or refused). Others, such as too many redirects or a
+  errors, EOF, connection reset or refused, HTTP/2 stream resets, a connection cut during
+  the TLS handshake). An unknown host is not retried. Others, such as too many redirects or a
   plain error from a custom `RoundTripper`, are returned at once as `ErrConnection`.
 - `WithServerURL` with a query, fragment or user information is an `*ArgumentError`.
 - An id of `.` or `..` is an `*ArgumentError` before any request.
