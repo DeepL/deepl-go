@@ -4,5 +4,6 @@ This repository adopts the global policy unchanged. It removes no allowed class 
 rule.
 
 As a review-by-risk pilot repository (`P-1`), Gitar rates each merge request against
-`.gitar/config/risk.md`. Gitar approves a Low or Medium rating and leaves a High rating for human
-review. `.gitar/config/merge.md` limits auto-merge to a Low rating.
+`.gitar/config/risk.md`. Gitar approves a Low or Medium rating, unless section 2 of `risk.md`
+blocks it, and leaves a High rating for human review. `.gitar/config/merge.md` limits auto-merge
+to a Low rating.
