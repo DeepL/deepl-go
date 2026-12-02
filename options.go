@@ -133,7 +133,8 @@ func checkTimeout(d time.Duration) error {
 
 // WithServerURL overrides the API server URL, for example to use a mock server
 // or a regional endpoint. It must be an absolute http or https URL with a host;
-// a path prefix is kept.
+// a path prefix is kept. A query, a fragment or user information is an
+// [*ArgumentError].
 func WithServerURL(rawURL string) ClientOption {
 	return clientOptionFunc(func(c *clientConfig) error {
 		c.serverURL = rawURL

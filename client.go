@@ -78,8 +78,10 @@ func newClient(rawKey, keyName string, defaultServer func(key string) string, op
 	serverURL := cfg.serverURL
 	if serverURL == "" {
 		serverURL = defaultServer(key)
-	} else if _, err := parseAbsoluteURL(serverURL, "server URL"); err != nil {
+	} else if u, err := parseAbsoluteURL(serverURL, "server URL"); err != nil {
 		return nil, err
+	} else if u.User != nil || strings.ContainsAny(serverURL, "?#") {
+		return nil, newArgumentError("server URL must not have a query, a fragment or user information")
 	}
 
 	httpClient, err := buildHTTPClient(&cfg)
