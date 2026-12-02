@@ -32,7 +32,7 @@ func TestLiveStyleProfile(t *testing.T) {
 		t.Fatalf("get: %+v, %v", fetched, err)
 	}
 
-	all, err := c.ListStyleProfiles(ctx, &deepl.ListStyleProfilesOptions{PageSize: deepl.Ptr(100)})
+	all, err := c.ListStyleProfiles(ctx, &deepl.ListStyleProfilesOptions{PageSize: 100})
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -76,7 +76,7 @@ func TestLiveStyleRule(t *testing.T) {
 		t.Fatalf("create: got %+v", sr)
 	}
 
-	page, err := c.ListStyleRules(ctx, &deepl.ListStyleRulesOptions{PageSize: deepl.Ptr(100)})
+	page, err := c.ListStyleRules(ctx, &deepl.ListStyleRulesOptions{PageSize: 100})
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}

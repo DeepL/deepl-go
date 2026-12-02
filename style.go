@@ -54,13 +54,14 @@ type StyleRulesPage struct {
 // ListStyleRulesOptions are the optional parameters of
 // [Client.ListStyleRules]. Unset fields are not sent.
 type ListStyleRulesOptions struct {
-	// Page is the 0-based page; the API defaults to 0.
-	Page *int
-	// PageSize is the number of style rule lists per page; the API defaults
-	// to 10.
-	PageSize *int
-	// Detailed includes each list's configured rules and custom instructions.
-	Detailed *bool
+	// Page is the 0-based page; 0 is not sent and is the API default.
+	Page int
+	// PageSize is the number of style rule lists per page; 0 is not sent and
+	// the API defaults to 10.
+	PageSize int
+	// Detailed includes each list's configured rules and custom instructions;
+	// false is not sent and is the API default.
+	Detailed bool
 }
 
 // CreateStyleRuleOptions are the optional parameters of [Client.CreateStyleRule].
@@ -136,14 +137,14 @@ func (c *Client) ListStyleRules(ctx context.Context, opts *ListStyleRulesOptions
 	}
 	q := url.Values{}
 	if opts != nil {
-		if opts.Page != nil {
-			q.Set("page", strconv.Itoa(*opts.Page))
+		if opts.Page != 0 {
+			q.Set("page", strconv.Itoa(opts.Page))
 		}
-		if opts.PageSize != nil {
-			q.Set("page_size", strconv.Itoa(*opts.PageSize))
+		if opts.PageSize != 0 {
+			q.Set("page_size", strconv.Itoa(opts.PageSize))
 		}
-		if opts.Detailed != nil {
-			q.Set("detailed", strconv.FormatBool(*opts.Detailed))
+		if opts.Detailed {
+			q.Set("detailed", "true")
 		}
 	}
 	var page StyleRulesPage

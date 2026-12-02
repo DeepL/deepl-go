@@ -36,11 +36,11 @@ type TranslationMemoriesPage struct {
 // ListTranslationMemoriesOptions are the optional parameters of
 // [Client.ListTranslationMemories]. Unset fields are not sent.
 type ListTranslationMemoriesOptions struct {
-	// Page is the 0-based page; the API defaults to 0.
-	Page *int
-	// PageSize is the number of translation memories per page; the API
-	// defaults to 10 and caps it at 100.
-	PageSize *int
+	// Page is the 0-based page; 0 is not sent and is the API default.
+	Page int
+	// PageSize is the number of translation memories per page; 0 is not sent
+	// and the API defaults to 10 and caps it at 100.
+	PageSize int
 }
 
 // TranslationMemoryTargetSegment is one translation of a
@@ -86,18 +86,18 @@ type TranslationMemorySegmentsPage struct {
 // ListTranslationMemorySegmentsOptions are the optional parameters of
 // [Client.ListTranslationMemorySegments]. Unset fields are not sent.
 type ListTranslationMemorySegmentsOptions struct {
-	// PageSize is the number of segments per page, 1..100; the API defaults
-	// to 50.
-	PageSize *int
+	// PageSize is the number of segments per page, 1..100; 0 is not sent and
+	// the API defaults to 50.
+	PageSize int
 	// PageCursor is the NextPageCursor of the previous page; "" fetches the
 	// first page.
 	PageCursor string
 	// FilterText returns only segments whose source or a translation contains
 	// it; at least 2 characters.
 	FilterText string
-	// FilterCaseSensitive matches FilterText case-sensitively; the API
-	// defaults to false.
-	FilterCaseSensitive *bool
+	// FilterCaseSensitive matches FilterText case-sensitively; false is not
+	// sent and is the API default.
+	FilterCaseSensitive bool
 }
 
 // TranslationMemoryImport is an import job created by
@@ -280,11 +280,11 @@ func (c *Client) ListTranslationMemories(ctx context.Context, opts *ListTranslat
 	}
 	q := url.Values{}
 	if opts != nil {
-		if opts.Page != nil {
-			q.Set("page", strconv.Itoa(*opts.Page))
+		if opts.Page != 0 {
+			q.Set("page", strconv.Itoa(opts.Page))
 		}
-		if opts.PageSize != nil {
-			q.Set("page_size", strconv.Itoa(*opts.PageSize))
+		if opts.PageSize != 0 {
+			q.Set("page_size", strconv.Itoa(opts.PageSize))
 		}
 	}
 	var page TranslationMemoriesPage
@@ -342,8 +342,8 @@ func (c *Client) ListTranslationMemorySegments(ctx context.Context, id Translati
 	}
 	q := url.Values{}
 	if opts != nil {
-		if opts.PageSize != nil {
-			q.Set("page_size", strconv.Itoa(*opts.PageSize))
+		if opts.PageSize != 0 {
+			q.Set("page_size", strconv.Itoa(opts.PageSize))
 		}
 		if opts.PageCursor != "" {
 			q.Set("page_cursor", opts.PageCursor)
@@ -351,8 +351,8 @@ func (c *Client) ListTranslationMemorySegments(ctx context.Context, id Translati
 		if opts.FilterText != "" {
 			q.Set("filter_text", opts.FilterText)
 		}
-		if opts.FilterCaseSensitive != nil {
-			q.Set("filter_case_sensitive", strconv.FormatBool(*opts.FilterCaseSensitive))
+		if opts.FilterCaseSensitive {
+			q.Set("filter_case_sensitive", "true")
 		}
 	}
 	var page TranslationMemorySegmentsPage

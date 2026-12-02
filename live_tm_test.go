@@ -79,7 +79,7 @@ func TestLiveTranslationMemory(t *testing.T) {
 
 	found := false
 	for page := 0; !found && page < 20; page++ {
-		list, err := c.ListTranslationMemories(ctx, &deepl.ListTranslationMemoriesOptions{Page: deepl.Ptr(page), PageSize: deepl.Ptr(100)})
+		list, err := c.ListTranslationMemories(ctx, &deepl.ListTranslationMemoriesOptions{Page: page, PageSize: 100})
 		if err != nil {
 			t.Fatalf("list: %v", err)
 		}
@@ -94,7 +94,7 @@ func TestLiveTranslationMemory(t *testing.T) {
 		t.Errorf("list does not contain %s", tmID)
 	}
 
-	segs, err := c.ListTranslationMemorySegments(ctx, tm.ID, &deepl.ListTranslationMemorySegmentsOptions{PageSize: deepl.Ptr(10)})
+	segs, err := c.ListTranslationMemorySegments(ctx, tm.ID, &deepl.ListTranslationMemorySegmentsOptions{PageSize: 10})
 	if err != nil || len(segs.Segments) == 0 || segs.Segments[0].SourceSegmentID == "" {
 		t.Fatalf("segments: %+v, %v", segs, err)
 	}

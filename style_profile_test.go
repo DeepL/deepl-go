@@ -54,8 +54,8 @@ func TestListStyleProfiles(t *testing.T) {
 		query string
 	}{
 		{"nil options", nil, ""},
-		{"page and page size", &deepl.ListStyleProfilesOptions{Page: deepl.Ptr(2), PageSize: deepl.Ptr(25)}, "page=2&page_size=25"},
-		{"zero page", &deepl.ListStyleProfilesOptions{Page: deepl.Ptr(0)}, "page=0"},
+		{"page and page size", &deepl.ListStyleProfilesOptions{Page: 2, PageSize: 25}, "page=2&page_size=25"},
+		{"zero values are not sent", &deepl.ListStyleProfilesOptions{}, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

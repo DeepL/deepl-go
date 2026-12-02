@@ -45,8 +45,9 @@ func TestListTranslationMemories(t *testing.T) {
 		query string
 	}{
 		{"nil options", nil, ""},
-		{"page and page size", &deepl.ListTranslationMemoriesOptions{Page: deepl.Ptr(0), PageSize: deepl.Ptr(25)}, "page=0&page_size=25"},
-		{"page size only", &deepl.ListTranslationMemoriesOptions{PageSize: deepl.Ptr(100)}, "page_size=100"},
+		{"page and page size", &deepl.ListTranslationMemoriesOptions{Page: 1, PageSize: 25}, "page=1&page_size=25"},
+		{"page size only", &deepl.ListTranslationMemoriesOptions{PageSize: 100}, "page_size=100"},
+		{"zero values are not sent", &deepl.ListTranslationMemoriesOptions{}, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -121,10 +122,10 @@ func TestListTranslationMemorySegments(t *testing.T) {
 	}{
 		{"nil options", nil, "", ""},
 		{"all options", &deepl.ListTranslationMemorySegmentsOptions{
-			PageSize: deepl.Ptr(20), PageCursor: "abc+/=", FilterText: "governed by", FilterCaseSensitive: deepl.Ptr(false),
-		}, "page_size=20&page_cursor=abc%2B%2F%3D&filter_text=governed%20by&filter_case_sensitive=false",
-			"filter_case_sensitive=false&filter_text=governed%20by&page_cursor=abc%2B%2F%3D&page_size=20"},
-		{"case sensitive", &deepl.ListTranslationMemorySegmentsOptions{FilterText: "Hi", FilterCaseSensitive: deepl.Ptr(true)},
+			PageSize: 20, PageCursor: "abc+/=", FilterText: "governed by",
+		}, "page_size=20&page_cursor=abc%2B%2F%3D&filter_text=governed%20by",
+			"filter_text=governed%20by&page_cursor=abc%2B%2F%3D&page_size=20"},
+		{"case sensitive", &deepl.ListTranslationMemorySegmentsOptions{FilterText: "Hi", FilterCaseSensitive: true},
 			"filter_text=Hi&filter_case_sensitive=true", ""},
 	}
 	for _, tc := range cases {

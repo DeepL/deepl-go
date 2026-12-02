@@ -87,10 +87,9 @@ func TestListStyleRules(t *testing.T) {
 		want  deepl.StyleRule
 	}{
 		{"nil options", nil, "", styleBareJSON, wantStyleBare},
-		{"all options", &deepl.ListStyleRulesOptions{Page: deepl.Ptr(2), PageSize: deepl.Ptr(25), Detailed: deepl.Ptr(true)},
+		{"all options", &deepl.ListStyleRulesOptions{Page: 2, PageSize: 25, Detailed: true},
 			"page=2&page_size=25&detailed=true", styleJSON, wantStyle},
-		{"zero values", &deepl.ListStyleRulesOptions{Page: deepl.Ptr(0), Detailed: deepl.Ptr(false)},
-			"page=0&detailed=false", styleBareJSON, wantStyleBare},
+		{"zero values are not sent", &deepl.ListStyleRulesOptions{}, "", styleBareJSON, wantStyleBare},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

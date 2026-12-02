@@ -41,11 +41,11 @@ type StyleProfilesPage struct {
 // ListStyleProfilesOptions are the optional parameters of
 // [Client.ListStyleProfiles]. Unset fields are not sent.
 type ListStyleProfilesOptions struct {
-	// Page is the 0-based page; the API defaults to 0.
-	Page *int
-	// PageSize is the number of style profiles per page; the API defaults to
-	// 10 and caps it at 100.
-	PageSize *int
+	// Page is the 0-based page; 0 is not sent and is the API default.
+	Page int
+	// PageSize is the number of style profiles per page; 0 is not sent and
+	// the API defaults to 10 and caps it at 100.
+	PageSize int
 }
 
 // CreateStyleProfileOptions are the optional parameters of
@@ -148,11 +148,11 @@ func (c *Client) ListStyleProfiles(ctx context.Context, opts *ListStyleProfilesO
 	}
 	q := url.Values{}
 	if opts != nil {
-		if opts.Page != nil {
-			q.Set("page", strconv.Itoa(*opts.Page))
+		if opts.Page != 0 {
+			q.Set("page", strconv.Itoa(opts.Page))
 		}
-		if opts.PageSize != nil {
-			q.Set("page_size", strconv.Itoa(*opts.PageSize))
+		if opts.PageSize != 0 {
+			q.Set("page_size", strconv.Itoa(opts.PageSize))
 		}
 	}
 	var page StyleProfilesPage
