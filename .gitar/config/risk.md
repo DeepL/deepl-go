@@ -13,8 +13,10 @@ An MR is **High** risk when it does any of the following:
   field, constant, option (`With*`) or error (`ErrAuthorization`, `*Error`, `*ArgumentError` and
   the others in `errors.go`), changes a signature, field type or default value, or changes the
   behavior of an existing exported function.
-- Raises the minimum supported Go version: the `go` directive in `go.mod`.
-- Changes the module path in `go.mod`, or adds a dependency to `go.mod`.
+- Raises the minimum supported Go version (the `go` directive in `go.mod`), or changes the Go
+  version of the `msrv_*` or `min-toolchain` jobs.
+- Changes the module path in `go.mod`, or adds, removes or updates a dependency in `go.mod`. It
+  changes what users of the module install.
 - Changes how the library builds and sends requests: server URL selection and the Free/Pro
   endpoint detection (`freeServerURL`, `proServerURL`, `IsFreeAccountAuthKey`, `New` in
   `client.go`), the `Authorization` or `User-Agent` header (`auth.go`, `setHeaders` in
@@ -22,10 +24,11 @@ An MR is **High** risk when it does any of the following:
   proxy or TLS handling (`buildHTTPClient` in `client.go`, `transport.go`).
 - Changes input checks or redaction: `validateMultipartFilename`, `checkStorageURL`, `stripURL`,
   or the `String`/`GoString` methods of `authKey`.
-- Changes how a release is cut or published: `.releaserc.mjs`, `.bumpversion.toml`,
-  `.github/workflows/release.yml`.
-- Removes, skips or weakens a check job in `.gitlab-ci.yml` or `.github/workflows/ci.yml`,
-  or changes the Go version of the `msrv_*` or `min-toolchain` jobs.
+- Cuts a release or changes how one is cut or published: it updates the `Version` constant in
+  `client.go`, moves the `[Unreleased]` section of `CHANGELOG.md`, or changes `.releaserc.mjs`,
+  `.bumpversion.toml` or `.github/workflows/release.yml`.
+- Changes `.auto-approve.yaml` or the Renovate config (`renovate.json` or `renovate.json5`).
+  They decide which merge requests bots approve or merge without a review.
 - Changes `ci/clean-repo-lint.sh`, or adds an internal URL, internal hostname, team chat
   channel or person's name to any tracked file. The repository is mirrored to public GitHub.
 
@@ -35,7 +38,8 @@ An MR is **Medium** risk when it does any of the following and nothing in the Hi
 
 - Changes logic in a non-test `.go` file in the repository root, or in `examples/**`.
 - Removes a test case or weakens an assertion in a `*_test.go` file.
-- Changes CI configuration (`.gitlab-ci.yml`, `.github/workflows/**`, `.golangci.yml`) in
+- Removes, skips or weakens a check job in `.gitlab-ci.yml` or `.github/workflows/ci.yml`, or
+  changes CI configuration (`.gitlab-ci.yml`, `.github/workflows/**`, `.golangci.yml`) in
   another way.
 - Changes more than 10 non-test `.go` files or 400 lines outside tests and documentation.
 
