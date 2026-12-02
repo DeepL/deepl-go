@@ -40,13 +40,16 @@ var (
 
 // Error is any failure the DeepL API or the connection to it produced, including
 // a success response that could not be parsed. Match its kind with [errors.Is]
-// against the Err* sentinels and read its fields with [errors.As].
+// against the Err* sentinels and read its fields with [errors.As]. The sentinels
+// are only for matching: no function returns one by value.
 type Error struct {
 	// Message is the API's error message (truncated), or a description of the
 	// connection or parsing failure.
 	Message string
-	// StatusCode is the status of the failed response, or 0 when no response
-	// arrived.
+	// StatusCode is the status of the failed response. It is 0 when no response
+	// arrived, and also when the failure was found in a successful (2xx)
+	// response: a document translation or translation memory job that failed,
+	// or a glossary dictionary that is not in the entries response.
 	StatusCode int
 	// ShouldRetry reports whether repeating the call could succeed.
 	ShouldRetry bool
@@ -118,8 +121,8 @@ func (e *ArgumentError) Error() string { return "deepl: invalid argument: " + e.
 
 func newArgumentError(msg string) *ArgumentError { return &ArgumentError{Message: msg} }
 
-// DocumentTranslationError is a failure of [Client.TranslateDocument] after the
-// upload succeeded. Handle identifies the (already billed) document, so the
+// DocumentTranslationError is a failure of [Client.TranslateDocument] or
+// [Client.TranslateDocumentFile] after the upload succeeded. Handle identifies the (already billed) document, so the
 // caller can wait for and download the translation without uploading again.
 // Every later failure is wrapped, a cancelled or expired ctx included;
 // [errors.Is] and [errors.As] reach the cause through Unwrap.
