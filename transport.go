@@ -29,6 +29,9 @@ const (
 	maxJSONBody = 10 * 1024 * 1024
 	// maxErrorBodyRead caps how much of a non-success body is read for the error.
 	maxErrorBodyRead = 8 * 1024
+	// maxErrorBodyDrain caps what is read from an error response before its body
+	// is closed, so the connection can be kept alive.
+	maxErrorBodyDrain = 64 * 1024
 )
 
 // apiRequest describes one DeepL API call; execute sends it once per attempt.
@@ -230,6 +233,8 @@ func (c *Client) attempt(ctx context.Context, rc *requestConfig, r apiRequest, f
 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyRead))
+		// Draining a small remainder lets the connection be reused.
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrorBodyDrain-maxErrorBodyRead))
 		_ = resp.Body.Close()
 		release()
 		retry := isRetryableStatus(resp.StatusCode)
