@@ -197,8 +197,8 @@ func (c *Client) translate(ctx context.Context, rc *requestConfig, texts []strin
 		return nil, err
 	}
 	if len(resp.Translations) != len(texts) {
-		return nil, &Error{Message: fmt.Sprintf("expected %d translations in the response, received %d",
-			len(texts), len(resp.Translations))}
+		return nil, decodeError(http.StatusOK, fmt.Sprintf("expected %d translations, received %d",
+			len(texts), len(resp.Translations)))
 	}
 	return resp.Translations, nil
 }

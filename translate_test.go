@@ -259,8 +259,8 @@ func TestTranslateTextsMoreResultsThanTexts(t *testing.T) {
 	s := newStub(t, ok(`{"translations":[{"detected_source_language":"EN","text":"a","billed_characters":1},{"detected_source_language":"EN","text":"b","billed_characters":1}]}`))
 	_, err := s.client().TranslateText(context.Background(), "Hello", "DE", nil)
 	var e *deepl.Error
-	if !errors.As(err, &e) || e.StatusCode != 0 {
-		t.Fatalf("err = %v, want *deepl.Error without a status", err)
+	if !errors.As(err, &e) || e.StatusCode != 200 || !strings.Contains(e.Message, "failed to decode") {
+		t.Fatalf("err = %v, want a decode *deepl.Error with status 200", err)
 	}
 }
 

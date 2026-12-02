@@ -177,8 +177,8 @@ func (c *Client) write(ctx context.Context, rc *requestConfig, path string, req 
 		return nil, err
 	}
 	if len(resp.Improvements) != len(req.Text) {
-		return nil, &Error{Message: fmt.Sprintf("expected %d improvements in the response, received %d",
-			len(req.Text), len(resp.Improvements))}
+		return nil, decodeError(http.StatusOK, fmt.Sprintf("expected %d improvements, received %d",
+			len(req.Text), len(resp.Improvements)))
 	}
 	return resp.Improvements, nil
 }
