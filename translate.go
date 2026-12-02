@@ -35,8 +35,8 @@ type ModelType string
 
 const (
 	ModelTypeQualityOptimized ModelType = "quality_optimized"
-	// ModelTypePreferQualityOptimized uses the quality-optimized model if it is
-	// available for the request, and falls back to the default model otherwise.
+	// ModelTypePreferQualityOptimized is a legacy value that currently behaves
+	// like ModelTypeQualityOptimized.
 	ModelTypePreferQualityOptimized ModelType = "prefer_quality_optimized"
 	ModelTypeLatencyOptimized       ModelType = "latency_optimized"
 )
