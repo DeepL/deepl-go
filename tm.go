@@ -765,6 +765,10 @@ func (c *Client) ImportTranslationMemoryFile(ctx context.Context, inputPath stri
 		return TranslationMemoryJob{}, err
 	}
 	defer func() { _ = f.Close() }()
+	// Reject an oversize file before reading it into memory.
+	if fi, err := f.Stat(); err == nil && fi.Mode().IsRegular() && fi.Size() > maxTMUploadBytes {
+		return TranslationMemoryJob{}, newArgumentError("content exceeds the upload size limit of " + strconv.Itoa(maxTMUploadBytes) + " bytes")
+	}
 	content, err := readTMContent(f)
 	if err != nil {
 		return TranslationMemoryJob{}, err
