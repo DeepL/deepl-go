@@ -139,7 +139,7 @@ func (c *Client) TranslateDocument(ctx context.Context, r io.Reader, filename st
 	if w == nil {
 		return DocumentStatus{}, newArgumentError("writer must not be nil")
 	}
-	return c.translateDocument(ctx, rc, r, filename, fields, func(h DocumentHandle) error {
+	return c.translateDocument(ctx, rc, r, filename, fields, func(rc *requestConfig, h DocumentHandle) error {
 		return c.downloadDocument(ctx, rc, h, w)
 	})
 }
@@ -174,7 +174,7 @@ func (c *Client) TranslateDocumentFile(ctx context.Context, inputPath, outputPat
 	if err != nil {
 		return DocumentStatus{}, err
 	}
-	status, err := c.translateDocument(ctx, rc, in, filepath.Base(inputPath), fields, func(h DocumentHandle) error {
+	status, err := c.translateDocument(ctx, rc, in, filepath.Base(inputPath), fields, func(rc *requestConfig, h DocumentHandle) error {
 		err := c.downloadDocumentToFile(ctx, rc, h, out)
 		if closeErr := out.Close(); err == nil {
 			err = closeErr
@@ -188,9 +188,10 @@ func (c *Client) TranslateDocumentFile(ctx context.Context, inputPath, outputPat
 	return status, err
 }
 
-// translateDocument uploads r, waits for the translation and calls download.
-// Every error after the upload is wrapped with the handle.
-func (c *Client) translateDocument(ctx context.Context, rc *requestConfig, r io.Reader, filename string, fields []formField, download func(DocumentHandle) error) (DocumentStatus, error) {
+// translateDocument uploads r, waits for the translation and calls download
+// with the config of the follow-up requests. Every error after the upload is
+// wrapped with the handle.
+func (c *Client) translateDocument(ctx context.Context, rc *requestConfig, r io.Reader, filename string, fields []formField, download func(*requestConfig, DocumentHandle) error) (DocumentStatus, error) {
 	h, err := c.uploadDocument(ctx, rc, r, filename, fields)
 	if err != nil {
 		return DocumentStatus{}, err
@@ -199,7 +200,7 @@ func (c *Client) translateDocument(ctx context.Context, rc *requestConfig, r io.
 	rc = rc.withoutExtra()
 	status, err := c.waitForDocument(ctx, rc, h)
 	if err == nil {
-		err = download(h)
+		err = download(rc, h)
 	}
 	if err != nil {
 		return status, &DocumentTranslationError{Handle: h, Err: err}

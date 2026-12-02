@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -450,6 +451,16 @@ type documentServer struct {
 	uploadStatus, docStatus, resultStatus int
 	docBody                               string
 	hits                                  atomic.Int32
+	// followUps records the bodies of the status and result requests.
+	mu        sync.Mutex
+	followUps []string
+}
+
+func (d *documentServer) record(r *http.Request) {
+	b, _ := io.ReadAll(r.Body)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.followUps = append(d.followUps, string(b))
 }
 
 func (d *documentServer) start(t *testing.T) *httptest.Server {
@@ -466,14 +477,16 @@ func (d *documentServer) start(t *testing.T) *httptest.Server {
 	mux.HandleFunc("/v2/document", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, d.uploadStatus, `{"document_id":"doc-1","document_key":"key-1"}`)
 	})
-	mux.HandleFunc("/v2/document/doc-1", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("/v2/document/doc-1", func(w http.ResponseWriter, r *http.Request) {
+		d.record(r)
 		body := d.docBody
 		if body == "" {
 			body = `{"document_id":"doc-1","status":"done","billed_characters":5}`
 		}
 		reply(w, d.docStatus, body)
 	})
-	mux.HandleFunc("/v2/document/doc-1/result", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("/v2/document/doc-1/result", func(w http.ResponseWriter, r *http.Request) {
+		d.record(r)
 		reply(w, d.resultStatus, "Hallo, Welt!")
 	})
 	server := httptest.NewServer(mux)
@@ -510,6 +523,31 @@ func TestTranslateDocumentReaderToWriter(t *testing.T) {
 	}
 	if buf.String() != "Hallo, Welt!" {
 		t.Errorf("output = %q", buf.String())
+	}
+}
+
+func TestTranslateDocumentSendsExtraBodyParametersWithTheUploadOnly(t *testing.T) {
+	extra := deepl.WithExtraBodyParameters(map[string]any{"x": 1})
+	for name, call := range map[string]func(c *deepl.Client) error{
+		"writer": func(c *deepl.Client) error {
+			_, err := c.TranslateDocument(context.Background(), strings.NewReader("Hello"), "in.txt", io.Discard, "DE", nil, extra)
+			return err
+		},
+		"file": func(c *deepl.Client) error {
+			_, err := c.TranslateDocumentFile(context.Background(), writeInput(t, "Hello"), filepath.Join(t.TempDir(), "out.txt"), "DE", nil, extra)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := &documentServer{}
+			if err := call(clientFor(t, d.start(t))); err != nil {
+				t.Fatal(err)
+			}
+			want := []string{`{"document_key":"key-1"}`, `{"document_key":"key-1"}`}
+			if !reflect.DeepEqual(d.followUps, want) {
+				t.Errorf("status and result bodies = %q, want %q", d.followUps, want)
+			}
+		})
 	}
 }
 
