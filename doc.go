@@ -2,7 +2,8 @@
 //
 // Create a [Client] with [New]; it auto-detects the Free vs Pro endpoint from
 // the auth key (a ":fx" suffix denotes a Free-tier key). Every network method
-// takes a [context.Context] and returns a typed value and an error.
+// takes a [context.Context] and returns an error, with a typed value where the call
+// has a result.
 //
 //	client, err := deepl.New("your-key:fx")
 //	if err != nil {
@@ -25,8 +26,9 @@
 //
 // Required values are positional. Optional values are fields of a per-method
 // options struct, passed as a trailing pointer (nil for none). Unset fields are
-// not sent: empty strings, nil slices and nil pointers; set pointer fields with
-// [Ptr].
+// not sent: empty strings, zero numbers, false, nil slices and nil pointers.
+// Pointer fields are used only where zero or false is a valid value of its own;
+// set them with [Ptr].
 //
 // Methods that accept one text or a list come in pairs: [Client.TranslateText]
 // and [Client.TranslateTexts], [Client.RephraseText] and [Client.RephraseTexts],
@@ -34,17 +36,23 @@
 // type, such as [GlossaryID], which the resource's ID field also holds. Enum
 // types are named strings: any other value is sent as given, and unknown values
 // in responses are kept. Absent response values are zero values; pointers are
-// used only where zero is a valid value of its own.
+// used only where zero is a valid value of its own. Response models carry
+// snake_case JSON tags and round-trip through encoding/json.
+//
+// An id is checked before any request: an empty id, "." and ".." are an
+// [*ArgumentError]. [WithServerURL] must be an absolute http or https URL
+// without query, fragment or user information, and [WithHeaders] names and
+// values must be valid HTTP header fields.
 //
 // # Per-request options
 //
 // Every network method ends in trailing [RequestOption] values, which apply to
-// one call: [WithHeaders], [WithTimeout] and [WithMaxRetries] override the
+// one call: [WithHeaders], [WithRequestTimeout] and [WithMaxRetries] override the
 // client's settings, and [WithExtraBodyParameters] adds fields to the request
 // body.
 //
 //	result, err := client.TranslateText(ctx, "Hello", "DE", nil,
-//		deepl.WithTimeout(30*time.Second), deepl.WithMaxRetries(0))
+//		deepl.WithRequestTimeout(30*time.Second), deepl.WithMaxRetries(0))
 //
 // # Errors
 //
@@ -54,16 +62,22 @@
 // [ErrQuotaExceeded], [ErrConnection], [ErrDocumentNotReady],
 // [ErrDocumentTranslationFailed] and [ErrTranslationMemoryJobFailed]. Invalid
 // arguments are an [*ArgumentError], returned before any request. A cancelled or
-// expired ctx is returned as ctx.Err(), except by the wrapping helpers below.
+// expired ctx is returned as ctx.Err(), except by the wrapping helpers below. An
+// attempt that timed out also matches [context.DeadlineExceeded]: check
+// ctx.Err() to tell it from an expired ctx.
 //
 // # Retries and timeouts
 //
-// Requests are retried on 429, 5xx and network failures (not on TLS errors or a
-// proxy's error answer), up to [WithMaxRetries] times (default 5), with
+// Requests are retried on 429, 5xx and transient network failures (timeouts,
+// resets, refused connections, EOF; not TLS errors, a proxy's error answer or
+// other transport errors), up to [WithMaxRetries] times (default 5), with
 // exponential backoff from 1 s to 120 s. Calls that create a resource retry only
 // on 429 and on failures before the request was sent. Each attempt has a timeout
-// ([WithTimeout], default 10 s); an attempt that times out matches [ErrConnection]
-// and [context.DeadlineExceeded]. The deadline of ctx bounds the whole call.
+// ([WithRequestTimeout], default 10 s); an attempt that times out matches
+// [ErrConnection] and [context.DeadlineExceeded], and a timed-out translate or
+// write request is sent again and may be billed again. For a streamed download
+// the timeout is an idle timeout between body reads. The deadline of ctx bounds
+// the whole call.
 //
 // # Waiting
 //
