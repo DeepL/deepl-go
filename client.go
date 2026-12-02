@@ -3,6 +3,7 @@ package deepl
 import (
 	"context"
 	"crypto/tls"
+	"net"
 	"net/http"
 	"net/url"
 	"runtime"
@@ -111,6 +112,27 @@ func parseAbsoluteURL(raw, what string) (*url.URL, error) {
 	return u, nil
 }
 
+// defaultTransport clones http.DefaultTransport to keep its dial and TLS
+// handshake timeouts. When the program replaced it with another RoundTripper, it
+// builds a transport with net/http's defaults.
+func defaultTransport() *http.Transport {
+	if t, ok := http.DefaultTransport.(*http.Transport); ok {
+		return t.Clone()
+	}
+	return &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{
+			Timeout:   30 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          100,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+	}
+}
+
 func buildHTTPClient(cfg *clientConfig) (*http.Client, error) {
 	var proxyURL *url.URL
 	if cfg.proxy != "" {
@@ -129,8 +151,7 @@ func buildHTTPClient(cfg *clientConfig) (*http.Client, error) {
 		}
 		return cfg.httpClient, nil
 	}
-	// Clone the default transport to keep its dial and TLS handshake timeouts.
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport := defaultTransport()
 	transport.OnProxyConnectResponse = onProxyConnectResponse
 	if proxyURL != nil {
 		transport.Proxy = http.ProxyURL(proxyURL)

@@ -414,3 +414,23 @@ func TestWithSendPlatformInfoFalse(t *testing.T) {
 		t.Errorf("User-Agent = %q, want only the SDK name and version", ua)
 	}
 }
+
+type plainRoundTripper struct{}
+
+func (plainRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("not used")
+}
+
+func TestNewWithReplacedDefaultTransport(t *testing.T) {
+	orig := http.DefaultTransport
+	http.DefaultTransport = plainRoundTripper{}
+	t.Cleanup(func() { http.DefaultTransport = orig })
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"character_count":1,"character_limit":2}`))
+	}))
+	defer server.Close()
+	c := clientFor(t, server)
+	if _, err := c.GetUsage(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
