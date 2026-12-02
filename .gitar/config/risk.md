@@ -51,12 +51,3 @@ On top of the central criteria, Gitar must **not** approve an MR when:
   `*_test.go` file.
 - The MR adds an exported identifier or changes user-visible behavior and adds no entry under
   `## [Unreleased]` in `CHANGELOG.md`.
-
-## 3. Auto-apply criteria
-
-Gitar must **not** apply changes on its own when:
-
-- The change touches an exported identifier or `go.mod`.
-- The change alters behavior: logic, defaults, retries, timeouts or error handling.
-- The change touches the `Version` constant in `client.go`, `.bumpversion.toml`, or a released
-  section of `CHANGELOG.md` (any section below `## [Unreleased]`).
