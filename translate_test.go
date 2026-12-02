@@ -234,7 +234,7 @@ func TestWithExtraBodyParameters(t *testing.T) {
 
 func TestWithExtraBodyParametersOnBodylessMethod(t *testing.T) {
 	s := newStub(t, ok(`[]`))
-	_, err := s.client().GetSourceLanguages(context.Background(), deepl.WithExtraBodyParameters(map[string]any{"x": 1}))
+	_, err := s.client().ListSourceLanguages(context.Background(), nil, deepl.WithExtraBodyParameters(map[string]any{"x": 1}))
 	var ae *deepl.ArgumentError
 	if !errors.As(err, &ae) || s.count() != 0 {
 		t.Fatalf("err = %v, requests = %d, want *ArgumentError without a request", err, s.count())
@@ -267,10 +267,10 @@ func TestTranslateTextsMoreResultsThanTexts(t *testing.T) {
 func TestPerCallHeadersDoNotLeak(t *testing.T) {
 	s := newStub(t, ok(`[]`))
 	c := s.client(deepl.WithHeaders(map[string]string{"X-Client": "1"}))
-	if _, err := c.GetSourceLanguages(context.Background(), deepl.WithHeaders(map[string]string{"X-Call": "1", "x-client": "call"})); err != nil {
+	if _, err := c.ListSourceLanguages(context.Background(), nil, deepl.WithHeaders(map[string]string{"X-Call": "1", "x-client": "call"})); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.GetSourceLanguages(context.Background()); err != nil {
+	if _, err := c.ListSourceLanguages(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
 	first, second := s.requests[0].Header, s.requests[1].Header

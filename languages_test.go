@@ -104,9 +104,9 @@ const translateTextLanguages = `[
 {"lang":"ja","name":"Japanese","status":"stable","usable_as_source":true,"usable_as_target":false,"features":{}},
 {"lang":"en-GB","name":"English (British)","status":"stable","usable_as_source":false,"usable_as_target":true}]`
 
-func TestGetSourceLanguages(t *testing.T) {
+func TestListSourceLanguages(t *testing.T) {
 	s := newStub(t, ok(translateTextLanguages))
-	langs, err := s.client().GetSourceLanguages(context.Background())
+	langs, err := s.client().ListSourceLanguages(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,9 +117,9 @@ func TestGetSourceLanguages(t *testing.T) {
 	assertRequest(t, s.only(), "GET", "/v3/languages", "resource=translate_text", "")
 }
 
-func TestGetTargetLanguages(t *testing.T) {
+func TestListTargetLanguages(t *testing.T) {
 	s := newStub(t, ok(translateTextLanguages))
-	langs, err := s.client().GetTargetLanguages(context.Background())
+	langs, err := s.client().ListTargetLanguages(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,12 +133,12 @@ func TestGetTargetLanguages(t *testing.T) {
 	assertRequest(t, s.only(), "GET", "/v3/languages", "resource=translate_text", "")
 }
 
-func TestGetGlossaryLanguages(t *testing.T) {
+func TestListGlossaryLanguages(t *testing.T) {
 	s := newStub(t, ok(`[
 {"lang":"de","name":"German","status":"stable","usable_as_source":true,"usable_as_target":true,"features":{}},
 {"lang":"en","name":"English","status":"stable","usable_as_source":true,"usable_as_target":true,"features":{}},
 {"lang":"ja","name":"Japanese","status":"stable","usable_as_source":false,"usable_as_target":true,"features":{}}]`))
-	pairs, err := s.client().GetGlossaryLanguages(context.Background())
+	pairs, err := s.client().ListGlossaryLanguages(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,12 +152,12 @@ func TestGetGlossaryLanguages(t *testing.T) {
 	assertRequest(t, s.only(), "GET", "/v3/languages", "resource=glossary", "")
 }
 
-func TestGetLanguageResources(t *testing.T) {
+func TestListLanguageResources(t *testing.T) {
 	s := newStub(t, ok(`[
 {"name":"translate_text","features":[{"name":"formality","needs_target_support":true},{"name":"glossary","needs_source_support":true,"needs_target_support":true}]},
 {"name":"glossary","features":[]},
 {"name":"new_resource","features":[{"name":"auto_detection"}]}]`))
-	res, err := s.client().GetLanguageResources(context.Background())
+	res, err := s.client().ListLanguageResources(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestGetLanguageResources(t *testing.T) {
 	assertRequest(t, s.only(), "GET", "/v3/languages/resources", "", "")
 }
 
-func TestGetLanguagesForResource(t *testing.T) {
+func TestListLanguagesForResource(t *testing.T) {
 	body := `[
 {"lang":"pt-BR","name":"Portuguese (Brazilian)","status":"beta","usable_as_source":false,"usable_as_target":true,"features":{"formality":{"status":"stable"}}},
 {"lang":"de","name":"German","status":"stable","usable_as_source":true,"usable_as_target":true}]`
@@ -187,19 +187,19 @@ func TestGetLanguagesForResource(t *testing.T) {
 	cases := []struct {
 		name     string
 		resource deepl.LanguageResourceName
-		opts     *deepl.GetLanguagesForResourceOptions
+		opts     *deepl.ListLanguagesForResourceOptions
 		query    string
 	}{
 		{"no options", deepl.LanguageResourceNameWrite, nil, "resource=write"},
 		{"include", deepl.LanguageResourceNameTranslateDocument,
-			&deepl.GetLanguagesForResourceOptions{Include: []deepl.LanguageInclude{deepl.LanguageIncludeBeta, deepl.LanguageIncludeExternal}},
+			&deepl.ListLanguagesForResourceOptions{Include: []deepl.LanguageInclude{deepl.LanguageIncludeBeta, deepl.LanguageIncludeExternal}},
 			"resource=translate_document&include=beta&include=external"},
 		{"open enum", "new resource", nil, "resource=new%20resource"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newStub(t, ok(body))
-			langs, err := s.client().GetLanguagesForResource(context.Background(), tc.resource, tc.opts)
+			langs, err := s.client().ListLanguagesForResource(context.Background(), tc.resource, tc.opts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -211,14 +211,42 @@ func TestGetLanguagesForResource(t *testing.T) {
 	}
 }
 
-func TestGetLanguagesForResourceEmptyResource(t *testing.T) {
+func TestListLanguagesForResourceEmptyResource(t *testing.T) {
 	s := newStub(t, ok(`[]`))
-	_, err := s.client().GetLanguagesForResource(context.Background(), "", nil)
+	_, err := s.client().ListLanguagesForResource(context.Background(), "", nil)
 	var ae *deepl.ArgumentError
 	if !errors.As(err, &ae) {
 		t.Fatalf("err = %v, want *ArgumentError", err)
 	}
 	if s.count() != 0 {
 		t.Errorf("requests = %d, want 0", s.count())
+	}
+}
+
+func TestListLanguagesIncludeIsSent(t *testing.T) {
+	inc := []deepl.LanguageInclude{deepl.LanguageIncludeBeta}
+	calls := map[string]func(*deepl.Client) error{
+		"source": func(c *deepl.Client) error {
+			_, err := c.ListSourceLanguages(context.Background(), &deepl.ListSourceLanguagesOptions{Include: inc})
+			return err
+		},
+		"target": func(c *deepl.Client) error {
+			_, err := c.ListTargetLanguages(context.Background(), &deepl.ListTargetLanguagesOptions{Include: inc})
+			return err
+		},
+		"glossary": func(c *deepl.Client) error {
+			_, err := c.ListGlossaryLanguages(context.Background(), &deepl.ListGlossaryLanguagesOptions{Include: inc})
+			return err
+		},
+	}
+	queries := map[string]string{"source": "resource=translate_text&include=beta", "target": "resource=translate_text&include=beta", "glossary": "resource=glossary&include=beta"}
+	for name, call := range calls {
+		t.Run(name, func(t *testing.T) {
+			s := newStub(t, ok(`[]`))
+			if err := call(s.client()); err != nil {
+				t.Fatal(err)
+			}
+			assertRequest(t, s.only(), "GET", "/v3/languages", queries[name], "")
+		})
 	}
 }

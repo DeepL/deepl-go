@@ -20,7 +20,7 @@ func TestLiveUsage(t *testing.T) {
 func TestLiveLanguageResources(t *testing.T) {
 	ctx := context.Background()
 	c := liveClient(t)
-	resources, err := c.GetLanguageResources(ctx)
+	resources, err := c.ListLanguageResources(ctx, nil)
 	if err != nil {
 		t.Fatalf("live language resources: %v", err)
 	}
@@ -31,8 +31,8 @@ func TestLiveLanguageResources(t *testing.T) {
 	if !found {
 		t.Fatalf("got %+v, want translate_text", resources)
 	}
-	langs, err := c.GetLanguagesForResource(ctx, deepl.LanguageResourceNameTranslateText,
-		&deepl.GetLanguagesForResourceOptions{Include: []deepl.LanguageInclude{deepl.LanguageIncludeBeta}})
+	langs, err := c.ListLanguagesForResource(ctx, deepl.LanguageResourceNameTranslateText,
+		&deepl.ListLanguagesForResourceOptions{Include: []deepl.LanguageInclude{deepl.LanguageIncludeBeta}})
 	if err != nil {
 		t.Fatalf("live languages for resource: %v", err)
 	}

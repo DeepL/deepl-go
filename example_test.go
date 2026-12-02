@@ -51,13 +51,13 @@ func ExampleClient_TranslateTexts() {
 	}
 }
 
-func ExampleClient_GetTargetLanguages() {
+func ExampleClient_ListTargetLanguages() {
 	client, err := deepl.New(os.Getenv("DEEPL_AUTH_KEY"))
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	targets, err := client.GetTargetLanguages(context.Background())
+	targets, err := client.ListTargetLanguages(context.Background(), nil)
 	if err != nil {
 		log.Fatal(err)
 	}

@@ -9,7 +9,7 @@ import (
 )
 
 // Language is a language usable for text translation, as returned by
-// [Client.GetSourceLanguages] and [Client.GetTargetLanguages].
+// [Client.ListSourceLanguages] and [Client.ListTargetLanguages].
 type Language struct {
 	// Code is the language code (e.g. "EN", "DE", "PT-BR").
 	Code string `json:"code"`
@@ -26,7 +26,7 @@ type LanguageResourceName string
 
 const (
 	// LanguageResourceNameTranslateText and the constants below are the
-	// resources the API reports; see [Client.GetLanguageResources].
+	// resources the API reports; see [Client.ListLanguageResources].
 	LanguageResourceNameTranslateText     LanguageResourceName = "translate_text"
 	LanguageResourceNameTranslateDocument LanguageResourceName = "translate_document"
 	LanguageResourceNameGlossary          LanguageResourceName = "glossary"
@@ -37,7 +37,7 @@ const (
 )
 
 // LanguageInclude adds languages or features to a
-// [Client.GetLanguagesForResource] response. Open enum: any string is accepted.
+// [Client.ListLanguagesForResource] response. Open enum: any string is accepted.
 type LanguageInclude string
 
 const (
@@ -61,7 +61,7 @@ type ResourceFeature struct {
 }
 
 // LanguageResource is an API resource with its features, keyed by feature
-// name, as returned by [Client.GetLanguageResources].
+// name, as returned by [Client.ListLanguageResources].
 type LanguageResource struct {
 	// Name is the resource name.
 	Name LanguageResourceName `json:"name"`
@@ -86,7 +86,7 @@ type LanguageFeature struct {
 }
 
 // LanguageSupport is a language supported by a resource, as returned by
-// [Client.GetLanguagesForResource].
+// [Client.ListLanguagesForResource].
 type LanguageSupport struct {
 	// Code is the language code as the API returns it (e.g. "en", "pt-BR").
 	Code string `json:"lang"`
@@ -212,16 +212,28 @@ func (r *rfc3339Time) UnmarshalJSON(b []byte) error {
 	return err
 }
 
-// GetSourceLanguages returns the languages the API can translate text from,
+// ListSourceLanguagesOptions are the optional parameters of
+// [Client.ListSourceLanguages].
+type ListSourceLanguagesOptions struct {
+	// Include adds beta languages and features, or ones relying on external
+	// providers; each value is sent as its own `include` query parameter.
+	Include []LanguageInclude
+}
+
+// ListSourceLanguages returns the languages the API can translate text from,
 // from GET /v3/languages?resource=translate_text. Codes are upper case
 // ("EN", "PT-BR"), like [TextResult.DetectedSourceLang]. SupportsFormality is
 // nil on source languages.
-func (c *Client) GetSourceLanguages(ctx context.Context, reqOpts ...RequestOption) ([]Language, error) {
+func (c *Client) ListSourceLanguages(ctx context.Context, opts *ListSourceLanguagesOptions, reqOpts ...RequestOption) ([]Language, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return nil, err
 	}
-	langs, err := c.getLanguages(ctx, rc, url.Values{"resource": {string(LanguageResourceNameTranslateText)}})
+	var include []LanguageInclude
+	if opts != nil {
+		include = opts.Include
+	}
+	langs, err := c.getLanguages(ctx, rc, languageQuery(LanguageResourceNameTranslateText, include))
 	if err != nil {
 		return nil, err
 	}
@@ -234,15 +246,27 @@ func (c *Client) GetSourceLanguages(ctx context.Context, reqOpts ...RequestOptio
 	return out, nil
 }
 
-// GetTargetLanguages returns the languages the API can translate text into,
+// ListTargetLanguagesOptions are the optional parameters of
+// [Client.ListTargetLanguages].
+type ListTargetLanguagesOptions struct {
+	// Include adds beta languages and features, or ones relying on external
+	// providers; each value is sent as its own `include` query parameter.
+	Include []LanguageInclude
+}
+
+// ListTargetLanguages returns the languages the API can translate text into,
 // from GET /v3/languages?resource=translate_text, with SupportsFormality set
-// on each. Codes are upper case, as on [Client.GetSourceLanguages].
-func (c *Client) GetTargetLanguages(ctx context.Context, reqOpts ...RequestOption) ([]Language, error) {
+// on each. Codes are upper case, as on [Client.ListSourceLanguages].
+func (c *Client) ListTargetLanguages(ctx context.Context, opts *ListTargetLanguagesOptions, reqOpts ...RequestOption) ([]Language, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return nil, err
 	}
-	langs, err := c.getLanguages(ctx, rc, url.Values{"resource": {string(LanguageResourceNameTranslateText)}})
+	var include []LanguageInclude
+	if opts != nil {
+		include = opts.Include
+	}
+	langs, err := c.getLanguages(ctx, rc, languageQuery(LanguageResourceNameTranslateText, include))
 	if err != nil {
 		return nil, err
 	}
@@ -256,16 +280,28 @@ func (c *Client) GetTargetLanguages(ctx context.Context, reqOpts ...RequestOptio
 	return out, nil
 }
 
-// GetGlossaryLanguages returns the source/target language pairs usable in
+// ListGlossaryLanguagesOptions are the optional parameters of
+// [Client.ListGlossaryLanguages].
+type ListGlossaryLanguagesOptions struct {
+	// Include adds beta languages and features, or ones relying on external
+	// providers; each value is sent as its own `include` query parameter.
+	Include []LanguageInclude
+}
+
+// ListGlossaryLanguages returns the source/target language pairs usable in
 // glossaries, from GET /v3/languages?resource=glossary: every language usable
 // as a source paired with every other language usable as a target. Codes are
 // kept as the API returns them (lower case, like glossary dictionaries).
-func (c *Client) GetGlossaryLanguages(ctx context.Context, reqOpts ...RequestOption) ([]LanguagePair, error) {
+func (c *Client) ListGlossaryLanguages(ctx context.Context, opts *ListGlossaryLanguagesOptions, reqOpts ...RequestOption) ([]LanguagePair, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return nil, err
 	}
-	langs, err := c.getLanguages(ctx, rc, url.Values{"resource": {string(LanguageResourceNameGlossary)}})
+	var include []LanguageInclude
+	if opts != nil {
+		include = opts.Include
+	}
+	langs, err := c.getLanguages(ctx, rc, languageQuery(LanguageResourceNameGlossary, include))
 	if err != nil {
 		return nil, err
 	}
@@ -283,10 +319,14 @@ func (c *Client) GetGlossaryLanguages(ctx context.Context, reqOpts ...RequestOpt
 	return out, nil
 }
 
-// GetLanguageResources returns the API resources languages can be queried for
+// ListLanguageResourcesOptions are the optional parameters of
+// [Client.ListLanguageResources]. The endpoint takes none.
+type ListLanguageResourcesOptions struct{}
+
+// ListLanguageResources returns the API resources languages can be queried for
 // (GET /v3/languages/resources), with their features and whether each feature
 // needs support from the source and/or target language.
-func (c *Client) GetLanguageResources(ctx context.Context, reqOpts ...RequestOption) ([]LanguageResource, error) {
+func (c *Client) ListLanguageResources(ctx context.Context, opts *ListLanguageResourcesOptions, reqOpts ...RequestOption) ([]LanguageResource, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return nil, err
@@ -309,18 +349,18 @@ func (c *Client) GetLanguageResources(ctx context.Context, reqOpts ...RequestOpt
 	return out, nil
 }
 
-// GetLanguagesForResourceOptions are the optional parameters of
-// [Client.GetLanguagesForResource].
-type GetLanguagesForResourceOptions struct {
+// ListLanguagesForResourceOptions are the optional parameters of
+// [Client.ListLanguagesForResource].
+type ListLanguagesForResourceOptions struct {
 	// Include adds beta languages and features, or ones relying on external
 	// providers; each value is sent as its own `include` query parameter.
 	Include []LanguageInclude
 }
 
-// GetLanguagesForResource returns the languages supported by resource
+// ListLanguagesForResource returns the languages supported by resource
 // (GET /v3/languages), with codes as the API returns them. An empty resource
 // returns an [*ArgumentError] without sending a request.
-func (c *Client) GetLanguagesForResource(ctx context.Context, resource LanguageResourceName, opts *GetLanguagesForResourceOptions, reqOpts ...RequestOption) ([]LanguageSupport, error) {
+func (c *Client) ListLanguagesForResource(ctx context.Context, resource LanguageResourceName, opts *ListLanguagesForResourceOptions, reqOpts ...RequestOption) ([]LanguageSupport, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
 		return nil, err
@@ -328,13 +368,20 @@ func (c *Client) GetLanguagesForResource(ctx context.Context, resource LanguageR
 	if resource == "" {
 		return nil, newArgumentError("resource must not be empty")
 	}
-	q := url.Values{"resource": {string(resource)}}
+	var include []LanguageInclude
 	if opts != nil {
-		for _, inc := range opts.Include {
-			q.Add("include", string(inc))
-		}
+		include = opts.Include
 	}
-	return c.getLanguages(ctx, rc, q)
+	return c.getLanguages(ctx, rc, languageQuery(resource, include))
+}
+
+// languageQuery builds the query of GET /v3/languages.
+func languageQuery(resource LanguageResourceName, include []LanguageInclude) url.Values {
+	q := url.Values{"resource": {string(resource)}}
+	for _, inc := range include {
+		q.Add("include", string(inc))
+	}
+	return q
 }
 
 func (c *Client) getLanguages(ctx context.Context, rc *requestConfig, q url.Values) ([]LanguageSupport, error) {
