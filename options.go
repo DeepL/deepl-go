@@ -8,7 +8,7 @@ import (
 )
 
 // ClientOption configures a [Client] or an [AdminClient]. Pass options to [New]
-// or [NewAdminClient]. [WithHeaders], [WithMaxRetries] and [WithTimeout] are also
+// or [NewAdminClient]. [WithHeaders], [WithMaxRetries] and [WithRequestTimeout] are also
 // [RequestOption] values; the others apply to the client only. Only this
 // package defines options.
 type ClientOption interface {
@@ -16,7 +16,7 @@ type ClientOption interface {
 }
 
 // RequestOption configures a single call. Pass options after the arguments of
-// any network method. [WithHeaders], [WithMaxRetries] and [WithTimeout] override
+// any network method. [WithHeaders], [WithMaxRetries] and [WithRequestTimeout] override
 // the client's values for the call; [WithExtraBodyParameters] applies to calls
 // only. Only this package defines options.
 type RequestOption interface {
@@ -231,13 +231,19 @@ func WithMaxRetries(n int) Option {
 	}
 }
 
-// WithTimeout sets the timeout of each attempt of a request (default 10 s), for
-// a client or for one call. When a retry follows, the attempt may wait until the
-// retry's backoff period ends, so the timeout is never shorter than that wait.
-// For a streamed download the timeout covers the time until the response
-// headers arrive, not the body copy. An attempt that times out matches
-// [ErrConnection] and [context.DeadlineExceeded], never [context.Canceled].
-func WithTimeout(d time.Duration) Option {
+// WithRequestTimeout sets the timeout of each attempt of a request (default
+// 10 s), for a client or for one call. It bounds one attempt, not the whole
+// call: the context bounds the whole call, with all retries and waits. While
+// retries remain, an attempt may run until its backoff wait ends, so the
+// timeout is never shorter than that wait. An attempt that times out is retried
+// like any connection failure, so a translate or write request that timed out
+// is sent again and may be billed again.
+//
+// For a streamed download, the timeout is an idle timeout: it covers the wait
+// for the response headers and every wait for more body data, not the whole
+// copy. An attempt that times out matches [ErrConnection] and
+// [context.DeadlineExceeded], never [context.Canceled].
+func WithRequestTimeout(d time.Duration) Option {
 	return bothOption{
 		client: func(c *clientConfig) error {
 			if err := checkTimeout(d); err != nil {
@@ -307,7 +313,7 @@ func WithAppInfo(appName, appVersion string) ClientOption {
 }
 
 // WithHTTPClient supplies the [*http.Client] used for requests. Retries and
-// [WithTimeout] still apply. The SDK's own proxy and TLS handling does not, so
+// [WithRequestTimeout] still apply. The SDK's own proxy and TLS handling does not, so
 // combining it with [WithProxy] or [WithInsecureSkipVerify] returns an
 // [*ArgumentError].
 func WithHTTPClient(hc *http.Client) ClientOption {

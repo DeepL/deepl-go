@@ -13,7 +13,7 @@ import (
 
 func ExampleNew() {
 	client, err := deepl.New(os.Getenv("DEEPL_AUTH_KEY"),
-		deepl.WithTimeout(20*time.Second),
+		deepl.WithRequestTimeout(20*time.Second),
 		deepl.WithAppInfo("my-app", "1.2.0"),
 	)
 	if err != nil {
@@ -215,7 +215,7 @@ func Example_requestOptions() {
 	}
 
 	result, err := client.TranslateText(context.Background(), "Hello", "DE", nil,
-		deepl.WithTimeout(30*time.Second),
+		deepl.WithRequestTimeout(30*time.Second),
 		deepl.WithMaxRetries(0),
 		deepl.WithHeaders(map[string]string{"X-Trace-Id": "abc"}),
 		deepl.WithExtraBodyParameters(map[string]any{"enable_beta_languages": true}),

@@ -411,7 +411,7 @@ func TestUploadTimeoutDoesNotCutBodyStillSending(t *testing.T) {
 		return conn, err
 	}
 	c := clientFor(t, server, deepl.WithHTTPClient(&http.Client{Transport: transport}),
-		deepl.WithTimeout(200*time.Millisecond), deepl.WithMaxRetries(0))
+		deepl.WithRequestTimeout(200*time.Millisecond), deepl.WithMaxRetries(0))
 	c.SetInitialBackoffForTest(time.Millisecond)
 	start := time.Now()
 	_, err := c.UploadDocument(context.Background(), bytes.NewReader(make([]byte, 8<<20)), "big.txt", "DE", nil)
@@ -849,7 +849,7 @@ func TestUploadTimeoutCutsMissingResponse(t *testing.T) {
 		<-r.Context().Done() // never answers
 	}))
 	defer server.Close()
-	c := clientFor(t, server, deepl.WithTimeout(100*time.Millisecond), deepl.WithMaxRetries(0))
+	c := clientFor(t, server, deepl.WithRequestTimeout(100*time.Millisecond), deepl.WithMaxRetries(0))
 	c.SetInitialBackoffForTest(time.Millisecond)
 	_, err := c.UploadDocument(context.Background(), strings.NewReader("hi"), "a.txt", "DE", nil)
 	if !errors.Is(err, deepl.ErrConnection) {
@@ -878,7 +878,7 @@ func waitOrDone(ctx context.Context, d time.Duration) error {
 func fakeClient(t *testing.T, rt traceTransport) *deepl.Client {
 	t.Helper()
 	c, err := deepl.New(testAuthKey, deepl.WithServerURL("http://deepl.invalid"),
-		deepl.WithHTTPClient(&http.Client{Transport: rt}), deepl.WithTimeout(200*time.Millisecond), deepl.WithMaxRetries(0))
+		deepl.WithHTTPClient(&http.Client{Transport: rt}), deepl.WithRequestTimeout(200*time.Millisecond), deepl.WithMaxRetries(0))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -30,7 +30,7 @@ func TestNewArgumentErrors(t *testing.T) {
 		"proxy no scheme":      {"k", []deepl.ClientOption{deepl.WithProxy("proxy.local:3128")}},
 		"proxy malformed":      {"k", []deepl.ClientOption{deepl.WithProxy("http://[::1")}},
 		"negative retries":     {"k", []deepl.ClientOption{deepl.WithMaxRetries(-1)}},
-		"zero timeout":         {"k", []deepl.ClientOption{deepl.WithTimeout(0)}},
+		"zero timeout":         {"k", []deepl.ClientOption{deepl.WithRequestTimeout(0)}},
 		"nil HTTP client":      {"k", []deepl.ClientOption{deepl.WithHTTPClient(nil)}},
 	}
 	for name, tc := range cases {
