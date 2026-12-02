@@ -36,8 +36,10 @@
 // type, such as [GlossaryID], which the resource's ID field also holds. Enum
 // types are named strings: any other value is sent as given, and unknown values
 // in responses are kept. Absent response values are zero values; pointers are
-// used only where zero is a valid value of its own. Response models carry
-// snake_case JSON tags and round-trip through encoding/json.
+// used only where zero is a valid value of its own. The json tags of
+// the response models describe the SDK's own form, for caching and logging: a
+// value survives json.Marshal and json.Unmarshal unchanged. Do not unmarshal raw
+// API responses into them.
 //
 // An id is checked before any request: an empty id, "." and ".." are an
 // [*ArgumentError]. [WithServerURL] must be an absolute http or https URL
@@ -47,9 +49,9 @@
 // # Per-request options
 //
 // Every network method ends in trailing [RequestOption] values, which apply to
-// one call: [WithHeaders], [WithRequestTimeout] and [WithMaxRetries] override the
-// client's settings, and [WithExtraBodyParameters] adds fields to the request
-// body.
+// one call: [WithRequestTimeout] and [WithMaxRetries] override the client's
+// settings, [WithHeaders] is merged over the client's headers, and
+// [WithExtraBodyParameters] adds fields to the request body.
 //
 //	result, err := client.TranslateText(ctx, "Hello", "DE", nil,
 //		deepl.WithRequestTimeout(30*time.Second), deepl.WithMaxRetries(0))

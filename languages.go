@@ -36,8 +36,8 @@ const (
 	LanguageResourceNameTranslationMemory LanguageResourceName = "translation_memory"
 )
 
-// LanguageInclude adds languages or features to a
-// [Client.ListLanguagesForResource] response. Open enum: any string is accepted.
+// LanguageInclude adds languages or features to the response of the language
+// list methods. Open enum: any string is accepted.
 type LanguageInclude string
 
 const (
