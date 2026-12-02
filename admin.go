@@ -12,7 +12,7 @@ import (
 // AdminClient is a client for the DeepL Admin API: it manages the developer
 // keys of an organization and reads its usage analytics. It needs an admin key,
 // which cannot be used for translation. It is safe for concurrent use; create
-// one with [NewAdminClient] and share it.
+// one with [NewAdminClient] and share it. The zero AdminClient is not usable.
 type AdminClient struct {
 	client *Client
 }
@@ -71,8 +71,11 @@ func NoUsageLimit() UsageLimitUpdate { return UsageLimitUpdate{set: true, unlimi
 // DeveloperKeyUsageLimitsUpdate are the limits [AdminClient.SetDeveloperKeyUsageLimits]
 // changes. A zero [UsageLimitUpdate] is not sent and keeps its current value.
 type DeveloperKeyUsageLimitsUpdate struct {
-	Characters                 UsageLimitUpdate
-	SpeechToTextMilliseconds   UsageLimitUpdate
+	// Characters limits the characters translated per period.
+	Characters UsageLimitUpdate
+	// SpeechToTextMilliseconds limits speech-to-text usage in milliseconds.
+	SpeechToTextMilliseconds UsageLimitUpdate
+	// SpeechToSpeechMilliseconds limits speech-to-speech usage in milliseconds.
 	SpeechToSpeechMilliseconds UsageLimitUpdate
 }
 

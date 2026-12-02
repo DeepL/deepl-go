@@ -23,7 +23,7 @@ const (
 )
 
 // Client is a DeepL API client. It is safe for concurrent use; create one with
-// [New] and share it.
+// [New] and share it. The zero Client is not usable.
 type Client struct {
 	httpClient *http.Client
 	serverURL  string

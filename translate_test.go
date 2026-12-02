@@ -199,7 +199,7 @@ func TestTranslateTextKeepsUnknownEnumValues(t *testing.T) {
 }
 
 // TestTranslateTextParsing: absent optional fields read as empty, unknown fields
-// are ignored (B8).
+// are ignored.
 func TestTranslateTextParsing(t *testing.T) {
 	s := newStub(t, ok(`{"translations":[{"detected_source_language":"EN","text":"Hallo","billed_characters":5,"future_field":{"x":1}}],"future_top":true}`))
 	r, err := s.client().TranslateText(context.Background(), "Hello", "DE", nil)

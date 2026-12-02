@@ -109,10 +109,14 @@ type Glossary struct {
 // as TSV, CSV as given (source term, target term per row). When returned by
 // [Client.GetGlossaryDictionaryEntries], Entries is set and CSV is empty.
 type GlossaryDictionaryEntries struct {
-	SourceLang string          `json:"source_lang"`
-	TargetLang string          `json:"target_lang"`
-	Entries    GlossaryEntries `json:"entries"`
-	CSV        string          `json:"csv"`
+	// SourceLang and TargetLang are the language codes of the dictionary.
+	SourceLang string `json:"source_lang"`
+	TargetLang string `json:"target_lang"`
+	// Entries maps source terms to target terms.
+	Entries GlossaryEntries `json:"entries"`
+	// CSV holds the entries as CSV rows (source term, target term), as an
+	// alternative to Entries when sending.
+	CSV string `json:"csv"`
 }
 
 // CreateGlossaryOptions are the optional parameters of [Client.CreateGlossary].

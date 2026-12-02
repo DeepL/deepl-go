@@ -67,7 +67,7 @@ func TestNewAdminClientArgumentErrors(t *testing.T) {
 }
 
 // TestNewAdminClientDefaultServer checks that the admin client uses the Pro
-// server even for a key with the Free suffix (B1).
+// server even for a key with the Free suffix.
 func TestNewAdminClientDefaultServer(t *testing.T) {
 	var gotURL string
 	hc := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -122,7 +122,7 @@ func TestCreateDeveloperKey(t *testing.T) {
 	}
 }
 
-// TestCreateDeveloperKeyRetriesOnlyBeforeSent checks the create phase (B4): a
+// TestCreateDeveloperKeyRetriesOnlyBeforeSent checks the create phase: a
 // 500 after the request was sent is not retried, a 429 is.
 func TestCreateDeveloperKeyRetriesOnlyBeforeSent(t *testing.T) {
 	s := newStub(t, stubResponse{status: 500, body: `{"message":"boom"}`}, stubResponse{status: 201, body: developerJSON})
@@ -214,7 +214,7 @@ func TestDeveloperKeyActions(t *testing.T) {
 }
 
 // TestDeveloperKeyActionsRetry checks that the PUT actions get the full retry
-// set (B4), unlike the create.
+// set, unlike the create.
 func TestDeveloperKeyActionsRetry(t *testing.T) {
 	s := newStub(t, stubResponse{status: 500, body: `{"message":"boom"}`}, ok(developerJSON))
 	if _, err := adminFor(t, s).DeactivateDeveloperKey(context.Background(), deepl.DeveloperKeyID(adminKeyID), nil); err != nil {

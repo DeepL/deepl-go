@@ -34,7 +34,9 @@ const (
 type ModelType string
 
 const (
-	ModelTypeQualityOptimized       ModelType = "quality_optimized"
+	ModelTypeQualityOptimized ModelType = "quality_optimized"
+	// ModelTypePreferQualityOptimized uses the quality-optimized model if it is
+	// available for the request, and falls back to the default model otherwise.
 	ModelTypePreferQualityOptimized ModelType = "prefer_quality_optimized"
 	ModelTypeLatencyOptimized       ModelType = "latency_optimized"
 )
@@ -229,7 +231,7 @@ func setTranslateOptions(req *translateRequest, o *TranslateTextOptions) error {
 	return nil
 }
 
-// checkResourceOptions applies the B17 checks shared by text and document
+// checkResourceOptions applies the checks shared by text and document
 // translation.
 func checkResourceOptions(glossary GlossaryID, glossaryIDs []GlossaryID, tm TranslationMemoryID, threshold *int) error {
 	if glossary != "" && len(glossaryIDs) > 0 {

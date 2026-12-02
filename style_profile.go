@@ -71,7 +71,7 @@ type CreateStyleProfileOptions struct {
 // changes. nil fields (and Name "") are not sent and stay unchanged. Description
 // or Industry set to "" clears it; a non-nil slice replaces the linked
 // components of that kind in full, and an empty one unlinks all of them. List
-// elements are sent as given (a nil element as ""); the API validates them.
+// elements are sent as given; the API validates them.
 type UpdateStyleProfileOptions struct {
 	// Name is the new name; "" leaves it unchanged.
 	Name string

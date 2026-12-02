@@ -24,7 +24,9 @@ type RequestOption interface {
 }
 
 // Option is accepted both by [New] and by every method: it sets a default on
-// the client and overrides it for one call.
+// the client and overrides it for one call. A []Option cannot be passed to New
+// or to a method, because Go does not convert slices of interfaces: declare a
+// []ClientOption or a []RequestOption instead.
 type Option interface {
 	ClientOption
 	RequestOption

@@ -62,7 +62,7 @@ func TestCreateSpokenTerms(t *testing.T) {
 	}
 }
 
-// TestCreateSpokenTermsRetriesOnlyBeforeSent checks the create phase (B4): a
+// TestCreateSpokenTermsRetriesOnlyBeforeSent checks the create phase: a
 // 500 after the request was sent is not retried.
 func TestCreateSpokenTermsRetriesOnlyBeforeSent(t *testing.T) {
 	s := newStub(t, stubResponse{status: 500, body: `{"message":"boom"}`}, stubResponse{status: 201, body: spokenJSON})

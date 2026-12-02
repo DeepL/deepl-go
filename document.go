@@ -509,7 +509,7 @@ func documentResultRequest(handle DocumentHandle, rc *requestConfig) (apiRequest
 }
 
 // download streams the response of req to w. After a cut-off body it
-// re-requests (B4) if reset is set (and succeeds) or nothing was written yet.
+// re-requests if reset is set (and succeeds) or nothing was written yet.
 func (c *Client) download(ctx context.Context, rc *requestConfig, req apiRequest, w io.Writer, reset func() error) error {
 	st := c.newRetryState()
 	for {
