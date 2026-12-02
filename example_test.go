@@ -199,7 +199,7 @@ func Example_errorHandling() {
 	case errors.Is(err, deepl.ErrQuotaExceeded):
 		fmt.Println("quota exhausted")
 	case errors.Is(err, context.DeadlineExceeded):
-		fmt.Println("ctx expired, or one attempt timed out")
+		fmt.Println("ctx expired, or one attempt timed out: check ctx.Err()")
 	case errors.As(err, &deeplErr):
 		fmt.Printf("status %d, retry may help: %v: %s\n",
 			deeplErr.StatusCode, deeplErr.ShouldRetry, deeplErr.Message)
@@ -224,4 +224,94 @@ func Example_requestOptions() {
 		log.Fatal(err)
 	}
 	fmt.Println(result.Text)
+}
+
+func ExampleNewAdminClient() {
+	admin, err := deepl.NewAdminClient(os.Getenv("DEEPL_ADMIN_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	keys, err := admin.ListDeveloperKeys(context.Background(), nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(len(keys))
+}
+
+func ExampleWithExtraBodyParameters() {
+	client, err := deepl.New(os.Getenv("DEEPL_AUTH_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	result, err := client.TranslateText(context.Background(), "Hello", "DE", nil,
+		deepl.WithExtraBodyParameters(map[string]any{"enable_beta_languages": true}))
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(result.Text)
+}
+
+func ExampleClient_ImportTranslationMemoryFile() {
+	client, err := deepl.New(os.Getenv("DEEPL_AUTH_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+
+	job, err := client.ImportTranslationMemoryFile(ctx, "legal.tmx",
+		&deepl.ImportTranslationMemoryOptions{DisplayName: "Legal"})
+	if err != nil {
+		var jobErr *deepl.TranslationMemoryJobError
+		if errors.As(err, &jobErr) {
+			// The job exists: resume with client.WaitForTranslationMemoryJob.
+			log.Fatalf("job %s: %v", jobErr.JobID, err)
+		}
+		log.Fatal(err)
+	}
+	fmt.Println(job.TranslationMemoryID)
+}
+
+func ExampleGlossaryEntries_ToTSV() {
+	tsv, err := deepl.GlossaryEntries{"Hello": "Guten Tag", "Bye": "Tschüss"}.ToTSV()
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("%q\n", tsv)
+	// Output: "Bye\tTschüss\nHello\tGuten Tag"
+}
+
+func ExampleGlossaryEntriesFromTSV() {
+	entries, err := deepl.GlossaryEntriesFromTSV("Hello\tGuten Tag\nBye\tTschüss")
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(len(entries), entries["Hello"])
+	// Output: 2 Guten Tag
+}
+
+func ExampleIsFreeAccountAuthKey() {
+	fmt.Println(deepl.IsFreeAccountAuthKey("0000:fx"), deepl.IsFreeAccountAuthKey("0000"))
+	// Output: true false
+}
+
+func ExampleDocumentHandle_String() {
+	handle := deepl.DocumentHandle{ID: "04DE5AD98A02647D83285A36021911C6", Key: "secret"}
+	fmt.Println(handle)
+	// Output: DocumentHandle{ID:"04DE5AD98A02647D83285A36021911C6", Key:<redacted>}
+}
+
+func ExamplePtr() {
+	opts := deepl.TranslateTextOptions{
+		PreserveFormatting:         deepl.Ptr(true),
+		TranslationMemoryThreshold: deepl.Ptr(80),
+	}
+	fmt.Println(*opts.PreserveFormatting, *opts.TranslationMemoryThreshold)
+	// Output: true 80
+}
+
+func ExampleError() {
+	err := &deepl.Error{StatusCode: 404, Message: "glossary not found"}
+	fmt.Println(errors.Is(err, deepl.ErrNotFound), errors.Is(err, deepl.ErrQuotaExceeded))
+	// Output: true false
 }
