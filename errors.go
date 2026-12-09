@@ -42,14 +42,17 @@ var (
 // a success response that could not be parsed. Match its kind with [errors.Is]
 // against the Err* sentinels and read its fields with [errors.As]. The sentinels
 // are only for matching: no function returns one by value.
+//
+// StatusCode is 0 when no response arrived, and when a 2xx response reports a
+// failed document translation or translation memory job, or lacks the requested
+// glossary dictionary. A 2xx response that cannot be decoded or used otherwise
+// (wrong number of results, no usable download or upload URL) keeps its status.
 type Error struct {
 	// Message is the API's error message (truncated), or a description of the
 	// connection or parsing failure.
 	Message string
-	// StatusCode is the status of the failed response. It is 0 when no response
-	// arrived, and also when the failure was found in a successful (2xx)
-	// response: a document translation or translation memory job that failed,
-	// or a glossary dictionary that is not in the entries response.
+	// StatusCode is the HTTP status of the failed response. The type doc says
+	// when it is 0.
 	StatusCode int
 	// ShouldRetry reports whether repeating the call could succeed.
 	ShouldRetry bool
