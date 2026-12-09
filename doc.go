@@ -37,9 +37,10 @@
 // types are named strings: any other value is sent as given, and unknown values
 // in responses are kept. Absent response values are zero values; pointers are
 // used only where zero is a valid value of its own. The json tags of
-// the response models describe the SDK's own form, for caching and logging: a
-// value survives json.Marshal and json.Unmarshal unchanged. Do not unmarshal raw
-// API responses into them.
+// the response models describe the SDK's own form, for caching: a value
+// survives json.Marshal and json.Unmarshal unchanged. Do not unmarshal raw API
+// responses into them, and do not log the JSON form: it holds secrets such as
+// [DocumentHandle.Key] and [TranslationMemoryJob.DownloadURL].
 //
 // An id is checked before any request: an empty id, "." and ".." are an
 // [*ArgumentError]. [WithServerURL] must be an absolute http or https URL

@@ -31,8 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ErrorMessage` and `SkippedSegmentCount`; `TranslationMemoryID` is the translation
   memory the job imports into or exports from, and is set once an import completed.
 - Every response model has snake_case `json` tags. They describe the SDK's own form,
-  for caching and logging; a value survives `json.Marshal` and `json.Unmarshal`
-  unchanged. Do not unmarshal raw API responses into them.
+  for caching; a value survives `json.Marshal` and `json.Unmarshal` unchanged. Do
+  not unmarshal raw API responses into them, and do not log the JSON form: it holds
+  `DocumentHandle.Key` and `TranslationMemoryJob.DownloadURL`.
 
 ### Changed
 - Breaking release: the module path is now `github.com/DeepL/deepl-go/v2`. Update your

@@ -115,8 +115,10 @@ create one and share it.
   zero `time.Time`: check `IsZero`). A pointer is used only where zero is a valid
   value of its own, such as `Usage.Character` or a developer key's usage limits.
 - The `json` tags of the response models describe the SDK's own form, for
-  caching and logging; a value survives `json.Marshal` and `json.Unmarshal`
-  unchanged. Do not unmarshal raw API responses into them.
+  caching; a value survives `json.Marshal` and `json.Unmarshal` unchanged. Do not
+  unmarshal raw API responses into them, and do not log the JSON form: it holds
+  secrets such as `DocumentHandle.Key` and the pre-signed
+  `TranslationMemoryJob.DownloadURL`.
 - Invalid arguments (an empty id, name or text, an id of `.` or `..`, conflicting
   options, an invalid header, …) are an `*deepl.ArgumentError` returned before
   any request is sent.
