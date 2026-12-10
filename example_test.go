@@ -274,6 +274,38 @@ func ExampleClient_ImportTranslationMemoryFile() {
 	fmt.Println(job.TranslationMemoryID)
 }
 
+func ExampleClient_ImportExampleDocumentFile() {
+	client, err := deepl.New(os.Getenv("DEEPL_AUTH_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+
+	job, err := client.ImportExampleDocumentFile(ctx, "newsletter.docx",
+		&deepl.ImportExampleDocumentOptions{DisplayName: "Member newsletter"})
+	if err != nil {
+		var jobErr *deepl.ExampleDocumentJobError
+		if errors.As(err, &jobErr) {
+			// The job exists: resume with client.WaitForExampleDocumentJob.
+			log.Fatalf("job %s: %v", jobErr.JobID, err)
+		}
+		log.Fatal(err)
+	}
+	doc, err := client.GetExampleDocument(ctx, job.ExampleDocumentID)
+	if err != nil {
+		log.Fatal(err)
+	}
+	result, err := client.TranslateText(ctx, "Our next meeting is on Friday.", doc.SourceLang,
+		&deepl.TranslateTextOptions{Customizations: &deepl.TranslationCustomizations{
+			ExampleDocumentIDs: []deepl.ExampleDocumentID{doc.ID},
+		}})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(result.Text)
+}
+
 func ExampleGlossaryEntries_ToTSV() {
 	tsv, err := deepl.GlossaryEntries{"Hello": "Guten Tag", "Bye": "Tschüss"}.ToTSV()
 	if err != nil {

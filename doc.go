@@ -85,13 +85,15 @@
 // # Waiting
 //
 // [Client.TranslateDocument], [Client.TranslateDocumentFile],
-// [Client.ImportTranslationMemory], [Client.ExportTranslationMemory] and their
-// File variants upload or create a job, wait for it and download the result;
-// [Client.WaitForDocument] and [Client.WaitForTranslationMemoryJob] only wait.
-// They poll every 5 s and have no timeout of their own: only ctx bounds the wait,
-// so pass one with a deadline. Once the upload or job creation succeeded, every
-// failure of the helpers that create and wait, a ctx error included, is a
-// [*DocumentTranslationError] or a [*TranslationMemoryJobError]. It keeps the
+// [Client.ImportTranslationMemory], [Client.ExportTranslationMemory],
+// [Client.ImportExampleDocument] and their File variants upload or create a
+// job, wait for it and download the result where there is one;
+// [Client.WaitForDocument], [Client.WaitForTranslationMemoryJob] and
+// [Client.WaitForExampleDocumentJob] only wait. They poll every 5 s and have no
+// timeout of their own: only ctx bounds the wait, so pass one with a deadline.
+// Once the upload or job creation succeeded, every failure of the helpers that
+// create and wait, a ctx error included, is a [*DocumentTranslationError], a
+// [*TranslationMemoryJobError] or an [*ExampleDocumentJobError]. It keeps the
 // document handle or the job id so the caller can resume with the wait and
 // download methods without uploading (and paying) again.
 //
