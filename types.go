@@ -32,6 +32,8 @@ type (
 	TranslationMemorySegmentID string
 	// ExampleDocumentID is the id of an example document.
 	ExampleDocumentID string
+	// ExampleDocumentJobID is the id of an example document import job.
+	ExampleDocumentJobID string
 )
 
 // Formality is the target-language formality preference (the `formality`

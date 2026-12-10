@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `TextResult.Customizations` (`TextResultCustomizations`, `SkippedTranslationMemory`):
   the glossaries applied to a text, the translation memories left out and whether the
   translation memory search was capped.
+- Example documents: `ListExampleDocuments`, `GetExampleDocument`,
+  `DeleteExampleDocument`, `CreateExampleDocumentImport`,
+  `UploadExampleDocumentImport`, `GetExampleDocumentJob`,
+  `WaitForExampleDocumentJob`, and the `ImportExampleDocument` and
+  `ImportExampleDocumentFile` helpers, with `ExampleDocumentJobID`,
+  `ErrExampleDocumentJobFailed` and `ExampleDocumentJobError`.
 
 ### Deprecated
 - The `TranslateTextOptions` fields `GlossaryID`, `GlossaryIDs`, `StyleRuleID`,

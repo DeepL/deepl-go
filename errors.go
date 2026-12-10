@@ -36,6 +36,9 @@ var (
 	// ErrTranslationMemoryJobFailed matches a translation memory job that
 	// reached the failed or expired state.
 	ErrTranslationMemoryJobFailed = errors.New("deepl: translation memory job failed")
+	// ErrExampleDocumentJobFailed matches an example document import job that
+	// reached the failed or expired state.
+	ErrExampleDocumentJobFailed = errors.New("deepl: example document job failed")
 )
 
 // Error is any failure the DeepL API or the connection to it produced, including
@@ -169,6 +172,30 @@ func (e *TranslationMemoryJobError) Error() string {
 
 // Unwrap returns the cause.
 func (e *TranslationMemoryJobError) Unwrap() error { return e.Err }
+
+// ExampleDocumentJobError is a failure of [Client.ImportExampleDocument] and
+// [Client.ImportExampleDocumentFile] after the job was created. JobID
+// identifies the job and Job is the last status fetched (nil before the first
+// status request), so the caller can resume with
+// [Client.WaitForExampleDocumentJob] instead of starting over. Every later
+// failure is wrapped, a cancelled or expired ctx included; [errors.Is] and
+// [errors.As] reach the cause through Unwrap.
+type ExampleDocumentJobError struct {
+	// JobID identifies the job.
+	JobID ExampleDocumentJobID
+	// Job is the last status fetched, or nil before the first status request.
+	Job *ExampleDocumentJob
+	// Err is the cause.
+	Err error
+}
+
+// Error returns the job id and the cause.
+func (e *ExampleDocumentJobError) Error() string {
+	return "deepl: example document job " + string(e.JobID) + ": " + causeMessage(e.Err)
+}
+
+// Unwrap returns the cause.
+func (e *ExampleDocumentJobError) Unwrap() error { return e.Err }
 
 // causeMessage drops the cause's own "deepl: " prefix, which the wrapper's
 // message already carries.

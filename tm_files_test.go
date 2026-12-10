@@ -334,6 +334,8 @@ func TestDownloadTranslationMemoryExportRemovesFileOnFailure(t *testing.T) {
 // tmServer serves the translation memory import and export flow: job creation,
 // storage upload and download, and a job status sequence.
 type tmServer struct {
+	// base is the API resource, "translation_memories" when "".
+	base                                       string
 	createStatus, uploadStatus, downloadStatus int
 	// jobs are the job status responses in order; the last one repeats.
 	jobs []string
@@ -349,6 +351,10 @@ type tmServer struct {
 func (s *tmServer) start(t *testing.T) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
+	base := "/v3/translation_memories"
+	if s.base != "" {
+		base = "/v3/" + s.base
+	}
 	reply := func(w http.ResponseWriter, status int, body string) {
 		if status != 0 {
 			w.WriteHeader(status)
@@ -357,7 +363,7 @@ func (s *tmServer) start(t *testing.T) *httptest.Server {
 		}
 		_, _ = io.WriteString(w, body)
 	}
-	mux.HandleFunc("POST /v3/translation_memories/import", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("POST "+base+"/import", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, s.createStatus, `{"job_id":"`+tmJobID+`","upload_url":"`+s.server.URL+`/upload?`+signedQuery+`"}`)
 	})
 	mux.HandleFunc("POST /v3/translation_memories/{id}/export", func(w http.ResponseWriter, _ *http.Request) {
@@ -370,7 +376,7 @@ func (s *tmServer) start(t *testing.T) *httptest.Server {
 	})
 	mux.HandleFunc("PUT /upload", func(w http.ResponseWriter, _ *http.Request) { reply(w, s.uploadStatus, "") })
 	mux.HandleFunc("GET /download", func(w http.ResponseWriter, _ *http.Request) { reply(w, s.downloadStatus, liveLikeTMX) })
-	mux.HandleFunc("GET /v3/translation_memories/jobs/{id}", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET "+base+"/jobs/{id}", func(w http.ResponseWriter, _ *http.Request) {
 		if s.onPoll != nil {
 			s.onPoll()
 		}

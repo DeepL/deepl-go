@@ -23,8 +23,8 @@ new features may be added to the library after they're added to the API.
 - **Document translation**: one call, or upload, status, wait and a streamed download
 - **Multilingual glossaries** (v3)
 - **Write** (rephrase and correct), style rules with custom instructions, style
-  profiles, spoken terms, and translation memories (management, segments,
-  import and export of TMX files)
+  profiles, spoken terms, translation memories (management, segments,
+  import and export of TMX files), and example documents
 - **Languages and usage** lookup
 - **Admin API**: developer keys and usage analytics (`AdminClient`)
 - **Free/Pro endpoint auto-detection**, automatic retries with exponential
@@ -878,6 +878,57 @@ imports into or exports from; for an import it is set once the job completed.
 `TranslationMemoryJobStatusAwaitingInput`, `…Processing`, `…Completed`,
 `…Failed`, `…Expired`, or any other value the API returns.
 
+### Example documents
+
+An example document is a document of yours that translations can follow; pass
+its id in `Customizations.ExampleDocumentIDs` of `TranslateTextOptions`. Only
+fully imported example documents exist, and their content cannot be read back.
+
+```go
+job, err := client.ImportExampleDocumentFile(ctx, "newsletter.docx",
+	&deepl.ImportExampleDocumentOptions{DisplayName: "Member newsletter"})
+if err != nil {
+	return err
+}
+doc, err := client.GetExampleDocument(ctx, job.ExampleDocumentID)
+```
+
+- `ListExampleDocuments(ctx, opts)`: one page, newest first, and `TotalCount`.
+  `ListExampleDocumentsOptions` has `Page` (0-based) and `PageSize` (API
+  default 10, at most 100); 0 is not sent.
+- `GetExampleDocument(ctx, id)` and `DeleteExampleDocument(ctx, id)`. Deleting
+  an already deleted example document succeeds.
+- `CreateExampleDocumentImport(ctx, filename, contentLength, opts)`: creates an
+  import job and returns its `JobID`, the pre-signed `UploadURL` and
+  `ExpiresAt`. The extension of `filename` decides how the file is read.
+  `CreateExampleDocumentImportOptions` has `ContentType` and `DisplayName`
+  (`""` is not sent; the API names the document after the file). At the
+  account's example document limit the error matches `ErrQuotaExceeded`.
+  Retried like a create.
+- `UploadExampleDocumentImport(ctx, imp, r, opts)`: `PUT`s the content of `r`
+  (non-empty, at most 1 GB, buffered in memory) to the upload URL, as for
+  translation memories. `UploadExampleDocumentImportOptions` has `ContentType`
+  (`""` means `application/octet-stream`).
+- `GetExampleDocumentJob(ctx, jobID)` and `WaitForExampleDocumentJob(ctx,
+  jobID)`: the job's state, and polling every 5 s until it is `completed`. A
+  `failed` or `expired` job is an `*Error` matching
+  `ErrExampleDocumentJobFailed`. Only `ctx` bounds the wait.
+- `ImportExampleDocument(ctx, r, filename, opts)` and
+  `ImportExampleDocumentFile(ctx, inputPath, opts)`: create the job, upload the
+  file and wait; `ExampleDocumentID` of the returned job is the new example
+  document. `ImportExampleDocumentOptions` has `DisplayName` and `ContentType`.
+  Errors are as for the translation memory import helpers, with
+  `*deepl.ExampleDocumentJobError` in place of `*deepl.TranslationMemoryJobError`.
+
+`ExampleDocument` has `ID`, `Name`, `SourceLang` (detected during the import)
+and `CreationTime`. `ExampleDocumentJob` flattens the API's nested objects like
+`TranslationMemoryJob`: `ID`, `Operation`, `Product`, `Status`, `CreationTime`,
+`UpdatedTime`, `ExampleDocumentID`, `DisplayName`, `SourceContentType`,
+`SourceContentLength`, `RequiredAction`, `ErrorMessage` and `SkippedChunkCount`
+(a non-zero count is not a failure). `Done()` reports `completed`.
+`ExampleDocumentJobStatus` is an open enum with the same values as
+`TranslationMemoryJobStatus`.
+
 ### Admin API
 
 `AdminClient` manages the developer keys of an organization and reads its usage
@@ -990,6 +1041,7 @@ Match its kind with `errors.Is`:
 | `deepl.ErrDocumentNotReady` | 503 on a document download after all retries: the translation is not done |
 | `deepl.ErrDocumentTranslationFailed` | a document translation reached the error state |
 | `deepl.ErrTranslationMemoryJobFailed` | a translation memory job failed or expired |
+| `deepl.ErrExampleDocumentJobFailed` | an example document import job failed or expired |
 
 Any other status (400, 5xx) and an unparseable response are a `*deepl.Error`
 without a kind. Invalid arguments and client options are a `*deepl.ArgumentError`,
@@ -1072,8 +1124,8 @@ Without `WithHTTPClient`, the client uses a clone of `http.DefaultTransport`
 and, if that has been replaced by another `RoundTripper`, a transport of its own.
 
 Other limits: JSON responses are read up to 10 MiB (glossary dictionary entries
-up to 64 MiB), documents are buffered up to 100 MiB, translation memory uploads up
-to 1 GB. The API's error message is truncated to 200 characters.
+up to 64 MiB), documents are buffered up to 100 MiB, translation memory and example document
+uploads up to 1 GB. The API's error message is truncated to 200 characters.
 
 #### Retries and timeouts
 
@@ -1085,7 +1137,8 @@ times (default 5). TLS errors, a proxy's error answer and other transport errors
 once as `ErrConnection` with `ShouldRetry` false. Waits start at 1 s and grow
 ×1.6 up to 120 s, with ±23 % jitter. Calls that create a resource (document
 upload, glossary, style rule, custom instruction, style profile, spoken terms,
-translation memory import and export, and developer key creation) retry only on
+translation memory import and export, example document import, and developer
+key creation) retry only on
 429 and on failures before the request was sent, so a retry never creates a
 duplicate.
 

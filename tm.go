@@ -482,29 +482,94 @@ const (
 	// defaultTMContentType is the content type of a TMX file unless the caller
 	// sets another.
 	defaultTMContentType = "application/xml"
-	// maxTMUploadBytes is the API's documented limit for an import file (1 GB).
-	// The content is buffered in memory so a retry can re-send it.
-	maxTMUploadBytes = 1_000_000_000
+	// maxImportBytes is the API's documented limit for an import file (1 GB),
+	// for translation memories and example documents alike. The content is
+	// buffered in memory so a retry can re-send it.
+	maxImportBytes = 1_000_000_000
 )
 
-// readTMContent reads an import file into memory: it is buffered so the upload
+// readUploadContent reads an import file into memory: it is buffered so the upload
 // can be retried. An empty or oversize file is an [*ArgumentError]; a read
 // error is returned as it is.
-func readTMContent(r io.Reader) ([]byte, error) {
+func readUploadContent(r io.Reader) ([]byte, error) {
 	if r == nil {
 		return nil, newArgumentError("reader must not be nil")
 	}
-	content, err := io.ReadAll(io.LimitReader(r, maxTMUploadBytes+1))
+	content, err := io.ReadAll(io.LimitReader(r, maxImportBytes+1))
 	if err != nil {
 		return nil, err
 	}
 	if len(content) == 0 {
 		return nil, newArgumentError("content must not be empty")
 	}
-	if len(content) > maxTMUploadBytes {
-		return nil, newArgumentError("content exceeds the upload size limit of " + strconv.Itoa(maxTMUploadBytes) + " bytes")
+	if len(content) > maxImportBytes {
+		return nil, newArgumentError("content exceeds the upload size limit of " + strconv.Itoa(maxImportBytes) + " bytes")
 	}
 	return content, nil
+}
+
+// readUploadFile reads the import file at path into memory, see
+// [readUploadContent]. A file that cannot be opened is the [*fs.PathError]
+// from os; an oversize regular file is rejected before it is read.
+func readUploadFile(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	if fi, err := f.Stat(); err == nil && fi.Mode().IsRegular() && fi.Size() > maxImportBytes {
+		return nil, newArgumentError("content exceeds the upload size limit of " + strconv.Itoa(maxImportBytes) + " bytes")
+	}
+	return readUploadContent(f)
+}
+
+// uploadToStorage PUTs content to a pre-signed storage URL, as described on
+// [Client.UploadTranslationMemoryImport].
+func (c *Client) uploadToStorage(ctx context.Context, rc *requestConfig, uploadURL string, content []byte, contentType string) error {
+	if uploadURL == "" {
+		return newArgumentError("upload URL must not be empty")
+	}
+	_, err := c.execute(ctx, rc, apiRequest{
+		method:      http.MethodPut,
+		storageURL:  uploadURL,
+		body:        content,
+		contentType: contentType,
+	}, false)
+	return err
+}
+
+// jobFailure builds the error of an import or export job that reached a
+// failure status: the job's error message, or "job <status>" without one.
+func jobFailure(status, message string, kind error) error {
+	if message == "" {
+		message = "job " + status
+	}
+	return &Error{Message: message, kind: kind}
+}
+
+// pollJob fetches a job every pollInterval until check reports it finished:
+// done for success, or a non-nil error for a failure status. onStatus, if not
+// nil, receives every job fetched. A fetch error or the end of ctx stops the
+// loop; the last job fetched is returned with the error.
+func pollJob[J any](ctx context.Context, c *Client, fetch func() (J, error), check func(J) (done bool, err error), onStatus func(J)) (J, error) {
+	var last J
+	for {
+		current, err := fetch()
+		if err != nil {
+			return last, err
+		}
+		last = current
+		if onStatus != nil {
+			onStatus(current)
+		}
+		done, err := check(current)
+		if done || err != nil {
+			return current, err
+		}
+		if err := c.sleep(ctx, pollInterval); err != nil {
+			return last, err
+		}
+	}
 }
 
 // ImportTranslationMemoryOptions are the optional parameters of
@@ -550,7 +615,7 @@ func (c *Client) UploadTranslationMemoryImport(ctx context.Context, imp Translat
 	if imp.UploadURL == "" {
 		return newArgumentError("upload URL must not be empty")
 	}
-	content, err := readTMContent(r)
+	content, err := readUploadContent(r)
 	if err != nil {
 		return err
 	}
@@ -562,19 +627,10 @@ func (c *Client) UploadTranslationMemoryImport(ctx context.Context, imp Translat
 }
 
 func (c *Client) uploadTranslationMemoryImport(ctx context.Context, rc *requestConfig, imp TranslationMemoryImport, content []byte, contentType string) error {
-	if imp.UploadURL == "" {
-		return newArgumentError("upload URL must not be empty")
-	}
 	if contentType == "" {
 		contentType = defaultTMContentType
 	}
-	_, err := c.execute(ctx, rc, apiRequest{
-		method:      http.MethodPut,
-		storageURL:  imp.UploadURL,
-		body:        content,
-		contentType: contentType,
-	}, false)
-	return err
+	return c.uploadToStorage(ctx, rc, imp.UploadURL, content, contentType)
 }
 
 // WaitForTranslationMemoryJob polls the job every 5 seconds until it is
@@ -597,30 +653,17 @@ func (c *Client) WaitForTranslationMemoryJob(ctx context.Context, id Translation
 // waitForTranslationMemoryJob implements WaitForTranslationMemoryJob;
 // onStatus receives every status fetched.
 func (c *Client) waitForTranslationMemoryJob(ctx context.Context, rc *requestConfig, id TranslationMemoryJobID, onStatus func(TranslationMemoryJob)) (TranslationMemoryJob, error) {
-	var last TranslationMemoryJob
-	for {
-		current, err := c.translationMemoryJob(ctx, rc, id)
-		if err != nil {
-			return last, err
-		}
-		last = current
-		if onStatus != nil {
-			onStatus(current)
-		}
-		switch current.Status {
-		case TranslationMemoryJobStatusCompleted:
-			return current, nil
-		case TranslationMemoryJobStatusFailed, TranslationMemoryJobStatusExpired:
-			msg := "job " + string(current.Status)
-			if m := current.ErrorMessage; m != "" {
-				msg = m
+	return pollJob(ctx, c,
+		func() (TranslationMemoryJob, error) { return c.translationMemoryJob(ctx, rc, id) },
+		func(j TranslationMemoryJob) (bool, error) {
+			switch j.Status {
+			case TranslationMemoryJobStatusCompleted:
+				return true, nil
+			case TranslationMemoryJobStatusFailed, TranslationMemoryJobStatusExpired:
+				return false, jobFailure(string(j.Status), j.ErrorMessage, ErrTranslationMemoryJobFailed)
 			}
-			return current, &Error{Message: msg, kind: ErrTranslationMemoryJobFailed}
-		}
-		if err := c.sleep(ctx, pollInterval); err != nil {
-			return last, err
-		}
-	}
+			return false, nil
+		}, onStatus)
 }
 
 // DownloadTranslationMemoryExportFile downloads the TMX file of a completed
@@ -720,7 +763,7 @@ func (c *Client) ImportTranslationMemory(ctx context.Context, r io.Reader, filen
 	if filename == "" {
 		return TranslationMemoryJob{}, newArgumentError("filename must not be empty")
 	}
-	content, err := readTMContent(r)
+	content, err := readUploadContent(r)
 	if err != nil {
 		return TranslationMemoryJob{}, err
 	}
@@ -735,16 +778,7 @@ func (c *Client) ImportTranslationMemoryFile(ctx context.Context, inputPath stri
 	if err != nil {
 		return TranslationMemoryJob{}, err
 	}
-	f, err := os.Open(inputPath)
-	if err != nil {
-		return TranslationMemoryJob{}, err
-	}
-	defer func() { _ = f.Close() }()
-	// Reject an oversize file before reading it into memory.
-	if fi, err := f.Stat(); err == nil && fi.Mode().IsRegular() && fi.Size() > maxTMUploadBytes {
-		return TranslationMemoryJob{}, newArgumentError("content exceeds the upload size limit of " + strconv.Itoa(maxTMUploadBytes) + " bytes")
-	}
-	content, err := readTMContent(f)
+	content, err := readUploadFile(inputPath)
 	if err != nil {
 		return TranslationMemoryJob{}, err
 	}
