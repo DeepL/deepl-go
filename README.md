@@ -137,7 +137,9 @@ results, err := client.TranslateTexts(ctx, []string{"Hello", "World"}, "DE",
 		SourceLang:         "EN", // "" lets DeepL detect it
 		Formality:          deepl.FormalityMore,
 		PreserveFormatting: deepl.Ptr(true),
-		GlossaryID:         deepl.GlossaryID("a74d88fb-…"),
+		Customizations: &deepl.TranslationCustomizations{
+			GlossaryIDs: []deepl.GlossaryID{"a74d88fb-…"},
+		},
 	})
 if err != nil {
 	log.Fatal(err)
@@ -146,19 +148,45 @@ fmt.Println(results[0].Text, results[1].Text)
 ```
 
 Each `TextResult` has `Text`, `DetectedSourceLang`, `BilledCharacters` (always
-set), and `ModelTypeUsed` and `TagHandlingVersion` (empty when the request set no
-model type or tag handling).
+set), `ModelTypeUsed` and `TagHandlingVersion` (empty when the request set no
+model type or tag handling), and `Customizations` (`*TextResultCustomizations`,
+`nil` when the response has none). `Customizations` reports `GlossaryIDs` (the
+glossaries applied to this text, returned when the request sets `OnNoMatch` with
+a glossary: `nil` when not reported, empty when every glossary was skipped),
+`SkippedTranslationMemories` (each with `TranslationMemoryID` and `Reason`, such
+as `"not_found"` or `"language_pair_not_supported"`) and
+`TranslationMemorySearchCapped`.
 
 `TranslateTextOptions` fields:
 
 - `SourceLang`: the language of the text; `""` auto-detects.
-- `GlossaryID`: a glossary (`deepl.GlossaryID("…")`, or a `Glossary`'s `ID`).
-- `GlossaryIDs`: up to five glossaries. Not together with `GlossaryID`.
-- `StyleRuleID`: a style rule list (`deepl.StyleRuleID`).
-- `StyleProfileID`: a style profile (`deepl.StyleProfileID`).
-- `TranslationMemoryID`: a translation memory (`deepl.TranslationMemoryID`).
-- `TranslationMemoryThreshold`: minimum match percentage, 0 to 100
-  (`deepl.Ptr(80)`). Requires `TranslationMemoryID`.
+- `Customizations` (`*deepl.TranslationCustomizations`): all customizations in
+  one object, sent as `customizations`. `nil` is not sent; an empty struct is
+  sent as `{}`. Its fields, each sent only when set:
+  - `GlossaryIDs`: glossaries (`[]deepl.GlossaryID`), applied in order.
+  - `StyleRuleID`: a style rule list (`deepl.StyleRuleID`).
+  - `CustomInstructions`: instructions (`[]string`) that customize the
+    translation.
+  - `TranslationMemories`: translation memories
+    (`[]deepl.TranslationMemoryCustomization`, each a `TranslationMemoryID` and
+    an optional `Threshold`, `deepl.Ptr(80)`).
+  - `ExampleDocumentIDs`: example documents (`[]deepl.ExampleDocumentID`).
+  - `OnNoMatch`: what happens when a glossary has no dictionary for the
+    language pair: `deepl.OnNoMatchFail` (the API default) or `OnNoMatchSkip`.
+
+  Limits and values inside `Customizations` are checked by the API.
+- `StyleProfileID`: a style profile (`deepl.StyleProfileID`). Not together with
+  `Customizations`.
+- Deprecated, use `Customizations` instead; each is an `*ArgumentError` together
+  with `Customizations`:
+  - `GlossaryID`: a glossary (`deepl.GlossaryID("…")`, or a `Glossary`'s `ID`).
+  - `GlossaryIDs`: up to five glossaries. Not together with `GlossaryID`.
+  - `StyleRuleID`: a style rule list (`deepl.StyleRuleID`).
+  - `TranslationMemoryID`: a translation memory (`deepl.TranslationMemoryID`).
+  - `TranslationMemoryThreshold`: minimum match percentage, 0 to 100
+    (`deepl.Ptr(80)`). Requires `TranslationMemoryID`.
+  - `CustomInstructions`: instructions (`[]string`) that customize the
+    translation.
 - `Formality`: `deepl.FormalityLess`, `FormalityMore`, `FormalityPreferLess`,
   `FormalityPreferMore` or `FormalityDefault`.
 - `SplitSentences`: `deepl.SentenceSplittingModeAll`, `SentenceSplittingModeOff`
@@ -171,11 +199,13 @@ model type or tag handling).
 - `ModelType`: `deepl.ModelTypeQualityOptimized` or
   `ModelTypeLatencyOptimized` (`ModelTypePreferQualityOptimized` is a legacy
   alias of the first).
-- `CustomInstructions`: instructions (`[]string`) that customize the translation.
 
 An empty text or target language, an empty text list, `GlossaryID` together with
-`GlossaryIDs`, more than five `GlossaryIDs`, or a `TranslationMemoryThreshold`
-without `TranslationMemoryID` or outside 0..100 is an `*ArgumentError`.
+`GlossaryIDs`, more than five `GlossaryIDs`, a `TranslationMemoryThreshold`
+without `TranslationMemoryID` or outside 0..100, or `Customizations` together
+with `GlossaryID`, `GlossaryIDs`, `StyleRuleID`, `StyleProfileID`,
+`TranslationMemoryID`, `TranslationMemoryThreshold` or `CustomInstructions` (a
+non-nil empty slice counts as set) is an `*ArgumentError`.
 `billed_characters` is always requested. A response with fewer or more results
 than texts sent is an `*Error`.
 
@@ -473,8 +503,8 @@ for _, l := range langs {
 ### Style rules
 
 A style rule list holds configured rules and custom instructions for one
-language and is applied with the `StyleRuleID` option of `TranslateTextOptions`
-and `TranslateDocumentOptions`. Every method that takes a style rule takes its
+language and is applied with `Customizations.StyleRuleID` in
+`TranslateTextOptions` and the `StyleRuleID` option of `TranslateDocumentOptions`. Every method that takes a style rule takes its
 `deepl.StyleRuleID`; every method that takes a custom instruction takes its
 `deepl.CustomInstructionID`.
 
@@ -499,7 +529,8 @@ if err != nil {
 fmt.Println(instruction.ID)
 
 res, err := client.TranslateText(ctx, "It costs 100 dollars.", "DE",
-	&deepl.TranslateTextOptions{SourceLang: "EN", StyleRuleID: rule.ID})
+	&deepl.TranslateTextOptions{SourceLang: "EN",
+		Customizations: &deepl.TranslationCustomizations{StyleRuleID: rule.ID}})
 if err != nil {
 	log.Fatal(err)
 }
@@ -666,8 +697,8 @@ U+2029, is an `*ArgumentError`.
 ### Translation memories
 
 A translation memory holds source segments with their translations and is
-applied with the `TranslationMemoryID` option of `TranslateTextOptions` and
-`TranslateDocumentOptions`. Every method that takes a translation memory takes
+applied with `Customizations.TranslationMemories` in `TranslateTextOptions` and
+the `TranslationMemoryID` option of `TranslateDocumentOptions`. Every method that takes a translation memory takes
 its `deepl.TranslationMemoryID`; the job methods take a
 `deepl.TranslationMemoryJobID`.
 

@@ -24,6 +24,11 @@ func TestResponseModelsRoundTripThroughJSON(t *testing.T) {
 			Products:              []deepl.UsageProduct{{ProductType: "translate", BillingUnit: "characters", APIKeyUnitCount: 1, AccountUnitCount: 2}},
 			StartTime:             d1, EndTime: d2,
 		},
+		"TextResult": deepl.TextResult{Text: "Hallo", DetectedSourceLang: "EN", BilledCharacters: 5, Customizations: &deepl.TextResultCustomizations{
+			GlossaryIDs:                   []deepl.GlossaryID{},
+			SkippedTranslationMemories:    []deepl.SkippedTranslationMemory{{TranslationMemoryID: "t", Reason: "not_found"}},
+			TranslationMemorySearchCapped: true,
+		}},
 		"Language":        deepl.Language{Code: "DE", Name: "German", SupportsFormality: deepl.Ptr(true)},
 		"LanguagePair":    deepl.LanguagePair{SourceLang: "en", TargetLang: "de"},
 		"LanguageSupport": deepl.LanguageSupport{Code: "en", Name: "English", Status: "stable", UsableAsSource: true, Features: map[string]deepl.LanguageFeature{"formality": {Status: "beta"}}},

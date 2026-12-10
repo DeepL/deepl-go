@@ -5,6 +5,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- `TranslateTextOptions.Customizations` (`TranslationCustomizations`): glossaries, a
+  style rule list, custom instructions, translation memories
+  (`TranslationMemoryCustomization`, each with an optional threshold), example documents
+  (`ExampleDocumentID`) and `OnNoMatch` (`OnNoMatchFail`, `OnNoMatchSkip`), sent as one
+  `customizations` object. Combining it with `GlossaryID`, `GlossaryIDs`, `StyleRuleID`,
+  `StyleProfileID`, `TranslationMemoryID`, `TranslationMemoryThreshold` or
+  `CustomInstructions` is an `*ArgumentError`.
+- `TextResult.Customizations` (`TextResultCustomizations`, `SkippedTranslationMemory`):
+  the glossaries applied to a text, the translation memories left out and whether the
+  translation memory search was capped.
+
+### Deprecated
+- The `TranslateTextOptions` fields `GlossaryID`, `GlossaryIDs`, `StyleRuleID`,
+  `TranslationMemoryID`, `TranslationMemoryThreshold` and `CustomInstructions`. Use
+  `Customizations` instead. They keep working until the next major version.
 
 ## [2.0.0] - 2026-12-10
 ### Added

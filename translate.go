@@ -65,6 +65,80 @@ type TextResult struct {
 	// TagHandlingVersion is the tag-handling version used; empty when the
 	// request set no tag handling.
 	TagHandlingVersion TagHandlingVersion `json:"tag_handling_version"`
+	// Customizations reports details about the customizations applied to this
+	// text; nil when the response has none.
+	Customizations *TextResultCustomizations `json:"customizations"`
+}
+
+// TextResultCustomizations is the per-text customizations object of a
+// translation response. Fields the response leaves out read as zero values.
+type TextResultCustomizations struct {
+	// GlossaryIDs are the glossaries applied to this text. nil when not
+	// reported; empty (non-nil) when every glossary was skipped because none
+	// has a dictionary for the text's language pair. Reported when the request
+	// sets [TranslationCustomizations.OnNoMatch] together with a glossary.
+	GlossaryIDs []GlossaryID `json:"glossary_ids"`
+	// SkippedTranslationMemories are the translation memories of
+	// [TranslationCustomizations.TranslationMemories] that could not be used
+	// for this text.
+	SkippedTranslationMemories []SkippedTranslationMemory `json:"skipped_translation_memories"`
+	// TranslationMemorySearchCapped is true when the listed translation
+	// memories were too large to search in full for this text.
+	TranslationMemorySearchCapped bool `json:"translation_memory_search_capped"`
+}
+
+// SkippedTranslationMemory is a translation memory left out of a translation,
+// with the reason.
+type SkippedTranslationMemory struct {
+	// TranslationMemoryID is the translation memory that was left out.
+	TranslationMemoryID TranslationMemoryID `json:"translation_memory_id"`
+	// Reason is why it was left out, for example "not_found" or
+	// "language_pair_not_supported".
+	Reason string `json:"reason"`
+}
+
+// OnNoMatch selects what the API does with a text when a glossary has no
+// dictionary for its language pair (`on_no_match`). Open enum: any string is
+// sent as given.
+type OnNoMatch string
+
+const (
+	// OnNoMatchFail rejects the request; the API default.
+	OnNoMatchFail OnNoMatch = "fail"
+	// OnNoMatchSkip translates the text without that glossary.
+	OnNoMatchSkip OnNoMatch = "skip"
+)
+
+// TranslationCustomizations are all customizations of a text translation, sent
+// as the `customizations` object. Empty strings, nil slices and nil pointers
+// are unset and not sent. Limits and values are checked by the API.
+type TranslationCustomizations struct {
+	// GlossaryIDs are the glossaries to apply, in order.
+	GlossaryIDs []GlossaryID
+	// StyleRuleID is a style rule list.
+	StyleRuleID StyleRuleID
+	// CustomInstructions are natural-language instructions that customize the
+	// translation.
+	CustomInstructions []string
+	// TranslationMemories are the translation memories to use, each with an
+	// optional threshold.
+	TranslationMemories []TranslationMemoryCustomization
+	// ExampleDocumentIDs are example documents to use.
+	ExampleDocumentIDs []ExampleDocumentID
+	// OnNoMatch selects what happens when a glossary has no dictionary for
+	// the language pair. Applies to glossaries only.
+	OnNoMatch OnNoMatch
+}
+
+// TranslationMemoryCustomization is one entry of
+// [TranslationCustomizations.TranslationMemories].
+type TranslationMemoryCustomization struct {
+	// TranslationMemoryID is the translation memory.
+	TranslationMemoryID TranslationMemoryID
+	// Threshold is the minimum match percentage for a segment to apply; nil
+	// lets the API use its default. One threshold applies to all listed
+	// translation memories.
+	Threshold *int
 }
 
 type translateResponse struct {
@@ -80,17 +154,28 @@ type TranslateTextOptions struct {
 	// GlossaryID is a single glossary. Mutually exclusive with GlossaryIDs. The
 	// SDK does not require SourceLang with a glossary here (documents do); it
 	// sends the request and the API decides.
+	//
+	// Deprecated: Use Customizations.GlossaryIDs instead. Will be removed in the next major version.
 	GlossaryID GlossaryID
 	// GlossaryIDs are up to five glossaries. Mutually exclusive with GlossaryID.
+	//
+	// Deprecated: Use Customizations.GlossaryIDs instead. Will be removed in the next major version.
 	GlossaryIDs []GlossaryID
 	// StyleRuleID is a style rule list.
+	//
+	// Deprecated: Use Customizations.StyleRuleID instead. Will be removed in the next major version.
 	StyleRuleID StyleRuleID
-	// StyleProfileID is a style profile.
+	// StyleProfileID is a style profile. Cannot be combined with
+	// Customizations.
 	StyleProfileID StyleProfileID
 	// TranslationMemoryID is a translation memory.
+	//
+	// Deprecated: Use Customizations.TranslationMemories instead. Will be removed in the next major version.
 	TranslationMemoryID TranslationMemoryID
 	// TranslationMemoryThreshold is the minimum match percentage (0..100) for a
 	// translation-memory segment to apply. Requires TranslationMemoryID.
+	//
+	// Deprecated: Use Customizations.TranslationMemories instead. Will be removed in the next major version.
 	TranslationMemoryThreshold *int
 	// Formality is the target-language formality.
 	Formality Formality
@@ -116,7 +201,14 @@ type TranslateTextOptions struct {
 	ModelType ModelType
 	// CustomInstructions are natural-language instructions that customize the
 	// translation.
+	//
+	// Deprecated: Use Customizations.CustomInstructions instead. Will be removed in the next major version.
 	CustomInstructions []string
+	// Customizations are all customizations in one object. nil is not sent; a
+	// non-nil empty value is sent as {}. Cannot be combined with GlossaryID,
+	// GlossaryIDs, StyleRuleID, StyleProfileID, TranslationMemoryID,
+	// TranslationMemoryThreshold or CustomInstructions.
+	Customizations *TranslationCustomizations
 }
 
 // translateRequest is the wire body of POST /v2/translate. Unset options are
@@ -143,14 +235,30 @@ type translateRequest struct {
 	TranslationMemoryID        TranslationMemoryID   `json:"translation_memory_id,omitempty"`
 	TranslationMemoryThreshold *int                  `json:"translation_memory_threshold,omitempty"`
 	CustomInstructions         []string              `json:"custom_instructions,omitempty"`
+	Customizations             *customizationsWire   `json:"customizations,omitempty"`
 	ShowBilledCharacters       bool                  `json:"show_billed_characters"`
+}
+
+type customizationsWire struct {
+	GlossaryIDs         []GlossaryID            `json:"glossary_ids,omitempty"`
+	StyleRuleID         StyleRuleID             `json:"style_rule_id,omitempty"`
+	CustomInstructions  []string                `json:"custom_instructions,omitempty"`
+	TranslationMemories []translationMemoryWire `json:"translation_memories,omitempty"`
+	ExampleDocumentIDs  []ExampleDocumentID     `json:"example_document_ids,omitempty"`
+	OnNoMatch           OnNoMatch               `json:"on_no_match,omitempty"`
+}
+
+type translationMemoryWire struct {
+	ID        TranslationMemoryID `json:"id,omitempty"`
+	Threshold *int                `json:"threshold,omitempty"`
 }
 
 // TranslateText translates text into targetLang. See [TranslateTextOptions];
 // opts may be nil. It returns an [*ArgumentError] without sending a request for
 // an empty text or targetLang, GlossaryID together with GlossaryIDs, more than
-// five GlossaryIDs, or a TranslationMemoryThreshold without TranslationMemoryID
-// or outside 0..100.
+// five GlossaryIDs, a TranslationMemoryThreshold without TranslationMemoryID
+// or outside 0..100, or Customizations together with one of the options it
+// cannot be combined with.
 func (c *Client) TranslateText(ctx context.Context, text, targetLang string, opts *TranslateTextOptions, reqOpts ...RequestOption) (TextResult, error) {
 	rc, err := c.newRequestConfig(reqOpts)
 	if err != nil {
@@ -206,6 +314,12 @@ func (c *Client) translate(ctx context.Context, rc *requestConfig, texts []strin
 }
 
 func setTranslateOptions(req *translateRequest, o *TranslateTextOptions) error {
+	if o.Customizations != nil {
+		if name := conflictingCustomizationOption(o); name != "" {
+			return newArgumentError("specify either " + name + " or Customizations, not both")
+		}
+		req.Customizations = customizationsToWire(o.Customizations)
+	}
 	if err := checkResourceOptions(o.GlossaryID, o.GlossaryIDs, o.TranslationMemoryID, o.TranslationMemoryThreshold); err != nil {
 		return err
 	}
@@ -229,6 +343,45 @@ func setTranslateOptions(req *translateRequest, o *TranslateTextOptions) error {
 	req.ModelType = o.ModelType
 	req.CustomInstructions = o.CustomInstructions
 	return nil
+}
+
+// conflictingCustomizationOption returns the first option set that cannot be
+// combined with Customizations, or "". An empty non-nil slice counts as set.
+func conflictingCustomizationOption(o *TranslateTextOptions) string {
+	switch {
+	case o.GlossaryID != "":
+		return "GlossaryID"
+	case o.GlossaryIDs != nil:
+		return "GlossaryIDs"
+	case o.StyleRuleID != "":
+		return "StyleRuleID"
+	case o.StyleProfileID != "":
+		return "StyleProfileID"
+	case o.TranslationMemoryID != "":
+		return "TranslationMemoryID"
+	case o.TranslationMemoryThreshold != nil:
+		return "TranslationMemoryThreshold"
+	case o.CustomInstructions != nil:
+		return "CustomInstructions"
+	}
+	return ""
+}
+
+func customizationsToWire(c *TranslationCustomizations) *customizationsWire {
+	w := &customizationsWire{
+		GlossaryIDs:        c.GlossaryIDs,
+		StyleRuleID:        c.StyleRuleID,
+		CustomInstructions: c.CustomInstructions,
+		ExampleDocumentIDs: c.ExampleDocumentIDs,
+		OnNoMatch:          c.OnNoMatch,
+	}
+	if c.TranslationMemories != nil {
+		w.TranslationMemories = make([]translationMemoryWire, len(c.TranslationMemories))
+		for i, tm := range c.TranslationMemories {
+			w.TranslationMemories[i] = translationMemoryWire{ID: tm.TranslationMemoryID, Threshold: tm.Threshold}
+		}
+	}
+	return w
 }
 
 // checkResourceOptions applies the checks shared by text and document

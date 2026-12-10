@@ -30,6 +30,8 @@ type (
 	// TranslationMemorySegmentID is the id of a translation memory segment,
 	// source or target.
 	TranslationMemorySegmentID string
+	// ExampleDocumentID is the id of an example document.
+	ExampleDocumentID string
 )
 
 // Formality is the target-language formality preference (the `formality`

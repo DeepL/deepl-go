@@ -126,7 +126,9 @@ func ExampleClient_CreateGlossary() {
 	}
 
 	result, err := client.TranslateText(ctx, "Hello", "DE",
-		&deepl.TranslateTextOptions{SourceLang: "EN", GlossaryID: glossary.ID})
+		&deepl.TranslateTextOptions{SourceLang: "EN", Customizations: &deepl.TranslationCustomizations{
+			GlossaryIDs: []deepl.GlossaryID{glossary.ID},
+		}})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -303,10 +305,14 @@ func ExampleDocumentHandle_String() {
 
 func ExamplePtr() {
 	opts := deepl.TranslateTextOptions{
-		PreserveFormatting:         deepl.Ptr(true),
-		TranslationMemoryThreshold: deepl.Ptr(80),
+		PreserveFormatting: deepl.Ptr(true),
+		Customizations: &deepl.TranslationCustomizations{
+			TranslationMemories: []deepl.TranslationMemoryCustomization{
+				{TranslationMemoryID: "a74d88fb-ed2a-4943-a664-a4512398b994", Threshold: deepl.Ptr(80)},
+			},
+		},
 	}
-	fmt.Println(*opts.PreserveFormatting, *opts.TranslationMemoryThreshold)
+	fmt.Println(*opts.PreserveFormatting, *opts.Customizations.TranslationMemories[0].Threshold)
 	// Output: true 80
 }
 
