@@ -15,8 +15,9 @@ import (
 type ExampleDocument struct {
 	ID   ExampleDocumentID `json:"example_document_id"`
 	Name string            `json:"name"`
-	// SourceLang is detected during the import; the example document applies
-	// to translations from this language.
+	// SourceLang is the language the example document is written in, detected
+	// during the import; the example document applies to translations into
+	// this language.
 	SourceLang string `json:"source_language"`
 	// CreationTime is the zero time when absent.
 	CreationTime time.Time `json:"creation_time"`
