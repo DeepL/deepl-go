@@ -162,7 +162,8 @@ as `"not_found"` or `"language_pair_not_supported"`) and
 - `SourceLang`: the language of the text; `""` auto-detects.
 - `Customizations` (`*deepl.TranslationCustomizations`): all customizations in
   one object, sent as `customizations`. `nil` is not sent; an empty struct is
-  sent as `{}`. Its fields, each sent only when set:
+  sent as `{}`. Its fields, each sent only when set (a non-nil empty slice is
+  sent as `[]`):
   - `GlossaryIDs`: glossaries (`[]deepl.GlossaryID`), applied in order.
   - `StyleRuleID`: a style rule list (`deepl.StyleRuleID`).
   - `CustomInstructions`: instructions (`[]string`) that customize the

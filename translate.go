@@ -111,7 +111,8 @@ const (
 
 // TranslationCustomizations are all customizations of a text translation, sent
 // as the `customizations` object. Empty strings, nil slices and nil pointers
-// are unset and not sent. Limits and values are checked by the API.
+// are unset and not sent; a non-nil empty slice is sent as []. Limits and
+// values are checked by the API.
 type TranslationCustomizations struct {
 	// GlossaryIDs are the glossaries to apply, in order.
 	GlossaryIDs []GlossaryID
@@ -239,13 +240,15 @@ type translateRequest struct {
 	ShowBilledCharacters       bool                  `json:"show_billed_characters"`
 }
 
+// customizationsWire sends a non-nil empty slice as [] and leaves a nil one
+// out: the slices are pointers, nil only for a nil slice.
 type customizationsWire struct {
-	GlossaryIDs         []GlossaryID            `json:"glossary_ids,omitempty"`
-	StyleRuleID         StyleRuleID             `json:"style_rule_id,omitempty"`
-	CustomInstructions  []string                `json:"custom_instructions,omitempty"`
-	TranslationMemories []translationMemoryWire `json:"translation_memories,omitempty"`
-	ExampleDocumentIDs  []ExampleDocumentID     `json:"example_document_ids,omitempty"`
-	OnNoMatch           OnNoMatch               `json:"on_no_match,omitempty"`
+	GlossaryIDs         *[]GlossaryID            `json:"glossary_ids,omitempty"`
+	StyleRuleID         StyleRuleID              `json:"style_rule_id,omitempty"`
+	CustomInstructions  *[]string                `json:"custom_instructions,omitempty"`
+	TranslationMemories *[]translationMemoryWire `json:"translation_memories,omitempty"`
+	ExampleDocumentIDs  *[]ExampleDocumentID     `json:"example_document_ids,omitempty"`
+	OnNoMatch           OnNoMatch                `json:"on_no_match,omitempty"`
 }
 
 type translationMemoryWire struct {
@@ -369,19 +372,27 @@ func conflictingCustomizationOption(o *TranslateTextOptions) string {
 
 func customizationsToWire(c *TranslationCustomizations) *customizationsWire {
 	w := &customizationsWire{
-		GlossaryIDs:        c.GlossaryIDs,
+		GlossaryIDs:        sliceRef(c.GlossaryIDs),
 		StyleRuleID:        c.StyleRuleID,
-		CustomInstructions: c.CustomInstructions,
-		ExampleDocumentIDs: c.ExampleDocumentIDs,
+		CustomInstructions: sliceRef(c.CustomInstructions),
+		ExampleDocumentIDs: sliceRef(c.ExampleDocumentIDs),
 		OnNoMatch:          c.OnNoMatch,
 	}
 	if c.TranslationMemories != nil {
-		w.TranslationMemories = make([]translationMemoryWire, len(c.TranslationMemories))
+		tms := make([]translationMemoryWire, len(c.TranslationMemories))
 		for i, tm := range c.TranslationMemories {
-			w.TranslationMemories[i] = translationMemoryWire{ID: tm.TranslationMemoryID, Threshold: tm.Threshold}
+			tms[i] = translationMemoryWire{ID: tm.TranslationMemoryID, Threshold: tm.Threshold}
 		}
+		w.TranslationMemories = &tms
 	}
 	return w
+}
+
+func sliceRef[T any](s []T) *[]T {
+	if s == nil {
+		return nil
+	}
+	return &s
 }
 
 // checkResourceOptions applies the checks shared by text and document

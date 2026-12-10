@@ -331,6 +331,8 @@ func TestTranslateTextCustomizations(t *testing.T) {
 		{"custom_instructions_only", &deepl.TranslationCustomizations{CustomInstructions: []string{"Be brief"}},
 			`{` + base + `,"customizations":{"custom_instructions":["Be brief"]}}`},
 		{"empty", &deepl.TranslationCustomizations{}, `{` + base + `,"customizations":{}}`},
+		{"empty_non_nil_slice_sent", &deepl.TranslationCustomizations{GlossaryIDs: []deepl.GlossaryID{}, CustomInstructions: nil},
+			`{` + base + `,"customizations":{"glossary_ids":[]}}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
