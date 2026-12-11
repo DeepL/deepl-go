@@ -1,5 +1,5 @@
-# golangci-lint configuration (schema v2). The version is pinned in CI via the
-# golangci-lint-action input, so every run uses the same linter build.
+# golangci-lint configuration (schema v2). Both CI files pin the version with
+# `go install ...@v2.11.4`, so every run uses the same linter build.
 version: "2"
 
 run:
