@@ -383,7 +383,9 @@ func TestImportExampleDocumentFileWrapsFailuresAfterJobCreation(t *testing.T) {
 			if !errors.As(err, &je) {
 				t.Fatalf("got %#v, want *ExampleDocumentJobError", err)
 			}
-			if je.JobID != exDocJobID || (je.Job != nil) != tc.hasJob {
+			// When cancelled, the poll response may or may not arrive before the
+			// request aborts, so Job is checked only for the other cases.
+			if je.JobID != exDocJobID || (name != "cancelled" && (je.Job != nil) != tc.hasJob) {
 				t.Errorf("JobID, Job = %q, %+v, want %q, set: %v", je.JobID, je.Job, exDocJobID, tc.hasJob)
 			}
 			if !tc.matches(err) {
