@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `TextResult.Customizations` (`TextResultCustomizations`, `SkippedTranslationMemory`):
   the glossaries applied to a text, the translation memories left out and whether the
   translation memory search was capped.
+- `TranslateTextOptions.ShowTranslationMemoryMatches` and
+  `TextResultCustomizations.TranslationMemoryMatches` (`TranslationMemoryMatch`,
+  `TextRange`): the translation memory segments integrated into each translated text,
+  with their match score and where they appear in the text (Unicode code point offsets).
 - Example documents: `ListExampleDocuments`, `GetExampleDocument`,
   `DeleteExampleDocument`, `CreateExampleDocumentImport`,
   `UploadExampleDocumentImport`, `GetExampleDocumentJob`,

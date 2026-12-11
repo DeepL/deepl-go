@@ -428,3 +428,60 @@ func TestTranslateTextCustomizationsResponseMissingFields(t *testing.T) {
 		t.Errorf("customizations = %+v, want one zero skipped entry", c)
 	}
 }
+
+func TestTranslateTextShowTranslationMemoryMatches(t *testing.T) {
+	const base = `"text":["Hello"],"target_lang":"DE","show_billed_characters":true`
+	cases := []struct {
+		name string
+		opts deepl.TranslateTextOptions
+		body string
+	}{
+		{"true", deepl.TranslateTextOptions{ShowTranslationMemoryMatches: true},
+			`{` + base + `,"show_translation_memory_matches":true}`},
+		{"zero_value_not_sent", deepl.TranslateTextOptions{}, `{` + base + `}`},
+		{"with_customizations", deepl.TranslateTextOptions{ShowTranslationMemoryMatches: true,
+			Customizations: &deepl.TranslationCustomizations{
+				TranslationMemories: []deepl.TranslationMemoryCustomization{{TranslationMemoryID: "tm1"}}}},
+			`{` + base + `,"show_translation_memory_matches":true,"customizations":{"translation_memories":[{"id":"tm1"}]}}`},
+		{"with_style_profile", deepl.TranslateTextOptions{ShowTranslationMemoryMatches: true, StyleProfileID: "p1"},
+			`{` + base + `,"style_profile_id":"p1","show_translation_memory_matches":true}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStub(t, ok(translateOK))
+			opts := tc.opts
+			if _, err := s.client().TranslateText(context.Background(), "Hello", "DE", &opts); err != nil {
+				t.Fatal(err)
+			}
+			assertRequest(t, s.only(), "POST", "/v2/translate", "", tc.body)
+		})
+	}
+}
+
+func TestTranslateTextTranslationMemoryMatchesResponse(t *testing.T) {
+	s := newStub(t, ok(`{"translations":[`+
+		`{"detected_source_language":"EN","text":"Hallo Welt","billed_characters":5,"customizations":{"translation_memory_matches":[`+
+		`{"translation_memory_id":"tm1","segment_id":"seg1","match_score":87.5,"text_ranges":[{"start":0,"end":5},{"start":5,"end":10}]}]}},`+
+		`{"detected_source_language":"EN","text":"b","billed_characters":1,"customizations":{"translation_memory_matches":[`+
+		`{"translation_memory_id":"tm1","segment_id":"seg2","match_score":100}]}},`+
+		`{"detected_source_language":"EN","text":"c","billed_characters":1,"customizations":{"translation_memory_matches":[]}},`+
+		`{"detected_source_language":"EN","text":"d","billed_characters":1,"customizations":{}}]}`))
+	out, err := s.client().TranslateTexts(context.Background(), []string{"a", "b", "c", "d"}, "DE", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []deepl.TranslationMemoryMatch{{TranslationMemoryID: "tm1", SegmentID: "seg1", MatchScore: 87.5,
+		TextRanges: []deepl.TextRange{{Start: 0, End: 5}, {Start: 5, End: 10}}}}
+	if got := out[0].Customizations.TranslationMemoryMatches; !reflect.DeepEqual(got, want) {
+		t.Errorf("matches = %+v, want %+v", got, want)
+	}
+	if m := out[1].Customizations.TranslationMemoryMatches; len(m) != 1 || m[0].SegmentID != "seg2" || m[0].TextRanges != nil {
+		t.Errorf("match without text_ranges = %+v, want one match with nil TextRanges", m)
+	}
+	if m := out[2].Customizations.TranslationMemoryMatches; m == nil || len(m) != 0 {
+		t.Errorf("translation_memory_matches: [] = %#v, want an empty non-nil slice", m)
+	}
+	if m := out[3].Customizations.TranslationMemoryMatches; m != nil {
+		t.Errorf("absent translation_memory_matches = %#v, want nil", m)
+	}
+}

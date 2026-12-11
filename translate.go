@@ -66,7 +66,11 @@ type TextResult struct {
 	// request set no tag handling.
 	TagHandlingVersion TagHandlingVersion `json:"tag_handling_version"`
 	// Customizations reports details about the customizations applied to this
-	// text; nil when the response has none.
+	// text; nil when the response has none. The API returns it when the request
+	// sets [TranslateTextOptions.ShowTranslationMemoryMatches], when a request
+	// with several translation memories left one out or could not search all
+	// of them, or when it sets [TranslationCustomizations.OnNoMatch] together
+	// with a glossary.
 	Customizations *TextResultCustomizations `json:"customizations"`
 }
 
@@ -85,6 +89,38 @@ type TextResultCustomizations struct {
 	// TranslationMemorySearchCapped is true when the listed translation
 	// memories were too large to search in full for this text.
 	TranslationMemorySearchCapped bool `json:"translation_memory_search_capped"`
+	// TranslationMemoryMatches are the translation memory segments integrated
+	// into the translated text, in text order. nil when not reported; empty
+	// (non-nil) when nothing from the translation memory reached the output.
+	// Reported when the request sets
+	// [TranslateTextOptions.ShowTranslationMemoryMatches].
+	TranslationMemoryMatches []TranslationMemoryMatch `json:"translation_memory_matches"`
+}
+
+// TranslationMemoryMatch is a translation memory segment integrated into a
+// translated text. Fields the response leaves out read as zero values.
+type TranslationMemoryMatch struct {
+	// TranslationMemoryID is the translation memory the segment came from.
+	TranslationMemoryID TranslationMemoryID `json:"translation_memory_id"`
+	// SegmentID identifies the matched segment inside the translation memory.
+	SegmentID string `json:"segment_id"`
+	// MatchScore is the similarity between the source text and the segment, up
+	// to 100; 100 means identical.
+	MatchScore float64 `json:"match_score"`
+	// TextRanges are where the segment appears in [TextResult.Text]. nil when
+	// the request sets [TranslateTextOptions.TagHandling].
+	TextRanges []TextRange `json:"text_ranges"`
+}
+
+// TextRange is a half-open range in a translated text: Start is the index of
+// the first character and End is one past the last. The offsets count Unicode
+// code points (rune indices), not bytes, and are passed through from the API
+// unchanged; index []rune(text), not text itself.
+type TextRange struct {
+	// Start is the code point index of the first character of the range.
+	Start int `json:"start"`
+	// End is the code point index one past the last character of the range.
+	End int `json:"end"`
 }
 
 // SkippedTranslationMemory is a translation memory left out of a translation,
@@ -178,6 +214,13 @@ type TranslateTextOptions struct {
 	//
 	// Deprecated: Use Customizations.TranslationMemories instead. Will be removed in the next major version.
 	TranslationMemoryThreshold *int
+	// ShowTranslationMemoryMatches asks the API to report, in
+	// [TextResultCustomizations.TranslationMemoryMatches], the translation
+	// memory segments integrated into each translation. Sent only when true.
+	// The request needs a translation memory (Customizations.TranslationMemories,
+	// TranslationMemoryID or one linked through StyleProfileID); the API rejects
+	// it otherwise. Can be combined with Customizations.
+	ShowTranslationMemoryMatches bool
 	// Formality is the target-language formality.
 	Formality Formality
 	// SplitSentences controls how input is split into sentences.
@@ -235,6 +278,7 @@ type translateRequest struct {
 	IgnoreTags                 []string              `json:"ignore_tags,omitempty"`
 	TranslationMemoryID        TranslationMemoryID   `json:"translation_memory_id,omitempty"`
 	TranslationMemoryThreshold *int                  `json:"translation_memory_threshold,omitempty"`
+	ShowTMMatches              bool                  `json:"show_translation_memory_matches,omitempty"`
 	CustomInstructions         []string              `json:"custom_instructions,omitempty"`
 	Customizations             *customizationsWire   `json:"customizations,omitempty"`
 	ShowBilledCharacters       bool                  `json:"show_billed_characters"`
@@ -333,6 +377,7 @@ func setTranslateOptions(req *translateRequest, o *TranslateTextOptions) error {
 	req.StyleProfileID = o.StyleProfileID
 	req.TranslationMemoryID = o.TranslationMemoryID
 	req.TranslationMemoryThreshold = o.TranslationMemoryThreshold
+	req.ShowTMMatches = o.ShowTranslationMemoryMatches
 	req.Formality = o.Formality
 	req.SplitSentences = o.SplitSentences
 	req.PreserveFormatting = o.PreserveFormatting

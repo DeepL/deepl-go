@@ -150,12 +150,22 @@ fmt.Println(results[0].Text, results[1].Text)
 Each `TextResult` has `Text`, `DetectedSourceLang`, `BilledCharacters` (always
 set), `ModelTypeUsed` and `TagHandlingVersion` (empty when the request set no
 model type or tag handling), and `Customizations` (`*TextResultCustomizations`,
-`nil` when the response has none). `Customizations` reports `GlossaryIDs` (the
+`nil` when the response has none; the API returns it when the request sets
+`ShowTranslationMemoryMatches`, when a request with several translation memories
+left one out or could not search all of them, or when it sets `OnNoMatch` with a
+glossary). `Customizations` reports `GlossaryIDs` (the
 glossaries applied to this text, returned when the request sets `OnNoMatch` with
 a glossary: `nil` when not reported, empty when every glossary was skipped),
 `SkippedTranslationMemories` (each with `TranslationMemoryID` and `Reason`, such
-as `"not_found"` or `"language_pair_not_supported"`) and
-`TranslationMemorySearchCapped`.
+as `"not_found"` or `"language_pair_not_supported"`),
+`TranslationMemorySearchCapped` and `TranslationMemoryMatches` (the translation
+memory segments integrated into the text, returned when the request sets
+`ShowTranslationMemoryMatches`: `nil` when not reported, empty when nothing from
+the translation memory reached the output). Each `TranslationMemoryMatch` has
+`TranslationMemoryID`, `SegmentID`, `MatchScore` (a `float64`, up to 100) and
+`TextRanges` (`[]deepl.TextRange`, `nil` with `TagHandling`): half-open
+`Start`/`End` offsets in `Text` that count Unicode code points, not bytes, so
+index `[]rune(result.Text)` with them.
 
 `TranslateTextOptions` fields:
 
@@ -178,6 +188,12 @@ as `"not_found"` or `"language_pair_not_supported"`) and
   Limits and values inside `Customizations` are checked by the API.
 - `StyleProfileID`: a style profile (`deepl.StyleProfileID`). Not together with
   `Customizations`.
+- `ShowTranslationMemoryMatches` (`bool`): report the translation memory
+  segments used in `TextResultCustomizations.TranslationMemoryMatches`. Sent
+  only when `true`. The request needs a translation memory
+  (`Customizations.TranslationMemories`, `TranslationMemoryID` or one linked
+  through `StyleProfileID`); without one the API returns an error. Can be
+  combined with `Customizations` and `StyleProfileID`.
 - Deprecated, use `Customizations` instead; each is an `*ArgumentError` together
   with `Customizations`:
   - `GlossaryID`: a glossary (`deepl.GlossaryID("…")`, or a `Glossary`'s `ID`).
