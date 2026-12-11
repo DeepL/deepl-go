@@ -1,0 +1,16 @@
+// Renovate configuration for developing this library on GitLab. It does not
+// run on the GitHub mirror; library users can ignore it.
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: [
+    "local>deepl-org/deepl/backend/oss-client-libs/ci-libs-for-client-libraries:renovate-client-libraries.json5",
+  ],
+  packageRules: [
+    {
+      description: "Each Go version in CI is deliberate (the go.mod floor, the newest golangci-lint can load, the newest release); bump them by hand",
+      matchManagers: ["gitlabci", "github-actions"],
+      matchDepNames: ["golang", "go"],
+      enabled: false,
+    },
+  ],
+}
