@@ -1,7 +1,3 @@
-## Jira projects
-
-- AX
-
 ## 1. Risk assessment
 
 ### High risk
@@ -45,9 +41,4 @@ An MR is **Medium** risk when it does any of the following and nothing in the Hi
 
 ## 2. Auto-approval criteria
 
-On top of the central criteria, Gitar must **not** approve an MR when:
-
-- The MR changes the behavior of a non-test `.go` file in the repository root and changes no
-  `*_test.go` file.
-- The MR adds an exported identifier or changes user-visible behavior and adds no entry under
-  `## [Unreleased]` in `CHANGELOG.md`.
+None beyond the central policy.
