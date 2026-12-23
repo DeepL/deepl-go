@@ -367,7 +367,8 @@ func setTranslateOptions(req *translateRequest, o *TranslateTextOptions) error {
 		}
 		req.Customizations = customizationsToWire(o.Customizations)
 	}
-	if err := checkResourceOptions(o.GlossaryID, o.GlossaryIDs, o.TranslationMemoryID, o.TranslationMemoryThreshold); err != nil {
+	if err := checkResourceOptions(o.GlossaryID, o.GlossaryIDs, o.TranslationMemoryThreshold,
+		o.TranslationMemoryID != "", "TranslationMemoryID"); err != nil {
 		return err
 	}
 	req.SourceLang = o.SourceLang
@@ -442,7 +443,7 @@ func sliceRef[T any](s []T) *[]T {
 
 // checkResourceOptions applies the checks shared by text and document
 // translation.
-func checkResourceOptions(glossary GlossaryID, glossaryIDs []GlossaryID, tm TranslationMemoryID, threshold *int) error {
+func checkResourceOptions(glossary GlossaryID, glossaryIDs []GlossaryID, threshold *int, hasTM bool, tmOptions string) error {
 	if glossary != "" && len(glossaryIDs) > 0 {
 		return newArgumentError("GlossaryID and GlossaryIDs cannot be used together")
 	}
@@ -450,8 +451,8 @@ func checkResourceOptions(glossary GlossaryID, glossaryIDs []GlossaryID, tm Tran
 		return newArgumentError("GlossaryIDs supports at most 5 glossaries")
 	}
 	if threshold != nil {
-		if tm == "" {
-			return newArgumentError("TranslationMemoryThreshold requires TranslationMemoryID")
+		if !hasTM {
+			return newArgumentError("TranslationMemoryThreshold requires " + tmOptions)
 		}
 		if t := *threshold; t < 0 || t > 100 {
 			return newArgumentError("TranslationMemoryThreshold must be between 0 and 100")

@@ -2,6 +2,7 @@ package deepl
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -120,9 +121,21 @@ type TranslateDocumentOptions struct {
 	StyleProfileID StyleProfileID
 	// TranslationMemoryID is a translation memory.
 	TranslationMemoryID TranslationMemoryID
+	// TranslationMemoryIDs are up to five translation memories. Each segment is
+	// compared against all of them and the best match applies; the order sets
+	// no priority. The API leaves out translation memories it cannot use,
+	// without an error. Cannot be combined with TranslationMemoryID or
+	// StyleProfileID; the API rejects that. An empty list is not sent.
+	TranslationMemoryIDs []TranslationMemoryID
 	// TranslationMemoryThreshold is the minimum match percentage (0..100) for a
-	// translation-memory segment to apply. Requires TranslationMemoryID.
+	// translation-memory segment to apply, to every translation memory used.
+	// Requires TranslationMemoryID or TranslationMemoryIDs.
 	TranslationMemoryThreshold *int
+	// CustomInstructions are up to ten natural-language instructions, of at
+	// most 300 characters each, that customize the translation. Cannot be
+	// combined with StyleProfileID; the API rejects that. An empty list is not
+	// sent.
+	CustomInstructions []string
 	// Formality is the target-language formality.
 	Formality Formality
 	// OutputFormat is the file extension of the output format, e.g. "docx".
@@ -237,7 +250,7 @@ func (c *Client) translateDocument(ctx context.Context, rc *requestConfig, r io.
 // It returns an [*ArgumentError] without sending a request for a nil r, an
 // empty filename or targetLang, GlossaryID together with GlossaryIDs, more than
 // five GlossaryIDs, a glossary without SourceLang, or a TranslationMemoryThreshold
-// without TranslationMemoryID or outside 0..100. The document is buffered in
+// without TranslationMemoryID or TranslationMemoryIDs, or outside 0..100. The document is buffered in
 // memory so the request can be retried, and one larger than 100 MiB, the largest
 // size the API accepts for any format, is an [*ArgumentError] too.
 //
@@ -284,7 +297,8 @@ func documentUploadFields(rc *requestConfig, targetLang string, o *TranslateDocu
 	if o == nil {
 		o = &TranslateDocumentOptions{}
 	}
-	if err := checkResourceOptions(o.GlossaryID, o.GlossaryIDs, o.TranslationMemoryID, o.TranslationMemoryThreshold); err != nil {
+	if err := checkResourceOptions(o.GlossaryID, o.GlossaryIDs, o.TranslationMemoryThreshold,
+		o.TranslationMemoryID != "" || len(o.TranslationMemoryIDs) > 0, "TranslationMemoryID or TranslationMemoryIDs"); err != nil {
 		return nil, err
 	}
 	if (o.GlossaryID != "" || len(o.GlossaryIDs) > 0) && o.SourceLang == "" {
@@ -309,6 +323,20 @@ func documentUploadFields(rc *requestConfig, targetLang string, o *TranslateDocu
 	add("style_id", string(o.StyleRuleID))
 	add("style_profile_id", string(o.StyleProfileID))
 	add("translation_memory_id", string(o.TranslationMemoryID))
+	if len(o.TranslationMemoryIDs) > 0 {
+		ids := make([]string, len(o.TranslationMemoryIDs))
+		for i, tm := range o.TranslationMemoryIDs {
+			ids[i] = string(tm)
+		}
+		add("translation_memory_ids", strings.Join(ids, ","))
+	}
+	if len(o.CustomInstructions) > 0 {
+		b, err := json.Marshal(o.CustomInstructions)
+		if err != nil {
+			return nil, err
+		}
+		add("custom_instructions", string(b))
+	}
 	if o.TranslationMemoryThreshold != nil {
 		add("translation_memory_threshold", strconv.Itoa(*o.TranslationMemoryThreshold))
 	}

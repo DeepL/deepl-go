@@ -342,9 +342,22 @@ if err := client.DownloadDocumentFile(ctx, handle, "output.docx"); err != nil {
 - `SourceLang`, `Formality`, `OutputFormat` (file extension, e.g. `"pdf"`) and
   `EnableWatermark` (`*bool`).
 - `GlossaryID` or up to five `GlossaryIDs` (both need `SourceLang`),
-  `StyleRuleID`, `StyleProfileID`, `TranslationMemoryID` and
-  `TranslationMemoryThreshold` (0..100, needs `TranslationMemoryID`), as in
+  `StyleRuleID`, `StyleProfileID` and `TranslationMemoryID`, as in
   `TranslateTextOptions`.
+- `TranslationMemoryIDs`: up to five translation memories
+  (`[]deepl.TranslationMemoryID`), sent as one comma-separated field. Each
+  segment is compared against all of them and the best match applies; the
+  order sets no priority. The API leaves out translation memories it cannot
+  use, without an error.
+- `TranslationMemoryThreshold`: minimum match percentage, 0 to 100
+  (`deepl.Ptr(80)`), applied to every translation memory used. Needs
+  `TranslationMemoryID` or a non-empty `TranslationMemoryIDs`.
+- `CustomInstructions`: up to ten instructions (`[]string`) of at most 300
+  characters each that customize the translation, sent as a JSON array.
+
+An empty `TranslationMemoryIDs` or `CustomInstructions` is not sent. The API,
+not the SDK, checks their limits and rejects `TranslationMemoryIDs` together
+with `TranslationMemoryID`, and either of them together with `StyleProfileID`.
 
 ### Glossaries
 
@@ -715,7 +728,7 @@ U+2029, is an `*ArgumentError`.
 
 A translation memory holds source segments with their translations and is
 applied with `Customizations.TranslationMemories` in `TranslateTextOptions` and
-the `TranslationMemoryID` option of `TranslateDocumentOptions`. Every method that takes a translation memory takes
+the `TranslationMemoryID` and `TranslationMemoryIDs` options of `TranslateDocumentOptions`. Every method that takes a translation memory takes
 its `deepl.TranslationMemoryID`; the job methods take a
 `deepl.TranslationMemoryJobID`.
 

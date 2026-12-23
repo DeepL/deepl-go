@@ -3,6 +3,7 @@ package deepl_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -141,6 +142,67 @@ func TestTranslateDocumentUploadSingleGlossaryAndWatermark(t *testing.T) {
 	}
 }
 
+func TestTranslateDocumentUploadSendsTranslationMemoryIDsAndCustomInstructions(t *testing.T) {
+	s := newStub(t, ok(handleJSON))
+	instructions := []string{"Use a friendly, \"diplomatic\" tone – très poli", "Be brief"}
+	_, err := s.client().UploadDocument(context.Background(), strings.NewReader("hi"), "a.txt", "DE",
+		&deepl.TranslateDocumentOptions{
+			TranslationMemoryIDs: []deepl.TranslationMemoryID{"tm1", "tm2"},
+			CustomInstructions:   instructions,
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	up := parseUpload(t, s.only())
+	if got := up.fields["translation_memory_ids"]; !reflect.DeepEqual(got, []string{"tm1,tm2"}) {
+		t.Errorf("translation_memory_ids = %q, want one field \"tm1,tm2\"", got)
+	}
+	got := up.fields["custom_instructions"]
+	if len(got) != 1 {
+		t.Fatalf("custom_instructions = %q, want one field", got)
+	}
+	var decoded []string
+	if err := json.Unmarshal([]byte(got[0]), &decoded); err != nil {
+		t.Fatalf("custom_instructions %q is not a JSON array: %v", got[0], err)
+	}
+	if !reflect.DeepEqual(decoded, instructions) {
+		t.Errorf("custom_instructions = %q, want %q", decoded, instructions)
+	}
+}
+
+func TestTranslateDocumentUploadThresholdWithOnlyTranslationMemoryIDs(t *testing.T) {
+	s := newStub(t, ok(handleJSON))
+	_, err := s.client().UploadDocument(context.Background(), strings.NewReader("hi"), "a.txt", "DE",
+		&deepl.TranslateDocumentOptions{
+			TranslationMemoryIDs:       []deepl.TranslationMemoryID{"tm1"},
+			TranslationMemoryThreshold: deepl.Ptr(90),
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	up := parseUpload(t, s.only())
+	want := map[string][]string{"target_lang": {"DE"}, "translation_memory_ids": {"tm1"}, "translation_memory_threshold": {"90"}}
+	if !reflect.DeepEqual(up.fields, want) {
+		t.Errorf("fields = %v, want %v", up.fields, want)
+	}
+}
+
+func TestTranslateDocumentUploadOmitsEmptyTranslationMemoryIDsAndCustomInstructions(t *testing.T) {
+	s := newStub(t, ok(handleJSON))
+	_, err := s.client().UploadDocument(context.Background(), strings.NewReader("hi"), "a.txt", "DE",
+		&deepl.TranslateDocumentOptions{
+			TranslationMemoryIDs: []deepl.TranslationMemoryID{},
+			CustomInstructions:   []string{},
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	up := parseUpload(t, s.only())
+	if want := map[string][]string{"target_lang": {"DE"}}; !reflect.DeepEqual(up.fields, want) {
+		t.Errorf("fields = %v, want %v", up.fields, want)
+	}
+}
+
 func TestTranslateDocumentUploadArgumentErrors(t *testing.T) {
 	ids := make([]deepl.GlossaryID, 6)
 	for i := range ids {
@@ -156,6 +218,8 @@ func TestTranslateDocumentUploadArgumentErrors(t *testing.T) {
 		"Glossary without source":    {"DE", &deepl.TranslateDocumentOptions{GlossaryID: "a"}},
 		"GlossaryIDs without source": {"DE", &deepl.TranslateDocumentOptions{GlossaryIDs: ids[:1]}},
 		"threshold without TM":       {"DE", &deepl.TranslateDocumentOptions{SourceLang: "EN", TranslationMemoryThreshold: deepl.Ptr(50)}},
+		"threshold with empty TranslationMemoryIDs": {"DE", &deepl.TranslateDocumentOptions{
+			TranslationMemoryIDs: []deepl.TranslationMemoryID{}, TranslationMemoryThreshold: deepl.Ptr(50)}},
 		"threshold below 0": {"DE", &deepl.TranslateDocumentOptions{
 			SourceLang: "EN", TranslationMemoryID: "tm", TranslationMemoryThreshold: deepl.Ptr(-1)}},
 		"threshold above 100": {"DE", &deepl.TranslateDocumentOptions{
