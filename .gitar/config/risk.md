@@ -34,7 +34,7 @@ An MR is **Medium** risk when it does any of the following and nothing in the Hi
 
 - Changes logic in a non-test `.go` file in the repository root, or in `examples/**`.
 - Removes a test case or weakens an assertion in a `*_test.go` file.
-- Removes, skips or weakens a check job in `.gitlab-ci.yml` or `.github/workflows/ci.yml`, or
+- Removes, skips or weakens a check job in `.gitlab-ci.yml`, or
   changes CI configuration (`.gitlab-ci.yml`, `.github/workflows/**`, `.golangci.yml`) in
   another way.
 - Changes more than 10 non-test `.go` files or 400 lines outside tests and documentation.
