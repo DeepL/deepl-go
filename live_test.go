@@ -26,7 +26,7 @@ var runID = func() string {
 		n, _ := rand.Int(rand.Reader, big.NewInt(int64(len(alphabet))))
 		b[i] = alphabet[n.Int64()]
 	}
-	return "sdktest-go-" + time.Now().UTC().Format("200601021504") + "-" + string(b)
+	return suitePrefix + time.Now().UTC().Format("200601021504") + "-" + string(b)
 }()
 
 // liveKey returns DEEPL_AUTH_KEY, or skips the test when it is unset, so

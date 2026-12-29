@@ -18,8 +18,10 @@ func TestLiveExampleDocument(t *testing.T) {
 	c := liveClient(t)
 	ctx := context.Background()
 	name := runID + "-exampleDoc"
-	imp, err := c.CreateExampleDocumentImport(ctx, "newsletter.txt", int64(len(liveExampleDocument)),
-		&deepl.CreateExampleDocumentImportOptions{DisplayName: name})
+	imp, err := retryOnQuota(liveQuotaRetry, func() (deepl.ExampleDocumentImport, error) {
+		return c.CreateExampleDocumentImport(ctx, "newsletter.txt", int64(len(liveExampleDocument)),
+			&deepl.CreateExampleDocumentImportOptions{DisplayName: name})
+	}, func() { deleteStaleExampleDocuments(t, c) })
 	if err != nil {
 		t.Fatalf("create import: %v", err)
 	}

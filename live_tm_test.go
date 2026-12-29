@@ -24,8 +24,10 @@ func TestLiveTranslationMemory(t *testing.T) {
 	c := liveClient(t)
 	ctx := context.Background()
 	name := runID + "-tm"
-	imp, err := c.CreateTranslationMemoryImport(ctx, "example.tmx", int64(len(liveTMX)),
-		&deepl.CreateTranslationMemoryImportOptions{DisplayName: name})
+	imp, err := retryOnQuota(liveQuotaRetry, func() (deepl.TranslationMemoryImport, error) {
+		return c.CreateTranslationMemoryImport(ctx, "example.tmx", int64(len(liveTMX)),
+			&deepl.CreateTranslationMemoryImportOptions{DisplayName: name})
+	}, func() { deleteStaleTranslationMemories(t, c) })
 	if err != nil {
 		t.Fatalf("create import: %v", err)
 	}

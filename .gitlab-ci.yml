@@ -227,8 +227,11 @@ test_offline_manual:
     stage: test
     extends: .test
     image: golang:1.27
+    # The example document and translation memory tests may each wait up to
+    # 3 minutes for the shared account's item quota, on top of their own run.
+    timeout: 30m
     script:
-        - go test -run '^TestLive' -v ./...
+        - go test -run '^TestLive' -timeout 20m -v ./...
 
 test_real_api_scheduled:
     extends: .test_real_api_base
